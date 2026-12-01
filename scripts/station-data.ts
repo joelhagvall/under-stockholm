@@ -40,6 +40,12 @@ export interface LineSummary {
 export interface NetworkCatalog {
   lines: LineSummary[];
   uniqueStations: StationSummary[];
+  /** Stations of the metro, and of the commuter trains (a station on both, as Farsta strand, counts in each). */
+  metroCount: number;
+  railCount: number;
+  /** Lines as the player sees them (the commuter trains are one, however the model splits them), and their routes. */
+  shownLines: number;
+  routeCount: number;
   openCount: number;
   undergroundCount: number;
   inclineCount: number;
@@ -159,7 +165,13 @@ export function extractCatalog(): NetworkCatalog {
     .sort((a, b) => (b.rise ?? 0) - (a.rise ?? 0))
     .slice(0, 5);
 
-  return { lines, uniqueStations, openCount, undergroundCount, inclineCount, artWalkCount, deepest };
+  const railLines = new Set(NETWORK.lines.filter((l) => l.overhead).map((l) => l.id));
+  const namesOn = (rail: boolean) => new Set(lines.filter((l) => railLines.has(l.id) === rail).flatMap((l) => l.stations.map((s) => s.name))).size;
+  const metroCount = namesOn(false);
+  const railCount = namesOn(true);
+  const shownLines = new Set(NETWORK.lines.map((l) => l.name)).size;
+  const routeCount = NETWORK.lines.reduce((n, l) => n + l.routes.length, 0);
+  return { lines, uniqueStations, metroCount, railCount, shownLines, routeCount, openCount, undergroundCount, inclineCount, artWalkCount, deepest };
 }
 
 if (import.meta.main) {

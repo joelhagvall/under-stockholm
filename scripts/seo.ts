@@ -54,11 +54,11 @@ export const FAQ: Record<Lang, readonly FaqItem[]> = {
     },
     {
       q: 'Vilka linjer och stationer finns i Under Stockholm?',
-      a: 'Hela Stockholms tunnelbana finns med: blå linjen (10, 11), röda linjen (13, 14) och gröna linjen (17, 18, 19). Det omfattar alla 100 ordinarie SL-stationer samt spökstationen Kymlinge som aldrig öppnade.',
+      a: 'Hela Stockholms tunnelbana finns med: blå linjen (10, 11), röda linjen (13, 14) och gröna linjen (17, 18, 19). Det omfattar alla 100 ordinarie SL-stationer samt spökstationen Kymlinge som aldrig öppnade. Dessutom finns pendeltåget med alla 54 stationer på linje 40, 41, 43 och 48, från Uppsala, Märsta och Bålsta till Södertälje, Gnesta och Nynäshamn.',
     },
     {
       q: 'Följer tågen i spelet SL:s riktiga tunnelbana i realtid?',
-      a: 'Ja. På alla tre linjerna drivs tågen av SL:s verkliga avgångar via Trafiklabs öppna GTFS Regional-data. Om flödet saknas för en linje tar spelets egen gemensamma tidtabell över automatiskt. Spelet är ett oberoende projekt och inte kopplat till SL.',
+      a: 'Ja. På tunnelbanans tre linjer och pendeltåget drivs tågen av SL:s verkliga avgångar via Trafiklabs öppna GTFS Regional-data. Om flödet saknas för en linje tar spelets egen gemensamma tidtabell över automatiskt. Spelet är ett oberoende projekt och inte kopplat till SL.',
     },
     {
       q: 'Kan man köra tunnelbanetåg själv i spelet?',
@@ -70,7 +70,7 @@ export const FAQ: Record<Lang, readonly FaqItem[]> = {
     },
     {
       q: 'Vad är Se hela nätet och Ett liv på blå linjen?',
-      a: 'Se hela nätet visar alla tre linjer i 3D på deras riktiga djup under Stockholm med alla tåg i realtid och möjlighet att hoppa direkt ner på valfri station. Ett liv på blå linjen är en tre minuter lång resa från Kungsträdgården till Akalla där varje station motsvarar åren från 1975 till 2050.',
+      a: 'Se hela nätet visar tunnelbanans tre linjer och pendeltåget i 3D på deras riktiga djup under Stockholm med alla tåg i realtid och möjlighet att hoppa direkt ner på valfri station. Ett liv på blå linjen är en tre minuter lång resa från Kungsträdgården till Akalla där varje station motsvarar åren från 1975 till 2050.',
     },
   ],
   en: [
@@ -80,11 +80,11 @@ export const FAQ: Record<Lang, readonly FaqItem[]> = {
     },
     {
       q: 'Which Stockholm metro lines and stations are included?',
-      a: 'The entire Stockholm metro network is included: the blue line (10, 11), red line (13, 14) and green line (17, 18, 19). That covers all 100 active SL stations plus Kymlinge, the ghost station that never opened.',
+      a: 'The entire Stockholm metro network is included: the blue line (10, 11), red line (13, 14) and green line (17, 18, 19). That covers all 100 active SL stations plus Kymlinge, the ghost station that never opened. The commuter trains are in too: all 54 stations on routes 40, 41, 43 and 48, from Uppsala, Märsta and Bålsta to Södertälje, Gnesta and Nynäshamn.',
     },
     {
       q: 'Do the trains follow SL’s real-time Stockholm metro?',
-      a: 'Yes. Across all three lines, trains follow live Stockholm departures from Trafiklab’s open GTFS Regional feed. Whenever live data is unavailable for a line, the game’s shared timetable takes over automatically. This is an independent project not affiliated with SL.',
+      a: 'Yes. Across the three metro lines and the commuter trains, trains follow live Stockholm departures from Trafiklab’s open GTFS Regional feed. Whenever live data is unavailable for a line, the game’s shared timetable takes over automatically. This is an independent project not affiliated with SL.',
     },
     {
       q: 'Can you drive a Stockholm metro train in the game?',
@@ -96,7 +96,7 @@ export const FAQ: Record<Lang, readonly FaqItem[]> = {
     },
     {
       q: 'What are the 3D network view and A life on the blue line?',
-      a: 'See the whole network renders all three lines in 3D at their real depths beneath Stockholm with live trains and one-click diving onto any platform. A life on the blue line is a three-minute ride from Kungsträdgården to Akalla where each station spans the years from 1975 to 2050.',
+      a: 'See the whole network renders the three metro lines and the commuter trains in 3D at their real depths beneath Stockholm with live trains and one-click diving onto any platform. A life on the blue line is a three-minute ride from Kungsträdgården to Akalla where each station spans the years from 1975 to 2050.',
     },
   ],
 };
@@ -231,17 +231,17 @@ function sitemapXml(base: string, lastMod: string): string {
     {
       sv: 'stationer/',
       en: 'en/stations/',
-      svTitle: 'Alla 100 stationer i Stockholms tunnelbana | Under Stockholm',
-      svCaption: 'Katalog över alla 100 stationer och spökstationen Kymlinge i Under Stockholm.',
-      enTitle: 'All 100 Stockholm Metro Stations | Under Stockholm',
-      enCaption: 'Directory of all 100 Stockholm metro stations and the ghost station Kymlinge in Under Stockholm.',
+      svTitle: 'Alla stationer i Stockholms tunnelbana och pendeltåg | Under Stockholm',
+      svCaption: 'Katalog över tunnelbanans 100 stationer, pendeltågets 54 och spökstationen Kymlinge i Under Stockholm.',
+      enTitle: 'All Stockholm Metro and Commuter Train Stations | Under Stockholm',
+      enCaption: 'Directory of the Stockholm metro\'s 100 stations, the commuter trains\' 54 and the ghost station Kymlinge in Under Stockholm.',
       images: [
         {
           file: 'og.jpg',
-          title: { sv: 'Stockholms tunnelbana: alla 100 stationer i Under Stockholm', en: 'Stockholm metro: all 100 stations in Under Stockholm' },
+          title: { sv: 'Stockholms tunnelbana och pendeltåg: alla stationer i Under Stockholm', en: 'Stockholm metro and commuter trains: every station in Under Stockholm' },
           caption: {
-            sv: 'Blå, röda och gröna linjen med 100 stationer och spökstationen Kymlinge.',
-            en: 'The blue, red and green lines with 100 stations and the ghost station Kymlinge.',
+            sv: 'Blå, röda och gröna linjen med 100 stationer, pendeltåget med 54 och spökstationen Kymlinge.',
+            en: 'The blue, red and green lines with 100 stations, the commuter trains with 54 and the ghost station Kymlinge.',
           },
         },
       ],
@@ -296,14 +296,14 @@ function llmsTxt(base: string): string {
   const cat = stationCatalog();
   return `# Under Stockholm
 
-> A free, open-source first-person browser game set in a stylized Stockholm metro: all 3 lines (blue, red, green), 7 routes (10, 11, 13, 14, 17, 18, 19), ${cat.uniqueStations.length} active stations plus the unopened ghost station Kymlinge, live SL trains from Trafiklab GTFS Regional, real Stockholm weather and time, C20 and C30 rolling stock, a C20 cab driver mode, a 3D network view and a 1975 time machine. Built by ${SITE_META.authorName} (${SITE_META.publisherLegalName}, Stockholm) with TypeScript, three.js and Rapier WebAssembly, with no game engine. Independent fan project, not affiliated with SL or Region Stockholm.
+> A free, open-source first-person browser game set in a stylized Stockholm metro and commuter rail: the 3 metro lines (blue, red, green) with 7 routes (10, 11, 13, 14, 17, 18, 19) and the commuter trains' routes 40, 41, 43 and 48, ${cat.uniqueStations.length} active stations (${cat.metroCount} metro, ${cat.railCount} commuter rail) plus the unopened ghost station Kymlinge, live SL trains from Trafiklab GTFS Regional, real Stockholm weather and time, C20 and C30 rolling stock, a C20 cab driver mode, a 3D network view and a 1975 time machine. Built by ${SITE_META.authorName} (${SITE_META.publisherLegalName}, Stockholm) with TypeScript, three.js and Rapier WebAssembly, with no game engine. Independent fan project, not affiliated with SL or Region Stockholm.
 
 ## Quick Facts
 
 - Official URL: ${base}
 - Languages: Swedish (default, world and announcements always Swedish) and English (menus, captions, help, discovery book)
 - Price and access: Free, no account, no download, runs in desktop and mobile browsers (WebGL + WebAssembly), installable as a PWA
-- Network scale: ${cat.uniqueStations.length} active stations (${cat.undergroundCount} underground, ${cat.openCount} open-air) plus Kymlinge; 3 lines, 7 routes; ${cat.inclineCount} stations with inclined lifts (snedbanehissar)
+- Network scale: ${cat.uniqueStations.length} active stations (${cat.undergroundCount} underground, ${cat.openCount} open-air) plus Kymlinge; 3 metro lines with 7 routes and the commuter trains with 4; ${cat.inclineCount} stations with inclined lifts (snedbanehissar)
 - Live Stockholm data: Real-time SL departures via Trafiklab GTFS Regional, real Stockholm clock and weeknight break (01:00 to 05:00), Open-Meteo weather, SMHI warnings, Sveriges Radio P4 Stockholm headlines, OpenStreetMap streets and buildings, Copernicus DEM terrain
 - Notable experiences: Drive a C20 train from the cab (ATC braking curve and stop-board scoring), explore Kymlinge and meet Silverpilen, visit the civil defence shelter under Rådhuset, travel to 1975, take the guided art walk (${cat.artWalkCount} plaques), go on duty as a security guard, or view the entire 3D network from above
 
@@ -311,8 +311,8 @@ function llmsTxt(base: string): string {
 
 - [Under Stockholm (English)](${base}en/): English landing page with live line map, FAQ and instant launch into the browser game
 - [Under Stockholm (Svenska)](${base}): Swedish landing page with live line map, FAQ and instant launch into the browser game
-- [All 100 Stockholm Metro Stations (English)](${base}en/stations/): Complete directory of all 100 stations and Kymlinge with lines, routes, depths, boardings, art walk notes and direct platform launch links
-- [Alla 100 stationer i Stockholms tunnelbana (Svenska)](${base}stationer/): Complete Swedish station directory with depths, exits, art notes and direct launch links
+- [All Stockholm Metro and Commuter Train Stations (English)](${base}en/stations/): Complete directory of all ${cat.uniqueStations.length} stations and Kymlinge with lines, routes, depths, boardings, art walk notes and direct platform launch links
+- [Alla stationer i Stockholms tunnelbana och pendeltåg (Svenska)](${base}stationer/): Complete Swedish station directory with depths, exits, art notes and direct launch links
 
 ## Playable Modes and Direct URLs
 
@@ -322,11 +322,11 @@ function llmsTxt(base: string): string {
 
 ## AI and Machine-Readable Documentation
 
-- [Complete AI Reference (llms-full.txt)](${base}llms-full.txt): Single-file comprehensive reference including all 100 stations, depths, exits, art walk descriptions, modes, live data feeds, controls, architecture and bilingual FAQ
+- [Complete AI Reference (llms-full.txt)](${base}llms-full.txt): Single-file comprehensive reference including all ${cat.uniqueStations.length} stations, depths, exits, art walk descriptions, modes, live data feeds, controls, architecture and bilingual FAQ
 - [Landing Page Markdown (English)](${base}en/index.md): Clean Markdown summary of the English landing page
 - [Landing Page Markdown (Swedish)](${base}index.md): Clean Markdown summary of the Swedish landing page
-- [Station Directory Markdown (English)](${base}en/stations/index.md): Structured Markdown directory of all 100 stations and Kymlinge
-- [Station Directory Markdown (Swedish)](${base}stationer/index.md): Structured Swedish Markdown directory of all 100 stations and Kymlinge
+- [Station Directory Markdown (English)](${base}en/stations/index.md): Structured Markdown directory of all ${cat.uniqueStations.length} stations and Kymlinge
+- [Station Directory Markdown (Swedish)](${base}stationer/index.md): Structured Swedish Markdown directory of all ${cat.uniqueStations.length} stations and Kymlinge
 
 ## Source and Technical Documentation
 
@@ -392,7 +392,7 @@ Every player shares the same Stockholm clock and live train traffic. No account 
 
 ## 2. Key Verified Numbers
 
-- Active metro stations: ${cat.uniqueStations.length} (${cat.undergroundCount} underground, ${cat.openCount} open-air)
+- Active stations: ${cat.uniqueStations.length} (${cat.metroCount} metro, ${cat.railCount} commuter rail; ${cat.undergroundCount} underground, ${cat.openCount} open-air)
 - Ghost station: 1 (Kymlinge, on Blue Line route 11 between Hallonbergen and Kista)
 - Metro lines: 3 (Blue, Red, Green)
 - Routes: 7 (10, 11, 13, 14, 17, 18, 19)
@@ -426,7 +426,7 @@ Every player shares the same Stockholm clock and live train traffic. No account 
 - **Other players as ghosts**: Anonymous nearby players appear as faint silhouettes riding the same trains (toggle with \`G\`).
 - **Audio**: Procedural Web Audio train motors, tunnel wind, chime and door warning, plus browser Swedish speech synthesis for announcements and CC0/public-domain human foley (sneeze, sigh, clinking bottles). No copyrighted SL voice recordings are hosted or distributed.
 
-## 5. Complete Station Directory (All 100 Stations + Kymlinge)
+## 5. Complete Station Directory (All ${cat.uniqueStations.length} Stations + Kymlinge)
 
 ${linesMd}
 
@@ -473,11 +473,11 @@ function landingMarkdown(base: string, lang: Lang): string {
   if (isSv) {
     return `# Under Stockholm | Åk Stockholms tunnelbana i webbläsaren
 
-> Gratis webbläsarspel i förstapersonsvy: gå på perrongerna, åk rulltrapporna och ta tunnelbanan genom alla ${cat.uniqueStations.length} stationer på blå, röda och gröna linjen plus spökstationen Kymlinge.
+> Gratis webbläsarspel i förstapersonsvy: gå på perrongerna, åk rulltrapporna och ta tunnelbanan och pendeltåget genom alla ${cat.uniqueStations.length} stationer: blå, röda och gröna linjen, pendeltåget och spökstationen Kymlinge.
 
 - Spela direkt: ${base}
 - Engelsk version: ${base}en/
-- Alla 100 stationer: ${base}stationer/
+- Alla stationer: ${base}stationer/
 - 3D-vy över hela nätet: ${base}?natet
 - Ett liv på blå linjen (1975 till 2050): ${base}?liv
 - Fullständig AI-referens: ${base}llms-full.txt
@@ -485,7 +485,7 @@ function landingMarkdown(base: string, lang: Lang): string {
 
 ## Om spelet
 
-Under Stockholm är ett gratis webbläsarspel utan konto eller installation. Alla ${cat.uniqueStations.length} ordinarie stationer finns med (${cat.undergroundCount} under jord och ${cat.openCount} utomhus) på blå linjen (10, 11), röda linjen (13, 14) och gröna linjen (17, 18, 19), samt spökstationen Kymlinge.
+Under Stockholm är ett gratis webbläsarspel utan konto eller installation. Alla ${cat.uniqueStations.length} ordinarie stationer finns med (${cat.undergroundCount} under jord och ${cat.openCount} utomhus) på blå linjen (10, 11), röda linjen (13, 14), gröna linjen (17, 18, 19) och pendeltåget (40, 41, 43, 48), samt spökstationen Kymlinge.
 
 Tågen (C20 och C30) följer SL:s riktiga avgångar i realtid via Trafiklab GTFS Regional, med spelets egen gemensamma tidtabell som reserv. Klockan följer Stockholmstid, vädret vid uppgångarna följer det riktiga vädret och gatorna ovanför uppgångarna byggs av OpenStreetMap-data.
 
@@ -507,11 +507,11 @@ Ett spel från ${SITE_META.publisherLegalName} (${SITE_META.publisherUrl}) av ${
   }
   return `# Under Stockholm | Ride the Stockholm metro in your browser
 
-> Free first-person browser game: walk the platforms, ride the escalators and travel across all ${cat.uniqueStations.length} stations on Stockholm's blue, red and green metro lines plus the ghost station Kymlinge.
+> Free first-person browser game: walk the platforms, ride the escalators and travel across all ${cat.uniqueStations.length} stations on Stockholm's blue, red and green metro lines and the commuter trains, plus the ghost station Kymlinge.
 
 - Play now: ${base}en/
 - Swedish version: ${base}
-- All 100 stations directory: ${base}en/stations/
+- All stations directory: ${base}en/stations/
 - 3D network view: ${base}en/?natet
 - A life on the blue line (1975 to 2050): ${base}en/?liv
 - Complete AI reference: ${base}llms-full.txt
@@ -519,7 +519,7 @@ Ett spel från ${SITE_META.publisherLegalName} (${SITE_META.publisherUrl}) av ${
 
 ## About the game
 
-Under Stockholm is a free browser game with no account and nothing to install. All ${cat.uniqueStations.length} active stations are included (${cat.undergroundCount} underground and ${cat.openCount} open-air) on the blue line (10, 11), red line (13, 14) and green line (17, 18, 19), plus Kymlinge, the station that never opened.
+Under Stockholm is a free browser game with no account and nothing to install. All ${cat.uniqueStations.length} active stations are included (${cat.undergroundCount} underground and ${cat.openCount} open-air) on the blue line (10, 11), red line (13, 14), green line (17, 18, 19) and the commuter trains (40, 41, 43, 48), plus Kymlinge, the station that never opened.
 
 The C20 and C30 trains follow SL's real-time Stockholm departures via Trafiklab GTFS Regional, falling back automatically to a shared timetable whenever live data is unavailable. The clock matches Stockholm time, exit weather matches real Stockholm weather, and streets outside exits are built from OpenStreetMap data.
 
@@ -544,8 +544,8 @@ function stationsMarkdown(base: string, lang: Lang): string {
   const cat = stationCatalog();
   const isSv = lang === 'sv';
   const title = isSv
-    ? 'Alla 100 stationer i Stockholms tunnelbana | Under Stockholm'
-    : 'All 100 Stockholm Metro Stations | Under Stockholm';
+    ? 'Alla stationer i Stockholms tunnelbana och pendeltåg | Under Stockholm'
+    : 'All Stockholm Metro and Commuter Train Stations | Under Stockholm';
   const sections = cat.lines
     .map((line) => {
       const heading = isSv ? line.nameSv : line.nameEn;
@@ -584,8 +584,8 @@ function stationsMarkdown(base: string, lang: Lang): string {
 
 > ${
     isSv
-      ? `Komplett översikt över alla ${cat.uniqueStations.length} ordinarie tunnelbanestationer (${cat.undergroundCount} under jord, ${cat.openCount} utomhus) och spökstationen Kymlinge i webbläsarspelet Under Stockholm.`
-      : `Complete directory of all ${cat.uniqueStations.length} active metro stations (${cat.undergroundCount} underground, ${cat.openCount} open-air) plus the ghost station Kymlinge in the browser game Under Stockholm.`
+      ? `Komplett översikt över alla ${cat.uniqueStations.length} ordinarie stationer i tunnelbanan och pendeltåget (${cat.metroCount} och ${cat.railCount}, ${cat.undergroundCount} under jord, ${cat.openCount} utomhus) och spökstationen Kymlinge i webbläsarspelet Under Stockholm.`
+      : `Complete directory of all ${cat.uniqueStations.length} active metro and commuter train stations (${cat.metroCount} and ${cat.railCount}, ${cat.undergroundCount} underground, ${cat.openCount} open-air) plus the ghost station Kymlinge in the browser game Under Stockholm.`
   }
 
 - ${isSv ? 'Tillbaka till spelet' : 'Back to the game'}: ${base}${isSv ? '' : 'en/'}
@@ -611,11 +611,11 @@ function stationsHtml(base: string, lang: Lang, lastMod: string, landingOnly: bo
   const ogImg = `${base}${isSv ? 'og-sv.jpg' : 'og-en.jpg'}`;
 
   const title = isSv
-    ? 'Alla 100 stationer i Stockholms tunnelbana | Under Stockholm'
-    : 'All 100 Stockholm Metro Stations | Under Stockholm';
+    ? 'Alla stationer i Stockholms tunnelbana och pendeltåg | Under Stockholm'
+    : 'All Stockholm Metro and Commuter Train Stations | Under Stockholm';
   const description = isSv
-    ? `Utforska alla ${cat.uniqueStations.length} stationer i Stockholms tunnelbana plus spökstationen Kymlinge: blå, röda och gröna linjen, rulltrappsdjup, konst och direktstart i spelet.`
-    : `Explore all ${cat.uniqueStations.length} Stockholm metro stations plus the ghost station Kymlinge: blue, red and green lines, depths, art walk notes and direct play links.`;
+    ? `Utforska alla ${cat.uniqueStations.length} stationer i Stockholms tunnelbana och pendeltåg plus spökstationen Kymlinge: blå, röda och gröna linjen, pendeltåget, rulltrappsdjup, konst och direktstart i spelet.`
+    : `Explore all ${cat.uniqueStations.length} Stockholm metro and commuter train stations plus the ghost station Kymlinge: blue, red and green lines, the commuter trains, depths, art walk notes and direct play links.`;
 
   const itemListElements = [
     ...cat.uniqueStations.map((s, i) => ({
@@ -683,7 +683,7 @@ function stationsHtml(base: string, lang: Lang, lastMod: string, landingOnly: bo
         '@id': `${pageUrl}#breadcrumb`,
         itemListElement: [
           { '@type': 'ListItem', position: 1, name: SITE_META.name, item: isSv ? base : `${base}en/` },
-          { '@type': 'ListItem', position: 2, name: isSv ? 'Alla 100 stationer' : 'All 100 stations', item: pageUrl },
+          { '@type': 'ListItem', position: 2, name: isSv ? 'Alla stationer' : 'All stations', item: pageUrl },
         ],
       },
       {
@@ -706,7 +706,7 @@ function stationsHtml(base: string, lang: Lang, lastMod: string, landingOnly: bo
       {
         '@type': 'ItemList',
         '@id': `${pageUrl}#stations`,
-        name: isSv ? 'Stationer i Stockholms tunnelbana i Under Stockholm' : 'Stockholm Metro Stations in Under Stockholm',
+        name: isSv ? 'Stationer i Stockholms tunnelbana och pendeltåg i Under Stockholm' : 'Stockholm Metro and Commuter Train Stations in Under Stockholm',
         numberOfItems: itemListElements.length,
         itemListElement: itemListElements,
       },
@@ -797,7 +797,7 @@ ${rows}
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="${escapeHtml(isSv ? 'Under Stockholm: alla 100 stationer i Stockholms tunnelbana i webbläsaren.' : 'Under Stockholm: all 100 Stockholm metro stations in your browser.')}" />
+    <meta property="og:image:alt" content="${escapeHtml(isSv ? 'Under Stockholm: alla stationer i Stockholms tunnelbana och pendeltåg i webbläsaren.' : 'Under Stockholm: every Stockholm metro and commuter train station in your browser.')}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${escapeHtml(title)}" />
     <meta name="twitter:description" content="${escapeHtml(description)}" />
@@ -855,16 +855,16 @@ ${rows}
       </header>
       <main id="main-content" tabindex="-1">
         <a class="sign" href="${homeRel}" translate="no">Under Stockholm</a>
-        <h1>${isSv ? 'Alla 100 stationer i Stockholms tunnelbana' : 'All 100 Stockholm Metro Stations'}</h1>
+        <h1>${isSv ? 'Alla stationer i Stockholms tunnelbana och pendeltåg' : 'All Stockholm Metro and Commuter Train Stations'}</h1>
         <p class="lead">${
           isSv
-            ? 'Varje station i spelet byggs av data efter verkliga djup, biljetthallar, uppgångar och konst. Här är hela nätet: blå, röda och gröna linjen plus spökstationen Kymlinge.'
-            : 'Every station in the game is generated from data after its real depth, ticket halls, exits and art. Here is the whole network: the blue, red and green lines plus the ghost station Kymlinge.'
+            ? 'Varje station i spelet byggs av data efter verkliga djup, biljetthallar, uppgångar och konst. Här är hela nätet: blå, röda och gröna linjen, pendeltåget och spökstationen Kymlinge.'
+            : 'Every station in the game is generated from data after its real depth, ticket halls, exits and art. Here is the whole network: the blue, red and green lines, the commuter trains and the ghost station Kymlinge.'
         }</p>
         <dl class="stats">
           <div><dt>${isSv ? 'Ordinarie stationer' : 'Active stations'}</dt><dd>${cat.uniqueStations.length} + Kymlinge</dd></div>
           <div><dt>${isSv ? 'Under jord / utomhus' : 'Underground / open air'}</dt><dd>${cat.undergroundCount} / ${cat.openCount}</dd></div>
-          <div><dt>${isSv ? 'Linjer och delsträckor' : 'Lines and routes'}</dt><dd>3 / 7</dd></div>
+          <div><dt>${isSv ? 'Linjer och delsträckor' : 'Lines and routes'}</dt><dd>${cat.shownLines} / ${cat.routeCount}</dd></div>
           <div><dt>${isSv ? 'Längsta rulltrappan' : 'Deepest escalator'}</dt><dd>Västra skogen (${cat.deepest[0].rise} m)</dd></div>
         </dl>
         <nav aria-label="${isSv ? 'Hoppa till linje' : 'Jump to line'}">

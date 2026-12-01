@@ -93,6 +93,16 @@ test('llms.txt and llms-full.txt follow llmstxt.org and cover all 153 stations +
   expect(full).not.toContain('\u2014');
   // The metro's 100 and the commuter trains' 53 more (Farsta strand is both).
   expect(catalog.uniqueStations.length).toBe(153);
+  // The copy that cannot read the catalog (the FAQ mirrored in the landing pages, the directory's captions) names the
+  // metro's and the commuter trains' counts outright: they must stay the network's.
+  expect([catalog.metroCount, catalog.railCount]).toEqual([100, 54]);
+  // Blue, red, green and the commuter trains; 7 metro routes and 40, 41, 43 and 48.
+  expect([catalog.shownLines, catalog.routeCount]).toEqual([4, 11]);
+  for (const lang of ['sv', 'en'] as const) {
+    const answer = FAQ[lang].map((f) => f.a).join(' ');
+    expect(answer).toContain(`${catalog.metroCount} `);
+    expect(answer).toContain(`${catalog.railCount} `);
+  }
   for (const st of catalog.uniqueStations) {
     expect(full, `llms-full.txt includes ${st.name}`).toContain(`**${st.name}**`);
   }
