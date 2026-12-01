@@ -45,7 +45,9 @@ const budgets = [
   { name: 'Landing JavaScript', files: [...landing].filter((p) => p.endsWith('.js')), limit: 6_000 },
   { name: 'Landing CSS', files: [...landing].filter((p) => p.endsWith('.css')), limit: 5_000 },
   { name: 'All JavaScript and WASM', files: runtime, limit: 1_400_000 },
-  { name: 'Map data, each fetched on the way', files: mapData, limit: 1_600_000 },
+  // 1.6 MB for the metro; the commuter trains' 54 stations brought their own buildings and streets and the ground out
+  // to Uppsala and Nynäshamn, about 0.55 MB more, none of it fetched before the player or the view comes near.
+  { name: 'Map data, each fetched on the way', files: mapData, limit: 2_400_000 },
 ];
 const MAP_FILE_LIMIT = 100_000;
 for (const path of mapData) {

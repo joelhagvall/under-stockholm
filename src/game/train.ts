@@ -14,7 +14,6 @@ import {
   MeshLambertMaterial,
   Vector3,
   type Material,
-  type Object3D,
 } from 'three';
 import { createCanvasSign, fitText, FONT, MONO, redraw, signMesh, type CanvasSign } from './gfx/signs';
 import { detailTexture, doorLeafTexture } from './gfx/textures';
@@ -46,7 +45,7 @@ diffuseColor.a = mix(diffuseColor.a, 0.82, glance);
   };
   return material;
 }
-const glassMaterial = glassy(new MeshBasicMaterial({ color: 0x34495a, transparent: true, opacity: 0.32, depthWrite: false, side: DoubleSide }));
+const glassMaterial = glassy(new MeshBasicMaterial({ color: 0x34495a, transparent: true, opacity: 0.32, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
 const headMaterial = new MeshBasicMaterial({ color: 0xfff6e0 });
 const tailMaterial = new MeshBasicMaterial({ color: 0xff2a1a });
 const ringHeadMaterial = new MeshBasicMaterial({ color: 0xf7fbff, side: DoubleSide });
@@ -79,7 +78,7 @@ function variantMaterials(variant: TrainVariant) {
   if (variant !== 'silver') return { exterior: exteriorMaterial, glass: glassMaterial, door: doorMaterial };
   return {
     exterior: new MeshLambertMaterial({ vertexColors: true, map: detailTexture(), side: DoubleSide, transparent: true }),
-    glass: glassy(new MeshBasicMaterial({ color: 0x2c3b36, transparent: true, opacity: 0.4, depthWrite: false, side: DoubleSide })),
+    glass: glassy(new MeshBasicMaterial({ color: 0x2c3b36, transparent: true, opacity: 0.4, depthWrite: false, side: DoubleSide, forceSinglePass: true })),
     door: new MeshLambertMaterial({ color: 0xb4b8bb, transparent: true }),
   };
 }
@@ -338,7 +337,8 @@ export class Train {
   setLook(era: 'c20' | 'retro'): void {
     if (this.variant === 'silver') return;
     const c30 = this.stock.id === 'c30';
-    const variant: TrainVariant = era === 'retro' ? (c30 ? 'retro30' : 'retro') : c30 ? 'c30' : 'c20';
+    // The commuter trains keep their X60s in the time machine too.
+    const variant: TrainVariant = this.stock.id === 'x60' ? 'x60' : era === 'retro' ? (c30 ? 'retro30' : 'retro') : c30 ? 'c30' : 'c20';
     if (variant === this.look) return;
     this.look = variant;
     this.placeLamps(variant === 'c30');
@@ -361,14 +361,28 @@ export class Train {
 
   /** Out of service: hidden and without colliders. */
   setActive(active: boolean): void {
-    // Out of service it leaves the scene: three.js would otherwise still work out where its hundred parts are
-    // every frame, hidden or not. (It may have been put in the scene after it went out of service.)
-    if (!active && this.group.parent) { this.home = this.group.parent; this.group.removeFromParent(); }
+    // Hidden, the scene leaves its hundred parts alone (`ShownScene`).
     if (active === this.active) return;
     this.active = active;
-    this.group.visible = active;
-    if (active && this.home && !this.group.parent) this.home.add(this.group);
+    this.group.visible = active && this.seen;
     this.applySolid();
+  }
+
+  private seen = true;
+
+  /** Whether the train lies within what the camera can see (`setInView`). */
+  get inView(): boolean {
+    return this.seen;
+  }
+
+  /**
+   * Beyond what the camera can see (its far plane, past the fog) a train is not drawn, and the scene leaves its hundred
+   * parts alone (`ShownScene`): the whole network's trains lie along one corridor.
+   */
+  setInView(inView: boolean): void {
+    if (inView === this.seen) return;
+    this.seen = inView;
+    this.group.visible = this.active && inView;
   }
 
   /** Far from the player a train's colliders rest: there is nothing out there to hit, and Rapier need not move them. */
@@ -393,8 +407,6 @@ export class Train {
 
   private interiorShown = true;
   private near = true;
-  /** Where the group goes back in when the train returns to service. */
-  private home: Object3D | null = null;
 
   private get solid(): boolean {
     return this.active && this.near;
@@ -499,7 +511,8 @@ export class Train {
       ctx.font = `700 40px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${c30Front ? 2301 + (this.id % 116) : 2100 + this.id}`, w / 2, h / 2 + 1);
+      // The commuter trains' X60 and X60B units run from 6001 to 6129, white on their blue stripe.
+      ctx.fillText(`${this.stock.id === 'x60' ? 6001 + (this.id % 129) : c30Front ? 2301 + (this.id % 116) : 2100 + this.id}`, w / 2, h / 2 + 1);
     });
     for (const { destination, number, end } of this.frontSigns) {
       // On the C30 the destination is inside its one tall pane, and the number small on the white cheek under the lamp.

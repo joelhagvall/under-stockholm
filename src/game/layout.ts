@@ -262,6 +262,9 @@ export const RUSH_LAYOUT = {
   talkCooldown: 1.8,
 };
 
+/** How high the commuter trains' contact wire hangs over the rails (see `OVERHEAD`); their pantographs reach up to it. */
+export const CONTACT_WIRE_Y = 5.1;
+
 /** A train is 138 m whatever its stock, so it stops at the same place on every platform. */
 export const TRAIN_HALF_L = 69;
 export const TRAIN_HALF_W = 1.5;
@@ -274,7 +277,7 @@ export const TRAIN_ROOF = 3.6;
  * gangway at each `articulation`; where two units are `coupled`, each has its cab, and there is no way through.
  */
 export interface Stock {
-  id: 'c20' | 'c30';
+  id: 'c20' | 'c30' | 'x60';
   /** The middle of each unit, along the train. */
   units: number[];
   sections: Array<{ center: number; halfLength: number; doors: number[] }>;
@@ -318,6 +321,21 @@ export const C30: Stock = {
   couplings: [0],
 };
 C30.doors = C30.sections.flatMap((section) => section.doors);
+
+/**
+ * The commuter trains' X60: one unit of six articulated cars, two wide doors a side in each, open gangways all
+ * through. Stretched from its 107 m to the metro's train length, so it stops where every other train does.
+ */
+const X60_CAR = (2 * TRAIN_HALF_L) / 6;
+export const X60: Stock = {
+  id: 'x60',
+  units: [0],
+  sections: [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map((k) => ({ center: k * X60_CAR, halfLength: X60_CAR / 2, doors: [k * X60_CAR - 5.4, k * X60_CAR + 5.4] })),
+  doors: [],
+  articulations: [-2, -1, 0, 1, 2].map((k) => k * X60_CAR),
+  couplings: [],
+};
+X60.doors = X60.sections.flatMap((section) => section.doors);
 
 /** The C20's layout, for code about the blue and green lines' trains or any train at all. */
 export const CAR_CENTERS = C20.units;

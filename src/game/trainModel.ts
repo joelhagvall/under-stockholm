@@ -4,7 +4,8 @@ import { BoxGeometry, CylinderGeometry, Group, Matrix4, CatmullRomCurve3, TubeGe
 import { MeshBuilder, type Paint } from './gfx/builder';
 import { rgb, scale, type RGB } from './gfx/color';
 import { cabinPosterTexture, columnTexture, flexSignTexture, routeMapTexture, seatBackTexture, vinylTexture, weaveTexture } from './gfx/textures';
-import { CABIN_DESIGN as I, C20 as C20_STOCK, C30 as C30_STOCK, CAB_DEPTH, SEAT_LAYOUT, TRAIN_JOINT_HALF_W, TRAIN_END_TRIM, DOOR_HALF_W, DOOR_TOP, PLATFORM_Y, TRAIN_HALF_L, TRAIN_HALF_W, TRAIN_NOSE, TRAIN_ROOF, type Stock } from './layout';
+import type { LineDef } from './line';
+import { CABIN_DESIGN as I, C20 as C20_STOCK, C30 as C30_STOCK, X60 as X60_STOCK, CONTACT_WIRE_Y, CAB_DEPTH, SEAT_LAYOUT, TRAIN_JOINT_HALF_W, TRAIN_END_TRIM, DOOR_HALF_W, DOOR_TOP, PLATFORM_Y, TRAIN_HALF_L, TRAIN_HALF_W, TRAIN_NOSE, TRAIN_ROOF, type Stock } from './layout';
 import { Section } from './world/section';
 
 /**
@@ -30,18 +31,20 @@ export const NOSE = TRAIN_NOSE;
 /** Height where the side walls meet the arched roof. */
 const SHOULDER = 3.35;
 
-export type TrainVariant = 'c20' | 'c30' | 'silver' | 'cab' | 'retro' | 'retro30';
+export type TrainVariant = 'c20' | 'c30' | 'x60' | 'silver' | 'cab' | 'retro' | 'retro30';
 
 /** The stock a variant is built on: the C30's for the red line's trains, today's and in the time machine. */
 export function stockOf(variant: TrainVariant): Stock {
+  if (variant === 'x60') return X60_STOCK;
   return variant === 'c30' || variant === 'retro30' ? C30_STOCK : C20_STOCK;
 }
 
 /** Every how many of the blue line's trains is a C30: some of the line's trains have been since August 2026, the rest are C20s. */
 const BLUE_C30_EVERY = 3;
 
-/** The stock of a line's `slot`th train: the red line's are all C30s, some of the blue line's, the green line's none. */
-export function lineStock(line: 'blue' | 'red' | 'green', slot: number): 'c20' | 'c30' {
+/** The stock of a line's `slot`th train: the red line's are all C30s, some of the blue line's, the green line's none, the commuter trains' X60s. */
+export function lineStock(line: LineDef['id'], slot: number): 'c20' | 'c30' | 'x60' {
+  if (line === 'commuter' || line === 'gnesta') return 'x60';
   if (line === 'red') return 'c30';
   // Not 2, 5, ...: those are the trains that rest in the summer timetable (`summerRest`), and the C30s should still run.
   return line === 'blue' && slot % BLUE_C30_EVERY === 1 ? 'c30' : 'c20';
@@ -86,6 +89,10 @@ const C20 = {
   nose: rgb(0x3177b9),
   /** A light around the windscreen, as the C30's front has, or none. */
   frame: null as RGB | null,
+  /** Stripes low along the sides and round the front, as on the X60: the broad one under the narrow one, or none. */
+  stripes: null as readonly [RGB, RGB] | null,
+  /** A pantograph on the roof, for the overhead line. */
+  pantograph: false,
 };
 
 type Palette = typeof C20;
@@ -103,6 +110,19 @@ const C30_LOOK: Palette = {
   shell: rgb(0x2f3339), plinth: rgb(0x5a5f66), cab: rgb(0xdfe2e2), cabDoor: rgb(0xcfd3d5), gangway: rgb(0xa3a8ac),
   seat: rgb(0x5d626b), cushion: rgb(0x3a3e45), floor: rgb(0xd8d8d6),
   smooth: true, nose: rgb(0xe9ebed), frame: rgb(0xf7fbff),
+};
+
+/**
+ * The X60, from photographs: a smooth white body, a window to each bay, blue doors, a broad blue stripe low along the
+ * sides with a pale blue one over it, sweeping up round a front of black glass, and a pantograph. Inside, pale walls,
+ * steel poles, and groups of four in blue and grey.
+ */
+const X60_LOOK: Palette = {
+  ...C30_LOOK,
+  body: rgb(0xeef0f1), rib: rgb(0xeef0f1), roof: rgb(0xb9bec2), mask: rgb(0x0c0e11), blue: rgb(0x2f5fa6), skirt: rgb(0x2e3237),
+  nose: rgb(0xeef0f1), frame: null, yellow: rgb(0xb4b9bd), seat: rgb(0x3e5a86), cushion: rgb(0x2c3e5e), priority: rgb(0x3e5a86),
+  patterned: false, cab: rgb(0xd7dadb), cabDoor: rgb(0xc7cbcd), lining: rgb(0xeceeee), floor: rgb(0x8c9094),
+  stripes: [rgb(0x1f4f9a), rgb(0x6fa8dc)], pantograph: true,
 };
 
 /**
@@ -205,9 +225,10 @@ interface Seating {
  * or the older stock's groups of four all along (the time machine's 1975
  * and Silverpilen); `c30` and `classic30` are the same on the C30's layout.
  */
-export type SeatStyle = 'c20' | 'classic' | 'c30' | 'classic30';
+export type SeatStyle = 'c20' | 'classic' | 'c30' | 'classic30' | 'x60';
 
 export function seatStyle(variant: TrainVariant): SeatStyle {
+  if (variant === 'x60') return 'x60';
   if (variant === 'c30') return 'c30';
   if (variant === 'retro30') return 'classic30';
   return variant === 'retro' || variant === 'silver' ? 'classic' : 'c20';
@@ -215,12 +236,13 @@ export function seatStyle(variant: TrainVariant): SeatStyle {
 
 /** The stock a seating is laid out on. */
 export function seatStock(style: SeatStyle): Stock {
+  if (style === 'x60') return X60_STOCK;
   return style === 'c30' || style === 'classic30' ? C30_STOCK : C20_STOCK;
 }
 
 /** The older stock's groups of four all along, rather than side seats, groups and flex areas. */
 function classicSeats(style: SeatStyle): boolean {
-  return style === 'classic' || style === 'classic30';
+  return style === 'classic' || style === 'classic30' || style === 'x60';
 }
 
 const seatings = new Map<SeatStyle, Seating>();
@@ -490,6 +512,34 @@ export function c30LightRing(end: 1 | -1): BufferGeometry {
   return geo;
 }
 
+/** Where the X60's stripes run up the sides: [bottom, top]. */
+const STRIPES = { broad: [1.04, 1.3] as const, narrow: [1.34, 1.42] as const };
+
+/** A single-arm pantograph raised to the contact wire, on the roof over `x`. */
+function pantograph(b: MeshBuilder, x: number): void {
+  const steel = rgb(0x6c7176);
+  const dark = rgb(0x2a2d31);
+  const roof = 3.82;
+  // The frame on its insulators.
+  box(b, x - 1.1, x + 1.1, roof, roof + 0.08, -0.5, 0.5, dark);
+  for (const ix of [x - 0.9, x + 0.9]) for (const iz of [-0.38, 0.38]) box(b, ix - 0.06, ix + 0.06, roof + 0.08, roof + 0.26, iz - 0.06, iz + 0.06, rgb(0xb0763a));
+  // The lower arm leans back from its hinge, the upper forward to the head.
+  const knee = new Vector3(x + 0.9, roof + 0.85, 0);
+  const strut = (from: Vector3, to: Vector3, r: number) => {
+    const d = to.clone().sub(from);
+    const geo = new CylinderGeometry(r, r, d.length(), 6);
+    const m = new Matrix4().lookAt(from, to, new Vector3(0, 0, 1)).multiply(new Matrix4().makeRotationX(Math.PI / 2));
+    m.setPosition(from.clone().add(to).multiplyScalar(0.5));
+    b.geometry(geo, m, steel);
+    geo.dispose();
+  };
+  for (const z of [-0.25, 0.25]) strut(new Vector3(x - 0.6, roof + 0.28, z), new Vector3(knee.x, knee.y, z * 0.3), 0.035);
+  strut(knee, new Vector3(x - 0.05, CONTACT_WIRE_Y - 0.12, 0), 0.03);
+  // The head: a bar across with horns at its ends, a little below the wire.
+  box(b, x - 0.12, x + 0.12, CONTACT_WIRE_Y - 0.14, CONTACT_WIRE_Y - 0.06, -0.8, 0.8, dark);
+  for (const z of [-0.88, 0.88]) box(b, x - 0.04, x + 0.04, CONTACT_WIRE_Y - 0.24, CONTACT_WIRE_Y - 0.1, z - 0.08, z + 0.08, dark);
+}
+
 function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stock): Generator<void, void> {
   // Underframe.
   box(ext, -L, L, 0.45, 1.02, -W + 0.05, W - 0.05, C.skirt);
@@ -607,7 +657,17 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
     };
     for (const end of [-1, 1]) cabSide(end * L, end * (L - 2.6));
     for (const gx of stock.couplings) for (const end of [-1, 1]) cabSide(gx + end * TRAIN_JOINT_HALF_W, gx + end * 2.6);
+    // The X60's stripes, low along the body between the doors, a hair proud of the panels.
+    if (C.stripes) {
+      const z0 = Math.min(zo, zo + side * 0.016);
+      const z1 = Math.max(zo, zo + side * 0.016);
+      for (const { a, b } of bodyPanels(stock)) {
+        box(ext, a, b, STRIPES.broad[0], STRIPES.broad[1], z0, z1, C.stripes[0]);
+        box(ext, a, b, STRIPES.narrow[0], STRIPES.narrow[1], z0, z1, C.stripes[1]);
+      }
+    }
   }
+  if (C.pantograph) pantograph(ext, stock.sections[1].center);
 
   yield;
   // Cab ends: a swept rounded nose, blue with a dark skirt.
@@ -672,6 +732,13 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
       }
     }
     box(ext, fx - 0.025, fx + 0.025, 0.65, 1.06, -1.14, 1.14, C.skirt);
+    // The X60's stripes sweep up round the front, under the windscreen.
+    if (C.stripes) {
+      box(ext, fx - 0.03, fx + end * 0.03, STRIPES.broad[0] + 0.1, STRIPES.broad[1] + 0.2, -1.22, 1.22, C.stripes[0]);
+      box(ext, fx - 0.03, fx + end * 0.035, STRIPES.narrow[0] + 0.2, STRIPES.narrow[1] + 0.2, -1.2, 1.2, C.stripes[1]);
+      // Yellow and black warning stripes over the coupler.
+      for (let z = -1.0; z < 1.0; z += 0.25) box(ext, fx - 0.03, fx + end * 0.03, 0.66, 0.84, z, z + 0.125, rgb(0xe8c22a));
+    }
     yield;
     // Coupler.
     box(ext, end * (L + NOSE - 0.05), end * (L + NOSE + 0.35), 0.6, 0.85, -0.18, 0.18, C.bogie);
@@ -1006,7 +1073,7 @@ function* trainModelSteps(variant: TrainVariant): Generator<void, TrainModel> {
   if (variant === 'cab') variant = 'c20';
   let model = models.get(variant);
   if (!model) {
-    const palette = variant === 'silver' ? SILVER : variant === 'retro' || variant === 'retro30' ? RETRO : variant === 'c30' ? C30_LOOK : C20;
+    const palette = variant === 'silver' ? SILVER : variant === 'retro' || variant === 'retro30' ? RETRO : variant === 'c30' ? C30_LOOK : variant === 'x60' ? X60_LOOK : C20;
     const stock = stockOf(variant);
     const ext = new MeshBuilder();
     const glass = new MeshBuilder();

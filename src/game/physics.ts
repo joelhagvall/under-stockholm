@@ -22,30 +22,59 @@ export type StaticCollider = Pick<RAPIER.Collider, 'setEnabled' | 'setTranslatio
 /** A box, turned about the z axis (`angleZ`) or about the y axis (`angleY`). */
 interface Shape { center: BoxLike; half: BoxLike; angleZ: number; angleY?: number }
 
-/** A static collider asked for before Rapier is up: kept as a shape, and made for real in `Physics.attach`. */
-class PendingCollider implements StaticCollider {
-  private enabled = true;
-  private at: RAPIER.Vector | null = null;
+/**
+ * A static box as the game holds it: made at once, or when Rapier is up (`Physics.attach`), and switched on only while
+ * its owner wants it (`setEnabled`) and it lies within reach of the player (`Physics.focus`).
+ */
+class StaticBox implements StaticCollider {
+  /** What its owner asked for: a gate stands open, the night's track work is gone. */
+  private wanted = true;
+  /** Within `FOCUS.reach` of the player, or nothing focused yet. */
+  inRange = true;
   collider: RAPIER.Collider | null = null;
+  /** Its extent along x, for `Physics.focus`. */
+  x0: number;
+  x1: number;
+  /** The buckets it is listed in. */
+  buckets: number[] = [];
 
-  constructor(readonly shape: Shape) {}
+  constructor(public shape: Shape, private readonly physics: Physics) {
+    const r = Math.hypot(shape.half.x, shape.half.y, shape.half.z);
+    const reach = shape.angleZ || shape.angleY ? r : shape.half.x;
+    this.x0 = shape.center.x - reach;
+    this.x1 = shape.center.x + reach;
+  }
 
   setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
-    this.collider?.setEnabled(enabled);
+    this.wanted = enabled;
+    this.apply();
   }
 
   setTranslation(at: RAPIER.Vector): void {
-    this.at = { x: at.x, y: at.y, z: at.z };
+    const dx = at.x - this.shape.center.x;
+    this.shape = { ...this.shape, center: { x: at.x, y: at.y, z: at.z } };
+    this.x0 += dx;
+    this.x1 += dx;
     this.collider?.setTranslation(at);
+    this.physics.rebucket(this);
+  }
+
+  apply(): void {
+    this.collider?.setEnabled(this.wanted && this.inRange);
   }
 
   made(collider: RAPIER.Collider): void {
     this.collider = collider;
-    if (this.at) collider.setTranslation(this.at);
-    if (!this.enabled) collider.setEnabled(false);
+    this.apply();
   }
 }
+
+/**
+ * Rapier's step costs time for every collider switched on, wherever it lies: the network's tens of thousands of static
+ * boxes, the commuter trains' among them, cost more than all the rest of a frame on a slow phone. Only those within
+ * `reach` of the player along x are on (`Physics.focus`); `bucket` is how coarsely they are listed by x.
+ */
+export const FOCUS = { reach: 1500, bucket: 250 };
 
 /**
  * Thin wrapper over a Rapier world. No dynamic bodies: static geometry, hand-moved train colliders and a character.
@@ -56,7 +85,10 @@ class PendingCollider implements StaticCollider {
 export class Physics {
   private rapier: Rapier | null = null;
   private rapierWorld: RAPIER.World | null = null;
-  private pending: PendingCollider[] = [];
+  /** Every static box, listed by the `FOCUS.bucket`s of x it reaches into. */
+  private readonly buckets = new Map<number, Set<StaticBox>>();
+  /** The buckets now in reach of the player, or null before the first `focus`: everything is on. */
+  private range: [number, number] | null = null;
 
   constructor(R?: Rapier) {
     if (R) this.attach(R);
@@ -76,8 +108,7 @@ export class Physics {
   attach(R: Rapier): void {
     this.rapier = R;
     this.rapierWorld = new R.World({ x: 0, y: 0, z: 0 });
-    for (const p of this.pending) p.made(this.make(p.shape));
-    this.pending = [];
+    for (const list of this.buckets.values()) for (const b of list) if (!b.collider) b.made(this.make(b.shape));
   }
 
   /** Static axis-aligned box from min/max corners. */
@@ -101,12 +132,31 @@ export class Physics {
 
   /** Takes a static collider away again, for what a lazy build laid and its teardown lets go of. */
   remove(collider: StaticCollider): void {
-    if (collider instanceof PendingCollider) {
-      if (collider.collider) this.world.removeCollider(collider.collider, false);
-      else this.pending.splice(this.pending.indexOf(collider), 1);
-      return;
-    }
-    this.world.removeCollider(collider as RAPIER.Collider, false);
+    const b = collider as StaticBox;
+    this.unlist(b);
+    if (b.collider) this.world.removeCollider(b.collider, false);
+  }
+
+  /**
+   * Switches on the static boxes within `FOCUS.reach` of `x` and off the rest (see `FOCUS`). Cheap while the player
+   * stays among the same buckets; a teleport switches the few thousand boxes it passes from one end to the other.
+   */
+  focus(x: number): void {
+    const range: [number, number] = [Math.floor((x - FOCUS.reach) / FOCUS.bucket), Math.floor((x + FOCUS.reach) / FOCUS.bucket)];
+    const was = this.range;
+    if (was && was[0] === range[0] && was[1] === range[1]) return;
+    this.range = range;
+    const inRange = (k: number) => k >= range[0] && k <= range[1];
+    // The buckets whose boxes may change: all at the first focus, else those that left the range or came into it.
+    const keys = was ? [...new Set([...this.keysOf(was), ...this.keysOf(range)])].filter((k) => inRange(k) !== (k >= was[0] && k <= was[1])) : [...this.buckets.keys()];
+    for (const k of keys) for (const b of this.buckets.get(k) ?? []) this.place(b);
+  }
+
+  /** Lists a moved box again under the buckets it reaches now. */
+  rebucket(b: StaticBox): void {
+    this.unlist(b);
+    this.list(b);
+    this.place(b);
   }
 
   step(dt: number): void {
@@ -114,11 +164,44 @@ export class Physics {
     this.world.step();
   }
 
+  private keysOf([a, b]: [number, number]): number[] {
+    const out: number[] = [];
+    for (let k = a; k <= b; k++) out.push(k);
+    return out;
+  }
+
+  /** On or off by whether any of its buckets is in range. */
+  private place(b: StaticBox): void {
+    const r = this.range;
+    const on = !r || b.buckets.some((k) => k >= r[0] && k <= r[1]);
+    if (on === b.inRange) return;
+    b.inRange = on;
+    b.apply();
+  }
+
+  private list(b: StaticBox): void {
+    const k0 = Math.floor(b.x0 / FOCUS.bucket);
+    const k1 = Math.floor(b.x1 / FOCUS.bucket);
+    b.buckets = [];
+    for (let k = k0; k <= k1; k++) {
+      b.buckets.push(k);
+      let set = this.buckets.get(k);
+      if (!set) this.buckets.set(k, (set = new Set()));
+      set.add(b);
+    }
+  }
+
+  private unlist(b: StaticBox): void {
+    for (const k of b.buckets) this.buckets.get(k)?.delete(b);
+    b.buckets = [];
+  }
+
   private add(shape: Shape): StaticCollider {
-    if (this.rapier) return this.make(shape);
-    const pending = new PendingCollider({ center: { ...shape.center }, half: { ...shape.half }, angleZ: shape.angleZ, angleY: shape.angleY });
-    this.pending.push(pending);
-    return pending;
+    const b = new StaticBox({ center: { ...shape.center }, half: { ...shape.half }, angleZ: shape.angleZ, angleY: shape.angleY }, this);
+    this.list(b);
+    this.place(b);
+    if (this.rapier) b.made(this.make(b.shape));
+    return b;
   }
 
   private make({ center, half, angleZ, angleY }: Shape): RAPIER.Collider {

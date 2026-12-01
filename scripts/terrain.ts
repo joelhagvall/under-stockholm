@@ -15,8 +15,12 @@ import { GEO, project } from '../src/network/geo';
 
 const OUT = 'src/network/terrain.json';
 const CACHE = 'node_modules/.cache/terrain';
-/** Meters between the grid's points. */
-const STEP = 150;
+/**
+ * Meters between the grid's points: 150 m while the grid covered the metro alone; the commuter trains reach from
+ * Uppsala to Nynäshamn and Gnesta, some ten times the ground, so 250 m keeps the file and the view's ground mesh
+ * (a triangle pair per cell) within a few times what they were.
+ */
+const STEP = 250;
 /** How far past the outermost stations the grid reaches, in meters. */
 const MARGIN = 3000;
 const AGENT = 'under-stockholm/1.0 (https://understockholm.com)';

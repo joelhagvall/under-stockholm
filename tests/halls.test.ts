@@ -74,3 +74,8 @@ describe('halls from the stations\' plans', () => {
     });
   }
 });
+
+test('every station\'s halls fit where the network lays it out, as the world checks before it loads', () => {
+  // A hall under the tracks beyond a station needs open track on there, not a junction's covered tunnel (Farsta strand).
+  expect(World.hallsThatDoNotFit(NETWORK)).toEqual([]);
+});

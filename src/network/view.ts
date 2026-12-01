@@ -12,7 +12,7 @@ import { cutClock } from '../game/powerCut';
 import { CONNECTORS, NETWORK } from '../game/line';
 import { ghostUrl } from '../game/relay';
 import { realTrainsAvailable } from '../game/sl';
-import { LINES } from '../landing/lines';
+import { LINES, type LandingLine } from '../landing/lines';
 import { fetchSightings, RealTrains } from '../landing/realTrains';
 import { gameTrains, layout, ROUTE_STATIONS, type MapTrain } from '../landing/trains';
 import { allRoutes, alongTrack, blend, depthOf, FLAT, lerp, linePoints, placeTrain, silverTrain, stationsOf, trainPoint, type Ground, type LinePoints, type NetPoint, type Relief } from './data';
@@ -76,11 +76,13 @@ function carSide(): CanvasTexture {
   t.anisotropy = 4;
   return t;
 }
-const GLOW: Record<string, string> = { blue: '#4696ff', red: '#ff465f', green: '#3cd778' };
+/** Every line's glow, keyed so a line without one does not typecheck. */
+const GLOW: Record<LandingLine['id'], string> = { blue: '#4696ff', red: '#ff465f', green: '#3cd778', commuter: '#ff6ab8', gnesta: '#ff6ab8' };
 /** A day in a minute. */
 const DAY_RATE = 1440;
 const PENTATONIC = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3];
-const LINE_BASE = [220, 293.66, 329.63];
+/** Each line's note under its departures' pentatonic steps, in line order: the commuter trains below the metro's. */
+const LINE_BASE: Record<LandingLine['id'], number> = { blue: 220, red: 293.66, green: 329.63, commuter: 164.81, gnesta: 196 };
 
 export interface NetworkOptions {
   /** Go down to a station: start the game there, on a trip to `to` if one was picked. */
@@ -592,7 +594,7 @@ export async function mountNetwork(root: HTMLElement, options: NetworkOptions): 
   const note = (line: number, station: number, east: number) => {
     if (!audio || !soundOn) return;
     const { ctx, out } = audio;
-    const f = LINE_BASE[line] * PENTATONIC[station % 5] * (station % 10 >= 5 ? 2 : 1);
+    const f = LINE_BASE[LINES[line].id] * PENTATONIC[station % 5] * (station % 10 >= 5 ? 2 : 1);
     const osc = ctx.createOscillator();
     osc.type = line === 0 ? 'sine' : line === 1 ? 'triangle' : 'sine';
     osc.frequency.value = f;

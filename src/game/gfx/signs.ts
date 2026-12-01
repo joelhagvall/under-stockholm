@@ -52,6 +52,8 @@ export function signMesh(material: Material, w: number, h: number, doubleSided =
   const mesh = new Mesh(new PlaneGeometry(w, h), material);
   if (doubleSided) {
     (material as MeshBasicMaterial).side = DoubleSide;
+    // A plane has no back to sort against its front: one pass, as for every see-through double-sided material.
+    material.forceSinglePass = true;
   }
   return mesh;
 }

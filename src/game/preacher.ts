@@ -144,6 +144,7 @@ export class Preacher {
     const board = new Mesh(new PlaneGeometry(0.9, 0.45), signBoard().material);
     board.position.y = 2.05;
     (board.material as MeshBasicMaterial).side = DoubleSide;
+    (board.material as MeshBasicMaterial).forceSinglePass = true;
     const back = new Mesh(new BoxGeometry(0.92, 0.47, 0.02), new MeshLambertMaterial({ color: 0x8a6a45 }));
     back.position.set(0, 2.05, -0.015);
     this.sign.add(stick, back, board);

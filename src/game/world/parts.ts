@@ -4,6 +4,7 @@ import { noise3 } from '../gfx/noise';
 import {
   CAVERN_HALF_W,
   CONNECTOR,
+  CONTACT_WIRE_Y,
   CAVERN_TOP,
   CAVERN_WALL_H,
   TRACK_Z,
@@ -42,7 +43,44 @@ export const PAINT = {
 
 const TUNNEL_LAMP = rgb(0xffd9a0);
 
-/** Rails, sleepers or slab, and the third rail on the outer side. */
+/**
+ * The overhead line over the commuter trains' tracks: the contact wire the pantograph reaches (`CONTACT_WIRE_Y`), in
+ * the open under a catenary on masts beside the tracks, every `span` along x (on one grid, so the sections built side
+ * by side carry on the same rhythm); underground a rigid conductor rail on hangers from the roof.
+ */
+export const OVERHEAD = { span: 50, mastOut: 2.6, mastTop: 7.4, messenger: 6.5, dropper: 8, hanger: 9 };
+
+function overheadLine(s: Section, x0: number, x1: number, zc: number): void {
+  const { span, mastOut, mastTop, messenger, dropper, hanger } = OVERHEAD;
+  const wire = PAINT.cable;
+  const mast = rgb(0x6a6f6a);
+  const grid = (step: number, from = 0) => {
+    const xs: number[] = [];
+    for (let x = Math.ceil((x0 - from) / step) * step + from; x < x1; x += step) xs.push(x);
+    return xs;
+  };
+  s.lit.box({ x: x0, y: CONTACT_WIRE_Y, z: zc - 0.015 }, { x: x1, y: CONTACT_WIRE_Y + 0.03, z: zc + 0.015 }, wire, ['px', 'nx']);
+  if (!s.outdoor) {
+    // A rigid conductor rail under the roof, on short hangers.
+    s.lit.box({ x: x0, y: CONTACT_WIRE_Y + 0.03, z: zc - 0.05 }, { x: x1, y: CONTACT_WIRE_Y + 0.15, z: zc + 0.05 }, PAINT.steel, ['px', 'nx']);
+    for (const x of grid(hanger)) s.lit.box({ x: x - 0.03, y: CONTACT_WIRE_Y + 0.15, z: zc - 0.03 }, { x: x + 0.03, y: s.overheadTop, z: zc + 0.03 }, PAINT.steel, ['py', 'ny']);
+    return;
+  }
+  s.lit.box({ x: x0, y: messenger, z: zc - 0.012 }, { x: x1, y: messenger + 0.025, z: zc + 0.012 }, wire, ['px', 'nx']);
+  for (const x of grid(dropper)) s.lit.box({ x: x - 0.01, y: CONTACT_WIRE_Y + 0.03, z: zc - 0.01 }, { x: x + 0.01, y: messenger, z: zc + 0.01 }, wire, ['py', 'ny']);
+  // Masts on the far side of each track from the line's axis, with an arm out over it.
+  const out = Math.sign(zc) || 1;
+  const zm = zc + out * mastOut;
+  for (const x of grid(span, 25)) {
+    s.lit.box({ x: x - 0.13, y: 0, z: zm - 0.13 }, { x: x + 0.13, y: mastTop, z: zm + 0.13 }, mast, ['ny']);
+    const [za, zb] = [Math.min(zm, zc - out * 0.4), Math.max(zm, zc - out * 0.4)];
+    s.lit.box({ x: x - 0.04, y: messenger + 0.3, z: za }, { x: x + 0.04, y: messenger + 0.38, z: zb }, mast);
+    s.lit.box({ x: x - 0.03, y: CONTACT_WIRE_Y + 0.12, z: za }, { x: x + 0.03, y: CONTACT_WIRE_Y + 0.18, z: zb }, mast);
+    s.lit.box({ x: x - 0.02, y: CONTACT_WIRE_Y + 0.18, z: zc - 0.02 }, { x: x + 0.02, y: messenger + 0.3, z: zc + 0.02 }, mast, ['py', 'ny']);
+  }
+}
+
+/** Rails, sleepers or slab, and the third rail on the outer side, or the commuter trains' overhead line (`Section.overhead`). */
 export function addTrack(s: Section, x0: number, x1: number, zc: number, sleepers: boolean): void {
   if (s.dry) return;
   const outer = Math.sign(zc) || 1;
@@ -56,6 +94,10 @@ export function addTrack(s: Section, x0: number, x1: number, zc: number, sleeper
   for (const side of [-1, 1]) {
     const rz = zc + side * 0.72;
     s.lit.box({ x: x0, y: 0.12, z: rz - 0.035 }, { x: x1, y: 0.28, z: rz + 0.035 }, (_p, n) => (n.y > 0.5 ? PAINT.railTop : PAINT.steel), ['ny', 'px', 'nx']);
+  }
+  if (s.overhead) {
+    overheadLine(s, x0, x1, zc);
+    return;
   }
   const tz = zc + outer * 1.6;
   s.lit.box({ x: x0, y: 0.22, z: tz - 0.06 }, { x: x1, y: 0.4, z: tz + 0.06 }, PAINT.thirdRail, ['ny', 'px', 'nx']);

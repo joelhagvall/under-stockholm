@@ -281,7 +281,10 @@ last.passed = failures.length === 0;
 const treeAfter = treeOf();
 last.tree = treeBefore !== null && treeBefore === treeAfter ? treeAfter : null;
 await Bun.write(LAST_RUN, JSON.stringify(last, null, 2) + '\n');
-if (ACCEPT && last.passed && PERF) {
+// Files changed while the gate ran: its numbers belong to no one tree, so they count for no push and set no baseline.
+const moved = treeBefore !== treeAfter;
+if (moved) console.log('\nThe files changed while the gate ran: this run counts for no tree and sets no baseline. Run it again.');
+if (ACCEPT && last.passed && PERF && !moved) {
   const next: Baseline = { at: last.at, commit, fps: last.fps ?? baseline?.fps, load: last.load ?? baseline?.load };
   await Bun.write(BASELINE, JSON.stringify(next, null, 2) + '\n');
   console.log(`\nBaseline written to perf/baseline.json (${commit}). Commit it with the change.`);

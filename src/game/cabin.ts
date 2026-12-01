@@ -63,7 +63,7 @@ export class CabinLife {
     texture.colorSpace = SRGBColorSpace;
     this.paper = { canvas, texture };
     const paperMaterial = new MeshBasicMaterial({ map: texture, color: 0xd9d6cf, side: DoubleSide });
-    const heartMaterial = new MeshBasicMaterial({ map: heartTexture(), transparent: true, depthWrite: false, side: DoubleSide });
+    const heartMaterial = new MeshBasicMaterial({ map: heartTexture(), transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true });
     const gapMaterial = new MeshBasicMaterial({ color: 0x07090b });
     const edgeMaterial = new MeshBasicMaterial({ color: 0x9aa4aa });
     const canGeo = canGeometry();

@@ -217,8 +217,14 @@ export class Weather {
         const m = street.snow.material as MeshBasicMaterial;
         m.opacity = snow * 0.92;
         m.color.setScalar(0.3 + 0.7 * (1 - lights));
+        // Not there at all is not drawn at all.
+        street.snow.visible = m.opacity > 0;
       }
-      if (street?.windows) (street.windows.material as MeshBasicMaterial).opacity = Math.min(1, lights * 1.4);
+      if (street?.windows) {
+        const m = street.windows.material as MeshBasicMaterial;
+        m.opacity = Math.min(1, lights * 1.4);
+        street.windows.visible = m.opacity > 0;
+      }
     }
 
     // A hall whose stairs go out at its side, under a station in the open, has no rain or snow blowing in at its end.

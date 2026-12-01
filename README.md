@@ -1,12 +1,12 @@
 # Under Stockholm
 
-**Stockholm's whole metro in your browser: walk the platforms, ride the trains, all 100 stations.**
+**Stockholm's whole metro and commuter trains in your browser: walk the platforms, ride the trains, all 100 metro stations and all 54 pendeltåg stations.**
 
 <p align="center">
   <img src="docs/under-stockholm.webp" width="960" alt="A train pulls into T-Centralen under the blue vines, the carriage between stations, a red line train at Gamla stan in the open air, and the whole network as lines of light from above">
 </p>
 
-Every visitor shares the same timetable, and the trains can follow SL's live metro. Change lines at T-Centralen, feel Stockholm's real weather at the exits, find Kymlinge, or drive a C20 yourself. TypeScript, three.js and Rapier, no game engine.
+Every visitor shares the same timetable, and the trains can follow SL's live metro and commuter trains. Change lines at T-Centralen, feel Stockholm's real weather at the exits, find Kymlinge, or drive a C20 yourself. TypeScript, three.js and Rapier, no game engine.
 
 A [Hägvall Labs](https://hagvall-labs.com/) game by [Joel Hägvall](https://joelhagvall.com/).
 
@@ -32,6 +32,7 @@ Locally every line keeps to the game's own timetable. For trains that follow SL'
 ## Nine things that matter
 
 - **The whole metro.** All 100 stations on three lines and seven routes, the suburbs in the open air, plus Kymlinge, the station that never opened.
+- **The commuter trains.** All 54 pendeltåg stations from Uppsala, Bålsta and Märsta to Södertälje, Gnesta and Nynäshamn, X60 trains under the overhead line, Citybanan's Stockholm City and Odenplan, and walkways to the metro.
 - **Real SL trains.** SL's live metro drives the game's trains: real destinations, real departures. Silverpilen, the silver ghost train, still slips in between.
 - **Stockholm, right now.** Game time is Unix time, so every visitor sees the same trains, the real weather at the exits and the night shutdown.
 - **A timetable, not a hope.** A train's position, speed and doors are a pure function of the clock, so trains cannot collide.

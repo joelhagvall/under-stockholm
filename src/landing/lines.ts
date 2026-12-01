@@ -2,7 +2,7 @@ import { JUNCTION_RUN, KYMLINGE_RUN } from '../game/layout';
 import type { LineShape, RouteData, StationData } from '../game/routes';
 
 /**
- * The metro as the landing page sees it: names, branches, routes, SL site ids,
+ * The metro and the commuter trains as the landing page sees them: names, branches, routes, SL site ids,
  * weekday boardings (they set the trains' stops) and places on the network map, without the station themes in `game/line.ts`
  * (which pull in three.js). tests/line-map.test.ts keeps the two in step.
  */
@@ -15,7 +15,7 @@ export interface LandingStation extends StationData {
 }
 
 export interface LandingLine extends LineShape {
-  id: 'blue' | 'red' | 'green';
+  id: 'blue' | 'red' | 'green' | 'commuter' | 'gnesta';
   name: string;
   color: string;
   routes: RouteData[];
@@ -154,6 +154,80 @@ export const LINES: LandingLine[] = [
       { name: 'Hökarängen', site: 9182, riders: 5000, map: [0.66, 0.88], branch: '18' },
       { name: 'Farsta', site: 9181, riders: 12000, map: [0.67, 0.91], branch: '18' },
       { name: 'Farsta strand', site: 9180, riders: 5000, map: [0.68, 0.94], branch: '18' },
+    ],
+  },
+  {
+    id: 'commuter', name: 'Pendeltåg', color: '#f266a6', trains: 7, speed: 33,
+    routes: [
+      { number: '41', outbound: 'Södertälje centrum', inbound: 'Märsta' },
+      { number: '40', outbound: 'Södertälje centrum', inbound: 'Uppsala C', shifted: true },
+      { number: '43', outbound: 'Nynäshamn', inbound: 'Bålsta', shifted: true },
+    ],
+    stations: [
+      { name: 'Uppsala C', site: 6086, riders: 7100, map: [-0.027, -0.935], branch: '40' },
+      { name: 'Knivsta', site: 6092, riders: 2500, map: [0.124, -0.67], branch: '40', gap: 1800 },
+      { name: 'Arlanda C', site: 9511, riders: 2000, map: [0.304, -0.539], branch: '40', gap: 1800 },
+      { name: 'Märsta', site: 9500, riders: 6500, map: [0.204, -0.469], branch: '41' },
+      { name: 'Rosersberg', site: 9501, riders: 1200, map: [0.22, -0.37], branch: '41', gap: 1350 },
+      { name: 'Upplands Väsby', site: 9502, riders: 9000, map: [0.227, -0.229], branch: ['40', '41'], gap: JUNCTION_RUN },
+      { name: 'Rotebro', site: 9503, riders: 3700, map: [0.226, -0.121], branch: ['40', '41'], gap: 1300 },
+      { name: 'Norrviken', site: 9504, riders: 2000, map: [0.23, -0.077], branch: ['40', '41'], gap: 800 },
+      { name: 'Häggvik', site: 9505, riders: 2700, map: [0.236, -0.046], branch: ['40', '41'], gap: 700 },
+      { name: 'Sollentuna', site: 9506, riders: 10200, map: [0.249, -0.013], branch: ['40', '41'], gap: 750 },
+      { name: 'Helenelund', site: 9507, riders: 5400, map: [0.278, 0.078], branch: ['40', '41'], gap: 850 },
+      { name: 'Ulriksdal', site: 9508, riders: 3600, map: [0.374, 0.225], branch: ['40', '41'], gap: 1100 },
+      { name: 'Solna', site: 9509, riders: 11000, map: [0.403, 0.31], branch: ['40', '41'], gap: 750 },
+      { name: 'Bålsta', site: 9710, riders: 2000, map: [-0.222, -0.196], branch: '43' },
+      { name: 'Bro', site: 9711, riders: 2000, map: [-0.125, -0.075], branch: '43', gap: 1800 },
+      { name: 'Kungsängen', site: 9700, riders: 4200, map: [-0.006, -0.027], branch: '43', gap: 1750 },
+      { name: 'Kallhäll', site: 9701, riders: 3900, map: [0.05, 0.018], branch: '43', gap: 1150 },
+      { name: 'Jakobsberg', site: 9702, riders: 10200, map: [0.062, 0.103], branch: '43', gap: 1050 },
+      { name: 'Barkarby', site: 9703, riders: 4400, map: [0.088, 0.153], branch: '43', gap: 900 },
+      { name: 'Spånga', site: 9704, riders: 7900, map: [0.135, 0.237], branch: '43', gap: 950 },
+      { name: 'Sundbyberg', site: 9325, riders: 9200, map: [0.27, 0.345], branch: '43', gap: 1250 },
+      { name: 'Stockholm Odenplan', site: 1079, riders: 20000, map: [0.462, 0.39], gap: JUNCTION_RUN },
+      { name: 'Stockholm City', site: 1080, riders: 60000, map: [0.505, 0.462], gap: 700 },
+      { name: 'Stockholms södra', site: 9530, riders: 16900, map: [0.529, 0.574], gap: 750 },
+      { name: 'Årstaberg', site: 9531, riders: 8300, map: [0.458, 0.657], gap: 850 },
+      { name: 'Älvsjö', site: 9529, riders: 14300, map: [0.416, 0.773], gap: 850 },
+      { name: 'Stuvsta', site: 9528, riders: 3300, map: [0.39, 0.916], branch: ['40', '41'], gap: JUNCTION_RUN },
+      { name: 'Huddinge', site: 9527, riders: 6000, map: [0.351, 1.008], branch: ['40', '41'], gap: 750 },
+      { name: 'Flemingsberg', site: 9526, riders: 9000, map: [0.302, 1.056], branch: ['40', '41'], gap: 850 },
+      { name: 'Tullinge', site: 9525, riders: 4400, map: [0.238, 1.075], branch: ['40', '41'], gap: 950 },
+      { name: 'Tumba', site: 9524, riders: 7500, map: [0.139, 1.067], branch: ['40', '41'], gap: 1100 },
+      { name: 'Rönninge', site: 9523, riders: 2600, map: [0.026, 1.053], branch: ['40', '41'], gap: 1300 },
+      { name: 'Östertälje', site: 9522, riders: 3000, map: [-0.073, 1.059], branch: ['40', '41'], gap: 1350 },
+      { name: 'Södertälje hamn', site: 9521, riders: 3600, map: [-0.085, 1.072], branch: ['40', '41'], gap: 600 },
+      { name: 'Södertälje centrum', site: 9520, riders: 6700, map: [-0.116, 1.029], branch: ['40', '41'], gap: 750 },
+      { name: 'Farsta strand', site: 9180, riders: 4600, map: [0.688, 0.952], branch: '43', gap: JUNCTION_RUN },
+      { name: 'Trångsund', site: 9732, riders: 2200, map: [0.709, 1.016], branch: '43', gap: 750 },
+      { name: 'Skogås', site: 9731, riders: 4400, map: [0.747, 1.025], branch: '43', gap: 700 },
+      { name: 'Vega', site: 9733, riders: 1700, map: [0.693, 1.117], branch: '43', gap: 1050 },
+      { name: 'Handen', site: 9730, riders: 7500, map: [0.688, 1.159], branch: '43', gap: 750 },
+      { name: 'Jordbro', site: 9729, riders: 3700, map: [0.663, 1.222], branch: '43', gap: 950 },
+      { name: 'Västerhaninge', site: 9728, riders: 4500, map: [0.623, 1.27], branch: '43', gap: 850 },
+      { name: 'Krigslida', site: 9727, riders: 600, map: [0.561, 1.307], branch: '43', gap: 850 },
+      { name: 'Tungelsta', site: 9726, riders: 400, map: [0.526, 1.325], branch: '43', gap: 650 },
+      { name: 'Hemfosa', site: 9725, riders: 150, map: [0.43, 1.405], branch: '43', gap: 1350 },
+      { name: 'Segersäng', site: 9724, riders: 300, map: [0.368, 1.492], branch: '43', gap: 1350 },
+      { name: 'Ösmo', site: 9723, riders: 1100, map: [0.346, 1.591], branch: '43', gap: 1350 },
+      { name: 'Nynäsgård', site: 9722, riders: 1000, map: [0.415, 1.742], branch: '43', gap: 1800 },
+      { name: 'Gröndalsviken', site: 9721, riders: 700, map: [0.405, 1.774], branch: '43', gap: 700 },
+      { name: 'Nynäshamn', site: 9720, riders: 900, map: [0.427, 1.768], branch: '43', gap: 600 },
+    ],
+  },
+  {
+    id: 'gnesta', name: 'Pendeltåg', color: '#f266a6', trains: 2, speed: 33,
+    routes: [
+      { number: '48', outbound: 'Södertälje centrum', inbound: 'Gnesta' },
+    ],
+    stations: [
+      { name: 'Gnesta', site: 9540, riders: 800, map: [-0.384, 1.389] },
+      { name: 'Mölnbo', site: 9541, riders: 1000, map: [-0.272, 1.4], gap: 1450 },
+      { name: 'Järna', site: 9542, riders: 900, map: [-0.127, 1.299], gap: 1800 },
+      { name: 'Södertälje syd', site: 9543, riders: 2500, map: [-0.077, 1.125], gap: 1800 },
+      { name: 'Södertälje hamn', site: 9521, map: [-0.085, 1.072], gap: JUNCTION_RUN, shared: 'commuter' },
+      { name: 'Södertälje centrum', site: 9520, map: [-0.116, 1.029], gap: 750, shared: 'commuter' },
     ],
   },
 ];

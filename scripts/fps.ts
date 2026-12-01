@@ -48,6 +48,9 @@ export const SCENES: Scene[] = [
   // Out along a branch at train speed, where the stations are built as you come: the stutter test.
   { name: 'Riding out to Akalla', set: '__us.goto(8)', travel: 22 },
   { name: 'Riding out to Hässelby', set: '__us.goto(64)', travel: -22 },
+  // The commuter trains: an open platform under its roof and the overhead line, and out toward Södertälje at their speed.
+  { name: 'Sollentuna, commuter platform', set: "__us.goto(__us.world.stations.findIndex((s) => s.name === 'Sollentuna'))" },
+  { name: 'Riding the commuter train to Södertälje', set: "__us.goto(__us.world.stations.findIndex((s) => s.name === 'Stuvsta'))", travel: 33 },
 ];
 
 interface Profile {

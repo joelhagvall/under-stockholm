@@ -103,6 +103,11 @@ const ESCALATOR_CLEARANCE = 10;
 const EVICT_REACH = 2600;
 /** Sections further than this from the player are hidden. The camera sees 185 m, so nothing visible is ever hidden. */
 const SHOW_REACH = 400;
+/**
+ * How long, and how far the player may move, before `buildNear` looks through the waiting builds again after finding none
+ * within reach: a build whose map data has come in (`Lazy.ready`) waits at most this long.
+ */
+const NOTHING_NEAR = { ms: 250, move: 5 };
 /** How far the player moves between two passes over what to show. */
 const SHOW_STEP = 40;
 /** Within this, a section missing is built at once, frame or no frame. */
@@ -167,6 +172,29 @@ export class World {
   private constructor(readonly net: Network) {
     this.stationX = net.x;
     this.osmSites = net.stations.flatMap((def, i) => (isOutdoor(net, i) && !def.city ? [{ line: net.lines[def.line].id, name: def.name, x: net.x[i] }] : []));
+    // Where the lines with an overhead line run: round their stations, turnbacks included, and along their tunnels,
+    // a portal's on both sides of it.
+    const overhead = (line: number) => !!net.lines[line].overhead;
+    const x = net.x;
+    const tail = CAVE_HALF_L + TAIL_TUBE + CAVERN_LEN;
+    this.overheadSpans = [
+      ...net.stations.flatMap((s, i) => (overhead(s.line) ? [[x[i] - tail, x[i] + tail] as [number, number]] : [])),
+      ...net.layout.links.filter((l) => l.routes.every((r) => overhead(net.routes[r].line))).flatMap((l): Array<[number, number]> => {
+        if (!l.portal) return [[x[l.a], x[l.b]]];
+        const { anchor, far, dir } = l.portal;
+        const half = (at: number, toward: number): [number, number] => [Math.min(at, at + toward * l.gap / 2), Math.max(at, at + toward * l.gap / 2)];
+        return [half(x[anchor], dir), half(x[far], -dir)];
+      }),
+    ];
+  }
+
+  /** Where the commuter trains run, along x: their tracks get an overhead line and no third rail (`Section.overhead`). */
+  private readonly overheadSpans: Array<[number, number]>;
+
+  /** Whether a section built from `x0` to `x1` carries an overhead line. */
+  private overheadAt(x0: number, x1: number): boolean {
+    const mid = (x0 + x1) / 2;
+    return this.overheadSpans.some(([a, b]) => mid >= a && mid <= b);
   }
 
   /** The stations whose real buildings reach into `x0`..`x1`, or into `x0 + dx`..`x1 + dx` for a stretch built there and moved `dx` along x. */
@@ -232,6 +260,35 @@ export class World {
     return null;
   }
 
+  /**
+   * The station ends (`i:dir`) the open air comes closer to than their stairs would reach. An underground station's
+   * escalator shaft, the hall at its top and the stairwell up to the street run out beyond its end wall: never toward
+   * open air that starts closer than that, where the tunnel mouth and the hill above it would cut through them, or they
+   * would stand over the open tracks.
+   */
+  private openBeyond(): Set<string> {
+    const net = this.net;
+    const xs = this.stationX;
+    const openBeyond = new Set<string>();
+    for (const link of net.layout.links) {
+      if (link.portal) continue;
+      const { a, b } = link;
+      const x0 = xs[a] + CAVE_HALF_L;
+      const x1 = xs[b] - CAVE_HALF_L;
+      const reach = (i: number) => net.stations[i].openReach ?? 160;
+      const stretches = this.stretches(x0, x1, isOutdoor(net, a), isOutdoor(net, b), this.junctionOf(link) !== null, reach(a), reach(b));
+      const clear = (i: number, dir: 1 | -1) => hallReach(net, i, dir) + ESCALATOR_CLEARANCE;
+      if (stretches.some((st) => st.open && st.from < x0 + clear(a, 1))) openBeyond.add(`${a}:1`);
+      if (stretches.some((st) => st.open && st.to > x1 - clear(b, -1))) openBeyond.add(`${b}:-1`);
+    }
+    return openBeyond;
+  }
+
+  /** Every station's halls that do not fit where the network lays it (none, or the network does not load). */
+  static hallsThatDoNotFit(net: Network, openBeyond = new World(net).openBeyond()): string[] {
+    return net.stations.flatMap((_, i) => hallProblems(net, i, openBeyond));
+  }
+
   /** Lays out the network; the synchronous helper also builds the blue trunk. */
   private *build(physics: Physics, trunk = true): Generator<number | void, void> {
     this.streets = new StreetLayers(physics);
@@ -248,24 +305,9 @@ export class World {
     let done = 0;
     const part = (weight: number) => (done += weight) / total;
 
-    // An underground station's escalator shaft, the hall at its top and the stairwell up to the street run out beyond
-    // its end wall: never toward open air that starts closer than that, where the tunnel mouth and the hill above it
-    // would cut through them, or they would stand over the open tracks.
-    const openBeyond = new Set<string>();
-    for (const link of net.layout.links) {
-      if (link.portal) continue;
-      const { a, b } = link;
-      const x0 = xs[a] + CAVE_HALF_L;
-      const x1 = xs[b] - CAVE_HALF_L;
-      const reach = (i: number) => net.stations[i].openReach ?? 160;
-      const stretches = this.stretches(x0, x1, isOutdoor(net, a), isOutdoor(net, b), this.junctionOf(link) !== null, reach(a), reach(b));
-      const clear = (i: number, dir: 1 | -1) => hallReach(net, i, dir) + ESCALATOR_CLEARANCE;
-      if (stretches.some((st) => st.open && st.from < x0 + clear(a, 1))) openBeyond.add(`${a}:1`);
-      if (stretches.some((st) => st.open && st.to > x1 - clear(b, -1))) openBeyond.add(`${b}:-1`);
-    }
-
+    const openBeyond = this.openBeyond();
     // Every station's halls are checked before any is built, so a mistake in the data names all it breaks at once.
-    const problems = net.stations.flatMap((_, i) => hallProblems(net, i, openBeyond));
+    const problems = World.hallsThatDoNotFit(net, openBeyond);
     if (problems.length) throw new Error(`Halls that do not fit: ${problems.join('; ')}`);
     // Halls under the tracks out beyond a station's end, under the open track on from it: the track there leaves room
     // for the square their stairs come up on, and no viaduct pier stands in them.
@@ -364,6 +406,7 @@ export class World {
       const seed = rank >= 0 ? 900 + rank * 17 : 100 + b * 7;
       const tunnel = (from: number, to: number, part: number, withPhysics: boolean, place: TubePlace = { lane: link.lane }) => function* (this: World, dry: boolean): Generator<void, Group> {
         const s = new Section(`tunnel-${a}-${b}-${part}`, tunnelAmbient, dry);
+        s.overhead = this.overheadAt(from, to);
         // Colliders come from the pass with real physics; so do the zones and doors that go with them.
         const extras = yield* tubeSteps(s, withPhysics ? physics : NO_PHYSICS, from, to, seed + part, to - from > 300 && junction === null, place);
         if (withPhysics) {
@@ -466,6 +509,7 @@ export class World {
         const clear = this.underIn(t0, t1);
         const make = function* (dry: boolean, osm: OsmPatch[] = []): Generator<void, Group> {
           const s = new Section(`turnback-${i}`, OPEN_AMBIENT, dry, true);
+          s.overhead = !!net.lines[net.stations[i].line].overhead;
           // Beyond a station up on a viaduct the tracks run on to their buffers in mid-air.
           buildOpenTurnback(s, dry ? physics : NO_PHYSICS, wall, dir, TAIL_TUBE + CAVERN_LEN, 200 + i * 11, osm, viaductAt(net, i) ? () => -VIADUCT.drop : FLAT, clear.map((u) => u.square), clear.map((u) => u.hall));
           yield;
@@ -480,6 +524,7 @@ export class World {
       // Colliders come from the dry pass, or from the one build of a turnback built at once.
       const make = (dry: boolean) => {
         const s = new Section(`turnback-${i}`, tunnelAmbient, dry);
+        s.overhead = !!net.lines[net.stations[i].line].overhead;
         buildTurnback(s, dry || eager(i) ? physics : NO_PHYSICS, wall, dir, TAIL_TUBE, CAVERN_LEN, 200 + i * 11, { door: SERVICE_DOOR });
         return s.finish();
       };
@@ -574,8 +619,10 @@ export class World {
     // Built in stages with a bake per layer, so a stretch built on the way costs a frame per stage, not all at once.
     const net = this.net;
     const clear = this.underIn(x0, x1);
+    const overhead = this.overheadAt(x0, x1);
     const make = function* (dry: boolean, osm: OsmPatch[] = []): Generator<void, Group> {
       const s = new Section(`open-${Math.round(x0)}`, OPEN_AMBIENT, dry, true);
+      s.overhead = overhead;
       const p = dry ? shifted(physics, dx) : NO_PHYSICS;
       if (city) {
         buildBridge(s, p, x0, x1, halfW, city.wide ? [-TRACK_Z, TRACK_Z] : tracks);
@@ -603,6 +650,7 @@ export class World {
   private laneTracks(x0: number, x1: number, lane: number): void {
     const make = (dry: boolean) => {
       const s = new Section(`lane-${Math.round(x0)}`, OPEN_AMBIENT, dry, true);
+      s.overhead = this.overheadAt(x0, x1);
       for (const side of [-1, 1]) addTrack(s, x0, x1, side * (TRACK_Z + lane), true);
       return s.finish();
     };
@@ -760,6 +808,7 @@ export class World {
   private siding(physics: Physics, x0: number, x1: number, now: boolean, ambient: ReturnType<typeof rgb>, seed: number, open = false): void {
     const make = (dry: boolean) => {
       const s = new Section('siding', open ? OPEN_AMBIENT : ambient, dry, open);
+      s.overhead = this.overheadAt(x0, x1);
       buildSiding(s, dry || now ? physics : NO_PHYSICS, x0, x1, seed, open);
       return s.finish();
     };
@@ -904,6 +953,9 @@ export class World {
    * within reach is started, and a build further off is set aside to go on with later. False when nothing within
    * reach is left to build.
    */
+  /** Per reach, where `buildNear` last found nothing waiting to be built, and when (see `NOTHING_NEAR`). */
+  private nothingNear?: Map<number, { x: number; count: number; at: number }>;
+
   private buildNear(x: number, reach: number): boolean {
     const off = (e: Lazy) => Math.max(0, e.x0 - x, x - e.x1);
     const current = this.building;
@@ -913,9 +965,18 @@ export class World {
     }
     let best: Lazy | null = null;
     let distance = Infinity;
-    for (const l of this.lazy) {
-      const d = off(l);
-      if (d < reach && d < distance && (!l.ready || l.ready())) { best = l; distance = d; }
+    // Most frames nothing near is left to build: the answer from a moment ago, a few metres off, still holds, and the
+    // whole network's waiting builds (thousands with the commuter trains) are not looked through again and again.
+    const memo = (this.nothingNear ??= new Map());
+    const none = memo.get(reach);
+    const fresh = none && Math.abs(none.x - x) < NOTHING_NEAR.move && none.count === this.lazy.length && performance.now() - none.at < NOTHING_NEAR.ms;
+    if (!fresh) {
+      for (const l of this.lazy) {
+        const d = off(l);
+        if (d < reach && d < distance && (!l.ready || l.ready())) { best = l; distance = d; }
+      }
+      if (best) memo.delete(reach);
+      else memo.set(reach, { x, count: this.lazy.length, at: performance.now() });
     }
     if (!best) {
       // Something set aside may be what is near now.

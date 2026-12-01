@@ -14,11 +14,13 @@
  *   bun scripts/osm.ts Alvik
  *   bun scripts/osm.ts --all        (every open station outside the city)
  *   bun scripts/osm.ts --all --cached
+ *   bun scripts/osm.ts --line commuter   (one line's open stations)
+ *   bun scripts/osm.ts commuter:"Farsta strand"   (a name two lines have, by its line)
  *
  * The files are data from OSM, so they are ODbL too: see their `license`.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { colourOf, heightOf, LICENSE, overpass, packed, pause, roofOf, simplify, stationFrame, stationQuery, stations as allStations, type Pt, type Station } from './osm-lib';
+import { colourOf, heightOf, LICENSE, osmKinds, overpass, packed, pause, roofOf, simplify, stationFrame, stationQuery, stations as allStations, type Pt, type Station } from './osm-lib';
 
 const OUT = 'src/game/world/osm';
 /** How far round the station buildings are fetched, in meters. */
@@ -39,7 +41,7 @@ const SIMPLIFY = 0.6;
 type Building = [number, number | null, number, ...number[]];
 
 async function fetchStation(s: Station): Promise<Building[]> {
-  const els = await overpass(`${stationQuery(s)}(way[building](around.s:${RADIUS});way[railway=subway](around.s:${RADIUS}););out geom tags;`, String(s.site));
+  const els = await overpass(`${stationQuery(s)}(way[building](around.s:${RADIUS});way[railway=${osmKinds(s.line).track}](around.s:${RADIUS}););out geom tags;`, osmKinds(s.line).track === 'rail' ? `${s.line}-${s.site}` : String(s.site));
   const { toGame, heading } = stationFrame(els, s);
   const out: Array<{ id: number; b: Building }> = [];
   for (const w of els) {
@@ -60,12 +62,16 @@ async function fetchStation(s: Station): Promise<Building[]> {
   return out.map((o) => o.b);
 }
 
-const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-/** Open stations outside the city, by name. */
-const stations = new Map([...allStations().values()].filter((s) => s.open && !s.city).map((s) => [s.name, s]));
-const names = process.argv.includes('--all') ? [...stations.keys()] : args;
+const lineArg = process.argv.indexOf('--line');
+const onlyLine = lineArg >= 0 ? process.argv[lineArg + 1] : null;
+const args = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--line');
+/** Open stations outside the city, by line and name. */
+const stations = new Map([...allStations().values()].filter((s) => s.open && !s.city).map((s) => [`${s.line}:${s.name}`, s]));
+/** A station named on the command line: as line:name, or by its name alone where one line has it. */
+const resolve = (arg: string) => (stations.has(arg) ? arg : [...stations.keys()].find((k) => stations.get(k)!.name === arg) ?? arg);
+const names = process.argv.includes('--all') ? [...stations.keys()] : onlyLine ? [...stations.keys()].filter((k) => stations.get(k)!.line === onlyLine) : args.map(resolve);
 if (names.length === 0) {
-  console.error('Name the stations, or --all. Open stations: ' + [...stations.keys()].join(', '));
+  console.error('Name the stations, or --all, or --line <id>. Open stations: ' + [...stations.keys()].join(', '));
   process.exit(1);
 }
 const FORMAT = 'bun scripts/osm.ts: each building is [height, facade colour or null, roof (0 flat, 1 pitched), x, z, then each next corner as dx, dz], in decimeters from the station\'s middle with x along the tracks';
@@ -82,7 +88,7 @@ for (const [k, name] of names.entries()) {
   const s = stations.get(name);
   if (!s) throw new Error(`${name} is not an open station outside the city`);
   try {
-    fileOf(s.line)[name] = await fetchStation(s);
+    fileOf(s.line)[s.name] = await fetchStation(s);
   } catch (err) {
     console.error(`${name}: ${(err as Error).message.slice(0, 300)}`);
     failed.push(name);

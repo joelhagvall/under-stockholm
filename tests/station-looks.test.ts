@@ -3,13 +3,14 @@ import { Vector3 } from 'three';
 import { NETWORK } from '../src/game/line';
 import { OPEN_ROOFS } from '../src/game/lines/canopies';
 import { BLUE_DETAILS } from '../src/game/world/details/blue';
+import { COMMUTER_DETAILS } from '../src/game/world/details/commuter';
 import { GREEN_DETAILS } from '../src/game/world/details/green';
 import { RED_DETAILS } from '../src/game/world/details/red';
 
 // Every station should look like its real self (see `bun run shots` for the pictures). What a test can see without
 // them: that nothing has fallen back to the look every station shares.
 
-const DETAILS: Record<string, Record<string, unknown>> = { blue: BLUE_DETAILS, red: RED_DETAILS, green: GREEN_DETAILS };
+const DETAILS: Record<string, Record<string, unknown>> = { blue: BLUE_DETAILS, red: RED_DETAILS, green: GREEN_DETAILS, commuter: COMMUTER_DETAILS, gnesta: {} };
 const stations = NETWORK.stations.filter((s) => s.name !== 'Kymlinge');
 const lineOf = (s: (typeof stations)[number]) => NETWORK.lines[s.line].id;
 

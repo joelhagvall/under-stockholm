@@ -1,10 +1,16 @@
 import { expect, test } from 'bun:test';
-import { NETWORK } from '../src/game/line';
+import { NETWORK, walkwayPartners } from '../src/game/line';
 import { planTrip, TripGuide, waitText, type TripView } from '../src/game/trip';
 
 const net = NETWORK;
 const index = (name: string, line = 0) => net.stations.findIndex((s) => s.name === name && s.line === line);
 const names = [...new Set(net.stations.map((s) => s.name))];
+/** Every station reached on foot from `station` through walkways, itself included. */
+function walkable(station: number): number[] {
+  const seen = [station];
+  for (let k = 0; k < seen.length; k++) for (const { to } of walkwayPartners(net.stations, seen[k])) if (!seen.includes(to)) seen.push(to);
+  return seen;
+}
 
 test('a ride along the trunk takes either branch', () => {
   const trip = planTrip(net, 'Kungsträdgården', 'Fridhemsplan')!;
@@ -37,10 +43,10 @@ test('every station can be reached from every other, and a station from itself c
       if (to === from) continue;
       const trip = planTrip(net, from, to);
       expect(trip, `${from} to ${to}`).not.toBeNull();
-      // Each leg starts where the one before ended, or at the same station on another line.
+      // Each leg starts where the one before ended, or at a station walkways lead to from there.
       trip!.legs.forEach((leg, i) => {
         expect(leg.routes.length, `${from} to ${to}`).toBeGreaterThan(0);
-        if (i > 0) expect(net.stations[leg.from].name).toBe(net.stations[trip!.legs[i - 1].to].name);
+        if (i > 0) expect(walkable(trip!.legs[i - 1].to)).toContain(leg.from);
       });
       expect(net.stations[trip!.legs.at(-1)!.to].name).toBe(to);
       expect(trip!.legs.length, `${from} to ${to}`).toBeLessThanOrEqual(3);

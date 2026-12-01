@@ -1,5 +1,5 @@
 import { formatClock, stockholm, stockholmEpoch } from '../game/clock';
-import { LINES } from '../landing/lines';
+import { LINES, type LandingLine } from '../landing/lines';
 import { gameTrains, type MapTrain } from '../landing/trains';
 import { allRoutes, blend, placeTrain, silverTrain, STATIONS, type NetPoint } from './data';
 import { project, WATER } from './geo';
@@ -35,7 +35,7 @@ const DAY_START = 4;
 /** Seconds between samples of every train. */
 const STEP = 8;
 /** Colours on black: the lines' own, lifted a little so they glow. */
-const GLOW: Record<string, [number, number, number]> = { blue: [70, 150, 255], red: [255, 70, 95], green: [60, 215, 120] };
+const GLOW: Record<LandingLine['id'], [number, number, number]> = { blue: [70, 150, 255], red: [255, 70, 95], green: [60, 215, 120], commuter: [255, 106, 184], gnesta: [255, 106, 184] };
 const SILVER: [number, number, number] = [225, 225, 235];
 const MONTHS = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', 'augusti', 'september', 'oktober', 'november', 'december'];
 

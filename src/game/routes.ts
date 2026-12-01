@@ -44,8 +44,34 @@ export interface LineShape {
   routes: readonly RouteData[];
   /** Trains on the line's longest route, give or take one (see `lineTimetables`). */
   trains?: number;
+  /** Top speed between stations in m/s, when not the metro's (see `RouteShape.speed`). */
+  speed?: number;
   /** Services (the line's own index) that rest on the summer timetable. By default every third train on each route. */
   summerRest?: readonly number[];
+}
+
+/** A station as `walkwayPartners` sees it: its name, the line it belongs to and every line calling there. */
+export interface WalkwayStation {
+  name: string;
+  walkway?: string;
+  line: number;
+  lines: readonly number[];
+}
+
+/**
+ * The stations a walkway leads to from `station`: the same station on a line built elsewhere along x, and the station
+ * one of them names as its `walkway` (the first of that name, as T-Centralen is the blue line's). `named` tells which
+ * came by such a name: they are reached by a door of their own, the others the way the station's own lines meet.
+ */
+export function walkwayPartners(stations: readonly WalkwayStation[], station: number): Array<{ to: number; named: boolean }> {
+  const def = stations[station];
+  const first = (name: string) => stations.findIndex((o) => o.name === name);
+  return stations.flatMap((o, oi): Array<{ to: number; named: boolean }> => {
+    if (oi === station || o.lines.includes(def.line) || def.lines.includes(o.line)) return [];
+    if (o.name === def.name) return [{ to: oi, named: false }];
+    if ((def.walkway && oi === first(def.walkway)) || (o.walkway === def.name && station === first(def.name))) return [{ to: oi, named: true }];
+    return [];
+  });
 }
 
 /** Does a station lie on route `number`? */
@@ -90,6 +116,8 @@ export interface RouteLayout {
   stacked: boolean[];
   /** Seconds the doors stand open at each station. */
   dwells: number[];
+  /** Top speed between stations, when not the metro's. */
+  speed?: number;
 }
 
 /**
@@ -257,6 +285,7 @@ export function layoutLines(lines: readonly LineShape[]): NetworkLayout {
         siding: { east: beyond(seq[0], -1), west: beyond(seq[seq.length - 1], 1) },
         stacked: seq.map((i) => stackedOf[i]),
         dwells: seq.map((i) => stationDwell(riders[i])),
+        speed: line.speed,
       });
     }
   }
@@ -339,7 +368,7 @@ export interface LineService {
  */
 export function lineTimetables(layout: NetworkLayout, line: number, trains = 3): LineService {
   const routes = layout.routes.filter((r) => r.line === line);
-  const shape = (r: RouteLayout, layover = { west: 0, east: 0 }) => ({ stations: r.stations, along: r.along, offsets: r.offsets, lanes: r.lanes, stacked: r.stacked, layover, siding: r.siding, dwells: r.dwells });
+  const shape = (r: RouteLayout, layover = { west: 0, east: 0 }) => ({ stations: r.stations, along: r.along, offsets: r.offsets, lanes: r.lanes, stacked: r.stacked, layover, siding: r.siding, dwells: r.dwells, speed: r.speed });
   const plain = routes.map((r) => new Timetable(layout.x, shape(r)));
   const trunk = routes[0].stations.filter((i) => routes.every((r) => r.stations.includes(i)));
   const [east, west] = [trunk[0], trunk[trunk.length - 1]];

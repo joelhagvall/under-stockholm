@@ -695,12 +695,13 @@ export class Hud {
     this.fade.classList.remove('is-on');
   }
 
-  /** Names the line the player is on, in the status bar. */
-  setLine(name: string): void {
+  /** Names the line the player is on, in the status bar, under the metro's T or the commuter trains' J. */
+  setLine(name: string, commuter = false): void {
     const upper = name.toUpperCase();
     if (upper === this.lineName) return;
     this.lineName = upper;
     this.lastClock = '';
+    this.lineLabel.parentElement?.classList.toggle('is-commuter', commuter);
   }
 
   /**
@@ -786,12 +787,20 @@ export class Hud {
     ctx.rect(0, 0, w, h);
     ctx.clip();
     ctx.translate(Math.round(w / 2 - me.x), Math.round(h / 2 - me.y));
+    // Only what falls in the window is drawn: the network map reaches from Uppsala to Nynäshamn.
+    const pad = 120;
+    const inX = (x: number) => x > me.x - w / 2 - pad && x < me.x + w / 2 + pad;
+    const inY = (y: number) => y > me.y - h / 2 - pad && y < me.y + h / 2 + pad;
+    const seenSpot = (p: { x: number; y: number }) => inX(p.x) && inY(p.y);
 
     ctx.lineWidth = 7;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     // Every line in its own colour; stretches you have not travelled yet paler and dashed.
     for (const { a, b, line, shift } of this.mapLinks()) {
+      const [pa, pb] = [spots[a], spots[b]];
+      if ((pa.x < me.x - w / 2 - pad && pb.x < me.x - w / 2 - pad) || (pa.x > me.x + w / 2 + pad && pb.x > me.x + w / 2 + pad)
+        || (pa.y < me.y - h / 2 - pad && pb.y < me.y - h / 2 - pad) || (pa.y > me.y + h / 2 + pad && pb.y > me.y + h / 2 + pad)) continue;
       const seen = !explored || explored.tunnels.has(`${a}-${b}`);
       // Where two lines share a stretch (red and green through the city), they run side by side.
       const dx = spots[b].x - spots[a].x;
@@ -815,6 +824,7 @@ export class Hud {
     ctx.strokeStyle = 'rgba(249, 249, 246, 0.9)';
     net.stations.forEach((s, i) => {
       const { x, y, label } = spots[i];
+      if (!seenSpot(spots[i])) return;
       const seen = !explored || explored.stations.has(i);
       ctx.fillStyle = seen ? '#fff' : '#dfe3e8';
       ctx.beginPath();

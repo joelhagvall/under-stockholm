@@ -24,11 +24,12 @@ test('the real map and the schematic one agree on which way is which', () => {
   };
   expect(corr(pts.map((p) => p.geo.east), pts.map((p) => p.schematic.east))).toBeGreaterThan(0.9);
   expect(corr(pts.map((p) => p.geo.north), pts.map((p) => p.schematic.north))).toBeGreaterThan(0.9);
-  // Neighbouring stations lie between a few hundred meters and a few kilometers apart.
-  for (const line of allRoutes(0)) for (const route of line) for (let k = 1; k < route.length; k++) {
+  // Neighbouring stations lie between a few hundred meters and a few kilometers apart; the commuter trains' up to
+  // Knivsta's 16 km from Uppsala.
+  for (const [li, line] of allRoutes(0).entries()) for (const route of line) for (let k = 1; k < route.length; k++) {
     const d = Math.hypot(route[k].east - route[k - 1].east, route[k].north - route[k - 1].north);
     expect(d).toBeGreaterThan(250);
-    expect(d).toBeLessThan(4000);
+    expect(d).toBeLessThan(LINES[li].id === 'commuter' || LINES[li].id === 'gnesta' ? 17_000 : 4000);
   }
   for (const poly of WATER) expect(poly.length).toBeGreaterThanOrEqual(3);
 });
@@ -139,4 +140,17 @@ test('the cars of a train are spaced in meters along the track, whatever each st
   expect(ahead.north).toBeCloseTo(20);
   expect(behind.east).toBeCloseTo(80);
   expect(behind.north).toBeCloseTo(0);
+});
+
+test('the commuter trains are one to the player, whatever lines the model splits them into', () => {
+  const rail = NETWORK.lines.filter((l) => l.overhead);
+  expect(rail.length).toBeGreaterThan(1);
+  for (const l of rail) expect([l.name, l.color], l.id).toEqual([rail[0].name, rail[0].color]);
+  const landing = LINES.filter((l) => rail.some((r) => r.id === l.id));
+  for (const l of landing) expect([l.name, l.color], l.id).toEqual([rail[0].name, rail[0].color]);
+  // The landing map's buttons tell them apart by route, never by a name of their own.
+  for (const page of ['index.html', 'en/index.html']) {
+    const html = readFileSync(page, 'utf8');
+    for (const l of rail.slice(1)) expect(html, page).toMatch(new RegExp(`data-line="${NETWORK.lines.indexOf(l)}"[^>]*>[^<]* ${l.routes[0].number}</button>`));
+  }
 });

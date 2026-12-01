@@ -487,7 +487,7 @@ export function* streetOsmSteps(s: Section, physics: Physics, file: StreetFile, 
   if (lit && lit.vertexCount) {
     const geo = lit.build();
     geo.deleteAttribute('normal');
-    windows = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: DoubleSide }));
+    windows = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
     windows.position.set(ox, 0, oz);
     s.extras.add(windows);
   }

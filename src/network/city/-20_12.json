@@ -1,0 +1,9 @@
+{
+  "license": "Map data © OpenStreetMap contributors, available under the Open Database License (ODbL): https://www.openstreetmap.org/copyright",
+  "format": "bun scripts/osm-city.ts: each building is [height in meters, x, y, then each next corner as dx, dy], in `grain` meters east and north of the tile's south-west corner (the file's name, in kilometers east and north of T-Centralen)",
+  "tile": 4000, "grain": 2,
+  "buildings": [
+    [7,1144,2000,4,2,5,-9,-5,-2],
+    [7,1161,2000,7,4,3,-5,-7,-5]
+  ]
+}

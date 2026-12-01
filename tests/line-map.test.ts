@@ -11,7 +11,7 @@ test('the landing copy of the lines matches the game', () => {
   const strip = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
   NETWORK.lines.forEach((line, li) => {
     const landing = LINES[li];
-    expect({ id: landing.id, name: landing.name, color: landing.color, trains: landing.trains, summerRest: landing.summerRest }).toEqual({ id: line.id, name: line.name, color: line.color, trains: line.trains, summerRest: line.summerRest });
+    expect({ id: landing.id, name: landing.name, color: landing.color, trains: landing.trains, speed: landing.speed, summerRest: landing.summerRest }).toEqual({ id: line.id, name: line.name, color: line.color, trains: line.trains, speed: line.speed, summerRest: line.summerRest });
     expect(landing.routes).toEqual(line.routes);
     expect(landing.stations.map(strip)).toEqual(line.stations.map((s) => strip({
       name: s.name,

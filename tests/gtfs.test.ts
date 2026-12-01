@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { stockholmEpoch } from '../src/game/clock';
-import { NETWORK, networkServices } from '../src/game/line';
+import { NETWORK, networkServices, walkwayPartners } from '../src/game/line';
 import { parseDepartures } from '../src/game/sl';
 import { LINES } from '../src/landing/lines';
 import { departures, journeyId, localTime, parseTripUpdates, readTimetable, serviceStart, splitCsv, unzip, type TripUpdate } from '../server/gtfs';
@@ -114,6 +114,29 @@ test('the timetable keeps the blue line, its stations and its service days', asy
   const b = table.trips.find((t) => t.id === 'B')!;
   expect(b).toMatchObject({ direction: 2, destination: 'Kungsträdgården' });
   expect(b.stops[0][3]).toBe(24 * 3600 + 600);
+});
+
+test('the commuter trains are read as railway, by their stops\' names on SL\'s map, and a bus of the same number is not', async () => {
+  const rail = ['Östertälje', 'Södertälje hamn', 'Södertälje centrum'];
+  const files = {
+    ...FILES,
+    'routes.txt': `${FILES['routes.txt']}P41,A,41,Pendeltåg,109,x\nP40,A,40,Pendeltåg,100,x\nB41,A,41,,700,buss\n`,
+    'trips.txt': `${FILES['trips.txt']}P41,S,P,,,0\nP40,S,R,,,0\nB41,S,Q,,,0\n`,
+    'stops.txt': [FILES['stops.txt'], ...rail.map((n) => `P-${n},${n},0,0,0,,1`), 'ARL,Arlanda central,0,0,0,,1'].join('\n'),
+    'stop_times.txt': [
+      FILES['stop_times.txt'],
+      ...rail.map((n, i) => `P,${at(12 * 3600, i)},${at(12 * 3600, i)},P-${n},${i + 1}`),
+      ...['ARL', 'P-Södertälje hamn', 'P-Södertälje centrum'].map((id, i) => `R,${at(13 * 3600, i)},${at(13 * 3600, i)},${id},${i + 1}`),
+      'Q,12:00:00,12:00:00,P-Östertälje,1', 'Q,12:05:00,12:05:00,P-Södertälje hamn,2',
+    ].join('\n'),
+  };
+  const table = await readTimetable(zip(files), noon);
+  expect(table.trips.map((t) => t.id).sort()).toEqual(['A', 'B', 'P', 'R']);
+  const site = (name: string) => LINES.flatMap((l) => l.stations).find((x) => x.name === name)!.site;
+  expect(table.trips.find((t) => t.id === 'P')).toMatchObject({ line: '41', direction: 1, destination: 'Södertälje centrum' });
+  expect(table.trips.find((t) => t.id === 'P')!.stops.map((s) => s[0])).toEqual([site('Östertälje'), site('Södertälje hamn')]);
+  // SL's export calls Arlanda C "Arlanda central".
+  expect(table.trips.find((t) => t.id === 'R')!.stops[0][0]).toBe(site('Arlanda C'));
 });
 
 test('the export is read as it downloads, in any chunks, skipping the files the timetable does not need', async () => {
@@ -252,10 +275,17 @@ test('track 1 runs toward each route\'s outbound terminal, the direction the rel
   }
 });
 
-test('every metro station has its own SL site, but for the stations two lines build apart', () => {
+test('every station has its own SL site, but for the stations two lines build apart and those a walkway joins', () => {
   for (const s of NETWORK.stations) expect([s.name, typeof s.sl]).toEqual([s.name, 'number']);
   const byName = new Map<string, Set<number>>();
   for (const s of NETWORK.stations) byName.set(s.name, (byName.get(s.name) ?? new Set()).add(s.sl!));
   for (const [name, sites] of byName) expect([name, sites.size]).toEqual([name, 1]);
-  expect(new Set(NETWORK.stations.map((s) => s.sl)).size).toBe(byName.size);
+  // Two names on one site are one place to SL, as Sundbyberg's commuter station and the metro's Sundbybergs centrum.
+  const bySite = new Map<number, Set<string>>();
+  for (const s of NETWORK.stations) bySite.set(s.sl!, (bySite.get(s.sl!) ?? new Set()).add(s.name));
+  for (const names of bySite.values()) {
+    if (names.size < 2) continue;
+    const [a, b] = [...names].map((n) => NETWORK.stations.findIndex((s) => s.name === n));
+    expect([...names, walkwayPartners(NETWORK.stations, a).some((p) => NETWORK.stations[p.to].name === NETWORK.stations[b].name)]).toEqual([...names, true]);
+  }
 });

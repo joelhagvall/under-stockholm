@@ -53,7 +53,8 @@ import {
   TUBE_TOP,
   TUBE_WALL_H,
 } from '../layout';
-import { hallDir, isOutdoor, onRoute, routeStations, stationRise, viaductAt, type HallDef, type LineDef, type Network } from '../line';
+import { lineDiagram } from '../lineDiagram';
+import { hallDir, isOutdoor, walkwayPartners, onRoute, routeStations, stationRise, viaductAt, type HallDef, type LineDef, type Network } from '../line';
 import type { Physics } from '../physics';
 import { addTrack, PAINT } from './parts';
 import { Section } from './section';
@@ -229,7 +230,7 @@ export interface StationInfo {
   zones: Zone[];
   interactables: Interactable[];
   /** Walkways from the ticket hall to the same station on another line (see `walkway.ts`): that station, and this end. */
-  walkways: Array<{ to: number; end: WalkwayEnd }>;
+  walkways: Array<{ to: number; end: WalkwayEnd; named: boolean }>;
   /** Posters, stickers and notices that change with the day. */
   clutter: StationClutter;
   /** The one fluorescent tube that flickers, with its own material. */
@@ -442,6 +443,15 @@ function stopMark(): CanvasSign {
  * Also used for the platforms' line maps.
  */
 export function mapLayout(line: LineDef, w: number, h: number): Array<{ x: number; y: number; label: 'above' | 'below' }> {
+  if (line.diagram) {
+    // Drawn straight (see `lineDiagram`): the trunk across the middle, a step per station, branches up and down.
+    const d = lineDiagram(line, line.routes.map((_, r) => routeStations(line, r)));
+    const span = d.uMax - d.uMin || 1;
+    return d.stops.map((st, i) => {
+      const f = (st.u - d.uMin) / span;
+      return { x: w * 0.06 + w * 0.88 * (d.eastFirst ? 1 - f : f), y: h * (0.58 + st.level * 0.24), label: i % 2 ? 'below' : 'above' };
+    });
+  }
   const xs = line.stations.map((s) => s.map[0]);
   const ys = line.stations.map((s) => s.map[1]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -471,8 +481,10 @@ function lineMap(line: LineDef, here: number): CanvasSign {
     ctx.fillText(line.name, 36, 26);
     line.bullets.forEach((b, i, all) => drawBullet(ctx, w - 70 - (all.length - 1 - i) * 62, 52, 26, b, line.color));
     const spots = mapLayout(line, w, h);
+    // A diagram of many stations is drawn smaller, so its names keep apart.
+    const k = line.diagram ? 0.66 : 1;
     ctx.strokeStyle = line.color;
-    ctx.lineWidth = 14;
+    ctx.lineWidth = 14 * k;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const [r] of line.routes.entries()) {
@@ -487,13 +499,13 @@ function lineMap(line: LineDef, here: number): CanvasSign {
       ctx.strokeStyle = '#1b1b1b';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(x, y, i === here ? 15 : 9, 0, Math.PI * 2);
+      ctx.arc(x, y, (i === here ? 15 : 9) * k, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#1b1b1b';
-      ctx.font = `${i === here ? 700 : 500} ${i === here ? 24 : 19}px ${FONT}`;
+      ctx.font = `${i === here ? 700 : 500} ${Math.round((i === here ? 24 : 19) * k)}px ${FONT}`;
       ctx.save();
-      ctx.translate(x, y + (label === 'above' ? -18 : 18));
+      ctx.translate(x, y + (label === 'above' ? -18 : 18) * k);
       ctx.rotate(-0.5);
       ctx.textAlign = label === 'above' ? 'left' : 'right';
       ctx.textBaseline = 'middle';
@@ -590,6 +602,9 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
   // Above ground: a platform under a canopy, fences and the open air instead of a cave.
   const outdoor = isOutdoor(net, index);
   const s = new Section(def.name, outdoor ? OPEN_AMBIENT : def.theme.ambient, dry, outdoor);
+  // The commuter trains' overhead line, hung from a tiled station's ceiling underground.
+  s.overhead = !!line.overhead;
+  if (def.architecture === 'tiles') s.overheadTop = TILED_TOP;
   // Up on a viaduct the ground lies as low as a hall under the tracks: the hall stands on it and opens straight out.
   const viaduct = viaductAt(net, index);
   const ground: Ground = viaduct ? () => -VIADUCT.drop : FLAT;
@@ -1318,7 +1333,10 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
   const escalator = escalators[0];
   yield;
   // The same station on another line, where it lies elsewhere along x: a walkway leads there.
-  const partners = net.stations.flatMap((o, oi) => (o.name === def.name && oi !== index && !o.lines.includes(def.line) && !def.lines.includes(o.line) ? [oi] : []));
+  const partners = walkwayPartners(net.stations, index);
+  // SL's sign at the way in: the metro's T, or the commuter trains' J.
+  const mark = line.overhead ? 'J' : 'T';
+  // A walkway goes out through the City passage where there is one; one to a station of another name, through a door of its own.
   const doorA = twin ? 8.2 : 5;
   const halls: HallInfo[] = [];
   let passage: Passage | null = null;
@@ -1327,19 +1345,19 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
     const { hx, hallY } = way;
     // The main hall has the walkway to the other line and the passage; the second hall only its gates and stairs.
     const main = k === 0;
-    const hall = buildHall(way.section, hallPhysics, line, def, index, hx, hallY, d, upIslands.filter((z) => z !== 0), main && partners.length && !def.passage ? doorA : null,
+    const hall = buildHall(way.section, hallPhysics, line, def, index, hx, hallY, d, upIslands.filter((z) => z !== 0), main && partners.some((p) => p.named || !def.passage) ? doorA : null,
       { main, exits: way.exits, mouth: hallMouth(way), incline: way.incline, across: way.across, level: viaduct });
     if (main) passage = hall.passage;
     if (way.across) {
       // Its stairs come up on a little square beside the tracks, beyond the fence.
-      buildSquare(s, physics, squares[ways.filter((w) => w.down).indexOf(way)], way.across, def.name, viaduct);
+      buildSquare(s, physics, squares[ways.filter((w) => w.down).indexOf(way)], way.across, def.name, viaduct, mark);
     } else {
       // Up the stairs from the hall, the street: a section of its own in the open air, shown only at the station. In
       // the open the hall's door opens straight onto it.
       const ss = new Section(`${def.name}-street${main ? '' : `-${k + 1}`}`, OPEN_AMBIENT, dry, true);
       // Among the real city where OpenStreetMap has it (not by the water in the city, whose skyline is made by hand).
       const osm = !def.city && hasStreetFile(streetKey(line.id, def.name, outdoor ? null : d));
-      const street = buildStreet(ss, hallPhysics, index, way.exits, hx, hallY, d, outdoor ? def.name : null, k, osm);
+      const street = buildStreet(ss, hallPhysics, index, way.exits, hx, hallY, d, outdoor ? def.name : null, k, osm, mark);
       yield;
       const streetGroup = yield* ss.finishSteps();
       streetGroup.visible = false;
@@ -1357,17 +1375,20 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
     yield;
   }
   const hall = halls[0];
-  const walkways = partners.map((to) => {
-    // Out through the City passage's side opening, or a door in the hall's +z wall.
-    const end: WalkwayEnd = passage
-      ? { door: new Vector3(passage.X(PASSAGE_LAYOUT.a0), hallY, (TRANSFER_LAYOUT.corridor.z0 + TRANSFER_LAYOUT.corridor.z1) / 2), u: new Vector3(-e, 0, 0), side: 1 }
-      : { door: new Vector3(hall.x(doorA), hallY, HALL_HALF_W), u: new Vector3(0, 0, 1), side: 1, wall: 0.5 };
+  const walkways = partners.map(({ to, named }) => {
+    // Out through the City passage's side opening, or a door in the main hall's +z wall, at that hall's own height (in
+    // the open one under the tracks lies far below where an escalator hall would).
+    const mainY = ways[0].hallY;
+    const walkSide = hallWalkwaySide(!!def.passage, ways[0].across);
+    const end: WalkwayEnd = passage && !named
+      ? { door: new Vector3(passage.X(PASSAGE_LAYOUT.a0), mainY, (TRANSFER_LAYOUT.corridor.z0 + TRANSFER_LAYOUT.corridor.z1) / 2), u: new Vector3(-e, 0, 0), side: 1 }
+      : { door: new Vector3(hall.x(doorA), mainY, walkSide * HALL_HALF_W), u: new Vector3(0, 0, walkSide), side: 1, wall: 0.5 };
     const there = net.stations[to];
     const names = there.lines.map((li) => net.lines[li].name.toLowerCase());
     // From the blue line's T-Centralen, and back to it, the way is Blå gången, painted blue.
-    const blue = !!def.passage || !!there.passage;
+    const blue = !named && (!!def.passage || !!there.passage);
     buildWalkway(s, hallPhysics, end, dry ? '' : `↑ ${sv.transfer.to} ${names.join(` ${sv.transfer.and} `)}`, blue);
-    return { to, end };
+    return { to, end, named };
   });
   yield;
   // The main hall's own floor (under the tracks, for one reached down through the island), and whether its escalators
@@ -1399,7 +1420,7 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
     passage,
     walkways,
     spawn: new Vector3([cx - e * 20, cx + e * 20, cx - e * 40].find((x) => free(x, 1)) ?? cx - e * 20, PLATFORM_Y, islands[islands.length - 1] + 2.2),
-    zones: [...(passage ? [passage.zone] : []), ...walkways.flatMap((w) => walkwayZones(w.end, index, def.passage ? sv.transfer.blueWay : `${sv.transfer.way} ${net.stations[w.to].lines.map((li) => net.lines[li].name.toLowerCase()).join(` ${sv.transfer.and} `)}`))],
+    zones: [...(passage ? [passage.zone] : []), ...walkways.flatMap((w) => walkwayZones(w.end, index, def.passage && !w.named ? sv.transfer.blueWay : `${sv.transfer.way} ${net.stations[w.to].lines.map((li) => net.lines[li].name.toLowerCase()).join(` ${sv.transfer.and} `)}`))],
     interactables: [...(passage ? passage.interactables : []), ...artInteractables.map((it) => {
       const [z, y] = folded(it.pos.z);
       return y ? { ...it, pos: new Vector3(it.pos.x, it.pos.y + y, z) } : it;
@@ -1685,7 +1706,7 @@ function buildLevelWell(s: Section, physics: Physics, top: number, dir: 1 | -1, 
 }
 
 /** @param level under a viaduct: the square lies as low as the hall, reached through its door, with no stairs up */
-function buildSquare(s: Section, physics: Physics, square: Clearing, side: 1 | -1, name: string, level = false): void {
+function buildSquare(s: Section, physics: Physics, square: Clearing, side: 1 | -1, name: string, level = false, mark: 'T' | 'J' = 'T'): void {
   const Y = -0.28 - (level ? VIADUCT.drop : 0);
   const mid = (square.x0 + square.x1) / 2;
   const half = (ACROSS.a1 - ACROSS.a0) / 2;
@@ -1731,7 +1752,7 @@ function buildSquare(s: Section, physics: Physics, square: Clearing, side: 1 | -
   s.light(mid + half + 2, Y + 4, lampZ, rgb(0xfff2d8), 1, 12);
   s.lit.box({ x: mid - half - 1 - 0.05, y: Y, z: lampZ - 0.05 }, { x: mid - half - 1 + 0.05, y: Y + 2.6, z: lampZ + 0.05 }, rgb(0x3b4046));
   if (!s.dry) {
-    const sign = textSign(`T  ${name}`, 768, 128, '#1c63c4', '#ffffff');
+    const sign = textSign(`${mark}  ${name}`, 768, 128, '#1c63c4', '#ffffff');
     for (const f of [-1, 1]) place(s, sign, 2.4, 0.4, new Vector3(mid - half - 1 + f * 0.06, Y + 2.9, lampZ), new Vector3(f, 0, 0));
   }
 }
@@ -1782,6 +1803,14 @@ function buildSideStairs(s: Section, physics: Physics, X: (a: number) => number,
   for (const d of [first / 2, land - 1, land + 4]) s.light(X((ACROSS.a0 + ACROSS.a1) / 2), Math.min(ceiling - 0.4, ground - 1), Z(d), rgb(0xeef3ff), 0.8, 9);
 }
 
+/**
+ * The side of a main hall a walkway leaves from: +z, unless the City passage takes that wall (the blue line's T-Centralen,
+ * whose walkway to Stockholm City leaves from the other) or the door out to the stairs beside the tracks does.
+ */
+function hallWalkwaySide(passage: boolean, across: 1 | -1 | undefined): 1 | -1 {
+  return passage || across === 1 ? -1 : 1;
+}
+
 function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['stations'][number], index: number, hx: number, hallY: number, e: 1 | -1, wings: number[], walkwayDoor: number | null,
   opts: { main: boolean; exits: string; mouth: Array<[number, number, number]>; incline?: boolean; across?: 1 | -1; level?: boolean }): HallBuild {
   const Y = hallY;
@@ -1806,19 +1835,26 @@ function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['st
   // A shared station's escalators come up in wings off either side of the hall, from `0` to `ARM` along it.
   const ARM = 6;
   const wing = (side: number) => wings.some((z) => Math.sign(z) === side);
-  if (def.passage && opts.main) {
-    box(0, PASSAGE.a0, Y, Y + HALL_H, W, W + 0.5, HALL_WALL);
-    box(PASSAGE.a1, HALL_LEN, Y, Y + HALL_H, W, W + 0.5, HALL_WALL);
-    box(PASSAGE.a0, PASSAGE.a1, Y + PASSAGE.height, Y + HALL_H, W, W + 0.5, HALL_WALL);
-  } else if (walkwayDoor !== null) {
-    // An opening onto the walkway to the other line.
+  const cityPassage = !!def.passage && opts.main;
+  const wall = (side: number, a0: number, a1: number, y0: number, y1: number) => box(a0, a1, y0, y1, side > 0 ? W : -W - 0.5, side > 0 ? W + 0.5 : -W, HALL_WALL);
+  if (cityPassage) {
+    wall(1, 0, PASSAGE.a0, Y, Y + HALL_H);
+    wall(1, PASSAGE.a1, HALL_LEN, Y, Y + HALL_H);
+    wall(1, PASSAGE.a0, PASSAGE.a1, Y + PASSAGE.height, Y + HALL_H);
+  }
+  // An opening onto the walkway to the other line, in the side wall the passage and the door out at the side leave free.
+  const walkSide = hallWalkwaySide(cityPassage, across);
+  if (walkwayDoor !== null) {
     const [d0, d1] = [walkwayDoor - WALKWAY.half, walkwayDoor + WALKWAY.half];
-    box(wing(1) ? ARM + 0.5 : 0, d0, Y, Y + HALL_H, W, W + 0.5, HALL_WALL);
-    box(d1, HALL_LEN, Y, Y + HALL_H, W, W + 0.5, HALL_WALL);
-    box(d0, d1, Y + WALKWAY.height, Y + HALL_H, W, W + 0.5, HALL_WALL);
-  } else if (across !== 1) box(wing(1) ? ARM + 0.5 : 0, HALL_LEN, Y, Y + HALL_H, W, W + 0.5, HALL_WALL);
-  // Beside a wing, the side wall starts behind the wing's end wall, so their faces do not share its plane.
-  if (across !== -1) box(wing(-1) ? ARM + 0.5 : 0, HALL_LEN, Y, Y + HALL_H, -W - 0.5, -W, HALL_WALL);
+    wall(walkSide, wing(walkSide) ? ARM + 0.5 : 0, d0, Y, Y + HALL_H);
+    wall(walkSide, d1, HALL_LEN, Y, Y + HALL_H);
+    wall(walkSide, d0, d1, Y + WALKWAY.height, Y + HALL_H);
+  }
+  // The side walls left whole. Beside a wing, a side wall starts behind the wing's end wall, so their faces do not share its plane.
+  for (const side of [1, -1] as const) {
+    if (side === across || (side === 1 && cityPassage) || (walkwayDoor !== null && side === walkSide)) continue;
+    wall(side, wing(side) ? ARM + 0.5 : 0, HALL_LEN, Y, Y + HALL_H);
+  }
   // Out at the side: a door in the side wall onto stairs that climb away from the tracks, up to the ground beside them.
   const side = across ?? 0;
   if (across) {
@@ -1898,7 +1934,7 @@ function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['st
   s.unlit.box({ x: Math.min(X(12.28), X(12.72)), y: Y + 1.03, z: 8.095 }, { x: Math.max(X(12.28), X(12.72)), y: Y + 1.33, z: 8.1 }, rgb(0x6f9fd8));
   s.light(X(12), Y + 2.2, 8.4, rgb(0xf4f6ff), 0.6, 4);
   physics.box({ x: Math.min(X(ga - 1), X(gb + 1)), y: Y, z: 7.675 }, { x: Math.max(X(ga - 1), X(gb + 1)), y: Y + 2.6, z: W });
-  const glass = new Mesh(new PlaneGeometry(gb - ga + 1.8, 1.15), new MeshBasicMaterial({ color: 0xbfd6e6, transparent: true, opacity: 0.22, depthWrite: false, side: DoubleSide }));
+  const glass = new Mesh(new PlaneGeometry(gb - ga + 1.8, 1.15), new MeshBasicMaterial({ color: 0xbfd6e6, transparent: true, opacity: 0.22, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
   glass.position.set(X((ga + gb) / 2), Y + 1.725, 7.8);
   s.extras.add(glass);
 

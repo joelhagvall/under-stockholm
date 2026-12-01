@@ -24,7 +24,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { streetKey } from '../src/game/world/osmKey';
-import { colourOf, heightOf, LICENSE, overpass, packed, pause, roofOf, simplify, stationFrame, stationQuery, stations as allStations, writeJson, type Pt, type Station } from './osm-lib';
+import { colourOf, heightOf, LICENSE, osmKinds, overpass, packed, pause, roofOf, simplify, stationFrame, stationQuery, stations as allStations, writeJson, type Pt, type Station } from './osm-lib';
 
 const OUT = 'src/game/world/osm/streets';
 /**
@@ -227,9 +227,16 @@ const found = new Map<string, Pt[]>();
 
 /** The station and its entrances, in the game's frame: the first thing asked about each station. */
 async function entrancesOf(s: Station) {
-  const first = await overpass(`${stationQuery(s)}(way[railway=subway](around.s:350);node[railway=subway_entrance](around.s:450););out geom tags;`, `streets-${s.line}-${s.site}-a`);
+  const kinds = osmKinds(s.line);
+  const first = await overpass(`${stationQuery(s)}(way[railway=${kinds.track}](around.s:350);node[railway~"${kinds.entrance}"](around.s:450););out geom tags;`, `streets-${s.line}-${s.site}-a`);
   const frame = stationFrame(first, s);
-  const entrances = first.filter((e) => e.type === 'node' && e.tags?.railway === 'subway_entrance').map((e) => frame.toGame(e.lat!, e.lon!));
+  // A commuter station's own entrances, at street level, where OSM has them at both ends: under the city the metro's
+  // crowd round it (Stockholm City sits under T-Centralen), and the long-distance and airport trains' are up on their
+  // platforms. Where its own reach only one end (Stockholm Odenplan shares the metro's hall), the metro's count too.
+  const all = first.filter((e) => e.type === 'node' && new RegExp(kinds.entrance).test(e.tags?.railway ?? '')).map((e) => ({ e, p: frame.toGame(e.lat!, e.lon!) }));
+  const own = all.filter(({ e }) => e.tags?.railway === 'train_station_entrance' && /^(0|)$/.test(e.tags?.level ?? ''));
+  const bothEnds = own.some(({ p }) => p[0] < -30) && own.some(({ p }) => p[0] > 30);
+  const entrances = (kinds.track === 'rail' && bothEnds ? own : all).map(({ p }) => p);
   found.set(`${s.line}:${s.name}`, entrances);
   return { ...frame, entrances };
 }

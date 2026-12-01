@@ -1,5 +1,6 @@
 import { text } from './i18n/text';
 import type { Network } from './line';
+import { walkwayPartners } from './routes';
 
 /**
  * A trip the player picks, from one station to another (the pause menu's *Planera resa*, or two stations in the
@@ -28,7 +29,7 @@ export interface Trip {
 
 /** What a change costs against riding on, in seconds: a trip with one change fewer wins unless it is far slower. */
 const CHANGE = 300;
-/** Walking a passage between two lines' stations of the same name. */
+/** Walking a passage between two lines' stations (`walkwayPartners`). */
 const WALK = 240;
 /** A train's average speed between stations, in m/s (for weighing one way against another). */
 const SPEED = 15;
@@ -70,8 +71,8 @@ export function planTrip(net: Network, from: string, to: string): Trip | null {
         relax(v, cost[u] + CHANGE + seconds, { route: r, track: j > k ? 1 : 2 });
       });
     });
-    const name = net.stations[u].name;
-    net.stations.forEach((s, v) => { if (v !== u && s.name === name) relax(v, cost[u] + WALK, null); });
+    // A walk into another station's name never ends the trip: the guide could not tell you had arrived.
+    for (const { to, named } of walkwayPartners(net.stations, u)) if (!(named && targets.has(to))) relax(to, cost[u] + WALK, null);
   }
   // The station reached first, walked back to where it started.
   let at = [...targets].reduce((a, b) => (cost[b] < cost[a] ? b : a));

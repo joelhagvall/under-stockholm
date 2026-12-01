@@ -100,7 +100,7 @@ export function streetFrame({ hx, hallY, e, door, osm = false }: StreetAt) {
  * hall's stairs, and the square starts at the hall's end wall, `door` naming the station over it. `hall` is 0 for a
  * station's main hall and 1 for its second. With `osm` the real city stands round the square (see above).
  */
-export function buildStreet(s: Section, physics: Physics, index: number, exits: string, hx: number, hallY: number, e: 1 | -1, door: string | null = null, hall = 0, osm = false): Street {
+export function buildStreet(s: Section, physics: Physics, index: number, exits: string, hx: number, hallY: number, e: 1 | -1, door: string | null = null, hall = 0, osm = false, mark: 'T' | 'J' = 'T'): Street {
   const { square: SQ, road: R } = STREET;
   // The paving stops at the kerbs, whose tops lie level with it: two faces in one plane flicker.
   const K = 0.15;
@@ -185,7 +185,7 @@ export function buildStreet(s: Section, physics: Physics, index: number, exits: 
     physics.box({ x: Math.min(X(well.a0), X(well.a0 + 0.3)), y: G, z: -well.z }, { x: Math.max(X(well.a0), X(well.a0 + 0.3)), y: G + 1.2, z: well.z });
   }
 
-  // SL's T on its pole beside the stairs, or beside the door, lit from inside: a blue T on white in a blue ring, one face
+  // SL's T on its pole beside the stairs (the commuter trains' J at theirs), or beside the door, lit from inside: a blue T on white in a blue ring, one face
   // toward the square and one toward the road. The white disc stands a little proud of the ring, and the T of the white.
   const tz = -(well.z + 0.8);
   const ta = door ? SQ.a0 + 2.5 : well.a1 - 1;
@@ -199,8 +199,16 @@ export function buildStreet(s: Section, physics: Physics, index: number, exits: 
   }
   for (const face of [-1, 1]) {
     const a = ta + face * 0.07;
-    box(s.unlit, a - 0.01, a + 0.01, G + 3.86, G + 3.96, tz - 0.27, tz + 0.27, SL_BLUE);
-    box(s.unlit, a - 0.01, a + 0.01, G + 3.44, G + 3.9, tz - 0.05, tz + 0.05, SL_BLUE);
+    const glyph = (y0: number, y1: number, z0: number, z1: number) => box(s.unlit, a - 0.01, a + 0.01, G + y0, G + y1, tz + z0, tz + z1, SL_BLUE);
+    if (mark === 'T') {
+      glyph(3.86, 3.96, -0.27, 0.27);
+      glyph(3.44, 3.9, -0.05, 0.05);
+    } else {
+      // The commuter trains' J: a stem down the right, hooked back at its foot.
+      glyph(3.52, 3.96, 0.04, 0.14);
+      glyph(3.44, 3.54, -0.16, 0.14);
+      glyph(3.44, 3.64, -0.16, -0.06);
+    }
   }
   s.light(X(ta), G + 3.7, tz, rgb(0xf4f6ff), 0.5, 5);
 
@@ -271,7 +279,7 @@ export function buildStreet(s: Section, physics: Physics, index: number, exits: 
     box(s.lit, f0, f1 + 0.25, G + h, G + h + 0.4, -SQ.halfW, SQ.halfW, mix(plaster, rgb(0xf0ece2), 0.5), false, ['ny']);
     windowsOn(k, 'a1', f1, 0.04, -SQ.halfW, SQ.halfW, h);
     // The station's name over the door, as on SL's entrances.
-    const over = textSign(`T  ${door}`, 1024, 128, '#1e5ab4', '#ffffff');
+    const over = textSign(`${mark}  ${door}`, 1024, 128, '#1e5ab4', '#ffffff');
     place(s, over, 4.6, 0.58, new Vector3(X(f1 + 0.03), top + 0.45, 0), new Vector3(e, 0, 0));
     // Among the real city the hall is a building of its own over the tracks: its sides and back plastered like its
     // front, a tin roof over them, and the ground below it out of sight.
@@ -379,7 +387,7 @@ export function buildStreet(s: Section, physics: Physics, index: number, exits: 
     }
     const geo = b.build();
     geo.deleteAttribute('normal');
-    snow = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: DoubleSide }));
+    snow = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
     snow.position.x = hx;
     s.extras.add(snow);
   }
@@ -387,7 +395,7 @@ export function buildStreet(s: Section, physics: Physics, index: number, exits: 
   if (lit) {
     const geo = lit.build();
     geo.deleteAttribute('normal');
-    windows = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: DoubleSide }));
+    windows = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
     windows.position.x = hx;
     s.extras.add(windows);
   }

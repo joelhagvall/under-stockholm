@@ -131,6 +131,8 @@ export class Effects {
 
   private overPoints(trains: EffectTrain[], riding: Train | null, out: AudioOut | null): void {
     for (const t of trains) {
+      // Only the train ridden is heard over the points: the others are not worth looking at the network's points for.
+      if (t.train !== riding) continue;
       // Each unit clunks as its bogies cross the frog.
       const window = Math.max(0.6, t.speed * 0.25);
       const over = t.speed > 0.5 && this.points.some((p) => t.train.stock.units.some((c) => Math.abs(t.x + c - p) < window));

@@ -25,6 +25,9 @@
   text-align: center;
   font: 700 25px/31px Arial, sans-serif;
 }
+/* On the commuter trains, their J in pink, and the card's edge to match. */
+.hud-status.is-commuter { border-bottom-color: #d6418a; }
+.hud-status.is-commuter::before { content: 'J' / ''; border-color: #d6418a; color: #d6418a; }
 .hud-line {
   margin: 0 0 5px;
   font-size: 9px;

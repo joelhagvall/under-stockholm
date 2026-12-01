@@ -22,6 +22,8 @@ export const TICKET_PRICE = 42;
 export const TICKET_MINUTES = 75;
 export const PENALTY = 1850;
 const OPEN_SECONDS = 3.2;
+/** How far along x from the player a train's inspectors are seen at all: past the fog the camera ends in. */
+const INSPECTORS_SEEN = 500;
 const INSPECTION_CHANCE = 0.18;
 const CARD_KEY = 'under-stockholm:card';
 
@@ -114,7 +116,7 @@ export class Fares {
   constructor(scene: Scene, physics: Physics, stations: StationInfo[], trains: Train[], start: number, private readonly events: FareEvents) {
     // You arrived by metro before the game began, with a fresh ticket.
     this.validUntil = start + TICKET_MINUTES * 60;
-    const material = new MeshBasicMaterial({ map: flapTexture(), transparent: true, side: DoubleSide, depthWrite: false });
+    const material = new MeshBasicMaterial({ map: flapTexture(), transparent: true, side: DoubleSide, forceSinglePass: true, depthWrite: false });
     for (const station of stations) for (const [k, hall] of station.halls.entries()) {
       const line = hall.gates;
       const mesh = new InstancedMesh(new PlaneGeometry(1, 1), material, line.passages.length * 2);
@@ -263,7 +265,8 @@ export class Fares {
     let asked = false;
     for (const s of services) {
       const mesh = this.inspectors.get(s.train)!;
-      const seg = s.active ? this.segment(s) : null;
+      // Inspectors aboard a train out of sight are neither drawn nor walked: the network's trains lie far apart.
+      const seg = s.active && (riding?.train === s.train || Math.abs(s.train.position.x - feet.x) < INSPECTORS_SEEN) ? this.segment(s) : null;
       mesh.visible = seg !== null;
       if (!seg) continue;
       const side = s.state.z > 0 ? -1 : 1;

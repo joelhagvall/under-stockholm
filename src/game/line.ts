@@ -5,6 +5,7 @@ import { rgb, mix } from './gfx/color';
 import { coolLamp, grain, pattern, warmLamp, type Theme } from './lines/theme';
 import { GREEN_LINE } from './lines/green';
 import { RED_LINE } from './lines/red';
+import { COMMUTER_LINE, GNESTA_LINE } from './lines/commuter';
 import { fbm3 } from './gfx/noise';
 import { vineTexture } from './gfx/textures';
 import { hallonbergenTexture, solnaCentrumTexture, tenstaTexture } from './gfx/stationArt';
@@ -13,7 +14,7 @@ import { ESC_RISE, JUNCTION_RUN, KYMLINGE_AFTER, KYMLINGE_RUN } from './layout';
 import type { ServiceSlot } from './operations';
 import { layoutLines, lineTimetables, onRoute, serviceSlots, type LineService, type NetworkLayout, type RouteData, type StationData } from './routes';
 
-export { layoutLines, lineTimetables, onRoute, routeDistances, routeStations, routeTimetables, stationPositions } from './routes';
+export { layoutLines, lineTimetables, onRoute, routeDistances, routeStations, routeTimetables, stationPositions, walkwayPartners } from './routes';
 
 export type { Theme } from './lines/theme';
 
@@ -59,6 +60,11 @@ export interface StationDef extends StationData {
   halls?: readonly HallDef[];
   /** Spoken after the station name on arrival. */
   transfer?: string;
+  /**
+   * Another line's station that a walkway joins this one to, when it goes by another name (Stockholm City to
+   * T-Centralen). Stations of the same name on lines built apart are joined without it.
+   */
+  walkway?: string;
   /** What lies behind the staff door at the far platform end (end stations lead to the turnback cavern). */
   service?: 'staff' | 'shelter';
   /** A pedestrian passage off the ticket hall, where a busker plays. */
@@ -106,7 +112,7 @@ export interface SharedStation extends StationData {
 export type RouteDef = RouteData;
 
 export interface LineDef {
-  id: 'blue' | 'red' | 'green';
+  id: 'blue' | 'red' | 'green' | 'commuter' | 'gnesta';
   /** Line numbers shown as bullets on signage. */
   bullets: string[];
   name: string;
@@ -118,6 +124,12 @@ export interface LineDef {
   ghost?: { name: string; route: string; from: string; after: number };
   /** Trains on the longest route (see `lineTimetables`). */
   trains?: number;
+  /** Top speed between stations in m/s, when not the metro's (see `Timetable`). */
+  speed?: number;
+  /** Fed by an overhead line instead of a third rail, as the commuter trains are (see `addTrack`). */
+  overhead?: true;
+  /** Its line maps drawn straight as a diagram (`lineDiagram`): its stations lie too far apart and too close for the network map's places. */
+  diagram?: true;
   /** Services (the line's own index) that rest on the summer timetable. By default every third train on each route. */
   summerRest?: number[];
 }
@@ -466,7 +478,7 @@ export const BLUE_LINE: LineDef = {
 };
 
 /** The whole metro. */
-export const NETWORK = buildNetwork([BLUE_LINE, RED_LINE, GREEN_LINE]);
+export const NETWORK = buildNetwork([BLUE_LINE, RED_LINE, GREEN_LINE, COMMUTER_LINE, GNESTA_LINE]);
 
 /**
  * The track that joins the green line to the blue: it leaves the green line past Thorildsplan toward Fridhemsplan and

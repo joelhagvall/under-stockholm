@@ -15,6 +15,7 @@ import type { Timetable, TrainState } from './timetable';
  */
 
 const BLOCK = 170;
+const MATRIX = new Matrix4();
 const UPDATE = 0.25;
 const REACH = 700;
 
@@ -68,8 +69,10 @@ export function layoutSignals(net: Network, stationX: number[]): Signal[] {
 }
 
 export class Signals {
+  /** Every signal of the network, by x. */
   private readonly signals: Signal[];
   private readonly heads: InstancedMesh;
+  private readonly masts: InstancedMesh;
   private readonly lamps: InstancedMesh;
   private readonly glow: Points;
   private readonly red = new Color(0xff2a1a);
@@ -78,45 +81,77 @@ export class Signals {
   private timer = 0;
   private readonly shunting = new Map<number, boolean>();
   private points: Spatial | null = null;
+  /** The signals drawn, `[lo, hi)` in `signals`: those within `REACH` of the player, in the meshes' first slots. */
+  private lo = 0;
+  private hi = 0;
 
   constructor(scene: Scene, net: Network, stationX: number[]) {
-    this.signals = layoutSignals(net, stationX);
-    const n = this.signals.length;
+    this.signals = layoutSignals(net, stationX).sort((a, b) => a.x - b.x);
+    // Only the signals near the player are drawn: the network's thousands, the commuter trains' long stretches among
+    // them, would otherwise all be drawn every frame, an instanced mesh being culled whole. Room for the most there
+    // are anywhere within reach either way.
+    const xs = this.signals.map((s) => s.x);
+    let room = 0;
+    for (let i = 0, j = 0; i < xs.length; i++) {
+      while (xs[i] - xs[j] > 2 * REACH) j++;
+      room = Math.max(room, i - j + 1);
+    }
     // A mast and a dark head on the outer side of the track, with a red lamp over a green one.
     const head = new BoxGeometry(0.28, 0.72, 0.22);
     head.translate(0, 2.35, 0);
     const mast = new BoxGeometry(0.1, 2, 0.1);
     mast.translate(0, 1, 0);
-    this.heads = new InstancedMesh(head, new MeshLambertMaterial({ color: 0x24272b }), n);
-    const masts = new InstancedMesh(mast, new MeshLambertMaterial({ color: 0x3a3d40 }), n);
-    this.lamps = new InstancedMesh(new SphereGeometry(0.07, 10, 8), new MeshBasicMaterial({ color: 0xffffff }), n * 2);
-    const m = new Matrix4();
-    this.signals.forEach((s, i) => {
-      const z = s.track + Math.sign(s.track) * 2.05;
-      m.makeTranslation(s.x, 0, z);
-      this.heads.setMatrixAt(i, m);
-      masts.setMatrixAt(i, m);
-      // The lamps face oncoming drivers.
-      for (const [k, y] of [[0, 2.55], [1, 2.2]] as const) {
-        m.makeTranslation(s.x - s.dir * 0.12, y, z);
-        this.lamps.setMatrixAt(i * 2 + k, m);
-        this.lamps.setColorAt(i * 2 + k, this.dark);
-      }
-    });
-    for (const mesh of [this.heads, masts, this.lamps]) {
-      mesh.computeBoundingSphere();
+    this.heads = new InstancedMesh(head, new MeshLambertMaterial({ color: 0x24272b }), room);
+    this.masts = new InstancedMesh(mast, new MeshLambertMaterial({ color: 0x3a3d40 }), room);
+    this.lamps = new InstancedMesh(new SphereGeometry(0.07, 10, 8), new MeshBasicMaterial({ color: 0xffffff }), room * 2);
+    for (const mesh of [this.heads, this.masts, this.lamps]) {
+      // Their slots are filled anew as the player moves, so they are drawn as they stand, never culled by a stale sphere.
+      mesh.frustumCulled = false;
+      mesh.count = 0;
       mesh.name = 'signals';
       scene.add(mesh);
     }
     const geo = new BufferGeometry();
-    const positions = new Float32Array(n * 3);
-    this.signals.forEach((s, i) => positions.set([s.x - s.dir * 0.2, 0, s.track + Math.sign(s.track) * 2.05], i * 3));
-    geo.setAttribute('position', new BufferAttribute(positions, 3).setUsage(DynamicDrawUsage));
-    geo.setAttribute('color', new BufferAttribute(new Float32Array(n * 3), 3).setUsage(DynamicDrawUsage));
+    geo.setAttribute('position', new BufferAttribute(new Float32Array(room * 3), 3).setUsage(DynamicDrawUsage));
+    geo.setAttribute('color', new BufferAttribute(new Float32Array(room * 3), 3).setUsage(DynamicDrawUsage));
+    geo.setDrawRange(0, 0);
     this.glow = new Points(geo, new PointsMaterial({ size: 0.9, map: glowTexture(), vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false }));
     this.glow.frustumCulled = false;
     scene.add(this.glow);
     this.update(1, [], 0, [], null);
+  }
+
+  /** How many signals are drawn now. */
+  get drawn(): number {
+    return this.hi - this.lo;
+  }
+
+  /** The first signal at or past `x`. */
+  private at(x: number): number {
+    let a = 0, b = this.signals.length;
+    while (a < b) {
+      const m = (a + b) >> 1;
+      if (this.signals[m].x < x) a = m + 1;
+      else b = m;
+    }
+    return a;
+  }
+
+  /** Puts signal `i` in slot `k` of the meshes, showing its aspect. */
+  private show(i: number, k: number): void {
+    const s = this.signals[i];
+    const z = s.track + Math.sign(s.track) * 2.05;
+    const m = MATRIX.makeTranslation(s.x, 0, z);
+    this.heads.setMatrixAt(k, m);
+    this.masts.setMatrixAt(k, m);
+    // The lamps face oncoming drivers.
+    for (const [j, y] of [[0, 2.55], [1, 2.2]] as const) this.lamps.setMatrixAt(k * 2 + j, MATRIX.makeTranslation(s.x - s.dir * 0.12, y, z));
+    this.lamps.setColorAt(k * 2, s.red ? this.red : this.dark);
+    this.lamps.setColorAt(k * 2 + 1, s.red ? this.dark : this.green);
+    const c = s.red ? this.red : this.green;
+    const glow = this.glow.geometry;
+    (glow.getAttribute('position') as BufferAttribute).setXYZ(k, s.x - s.dir * 0.2, s.red ? 2.55 : 2.2, z);
+    (glow.getAttribute('color') as BufferAttribute).setXYZ(k, c.r * 0.7, c.g * 0.7, c.b * 0.7);
   }
 
   /**
@@ -128,25 +163,32 @@ export class Signals {
     if (listener && out) this.shunts(services, listener, out);
     if (this.timer > 0) return;
     this.timer = UPDATE;
-    const positions = this.glow.geometry.getAttribute('position') as BufferAttribute;
-    const colors = this.glow.geometry.getAttribute('color') as BufferAttribute;
-    let changed = false;
-    this.signals.forEach((s, i) => {
-      if (Math.abs(s.x - playerX) > REACH) return;
+    const lo = this.at(playerX - REACH);
+    const hi = this.at(playerX + REACH);
+    const moved = lo !== this.lo || hi !== this.hi;
+    let changed = moved;
+    for (let i = lo; i < hi; i++) {
+      const s = this.signals[i];
       const red = occupied(trains, s.track, s.x, s.end);
-      if (red === s.red && positions.getY(i) !== 0) return;
+      if (red === s.red && !moved) continue;
       s.red = red;
       changed = true;
-      this.lamps.setColorAt(i * 2, red ? this.red : this.dark);
-      this.lamps.setColorAt(i * 2 + 1, red ? this.dark : this.green);
-      const c = red ? this.red : this.green;
-      colors.setXYZ(i, c.r * 0.7, c.g * 0.7, c.b * 0.7);
-      positions.setY(i, red ? 2.55 : 2.2);
-    });
+    }
     if (!changed) return;
+    // Every slot is written anew: a few dozen signals, four times a second at most.
+    for (let i = lo; i < hi; i++) this.show(i, i - lo);
+    [this.lo, this.hi] = [lo, hi];
+    for (const mesh of [this.heads, this.masts]) {
+      mesh.count = hi - lo;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.lamps.count = 2 * (hi - lo);
+    this.lamps.instanceMatrix.needsUpdate = true;
     if (this.lamps.instanceColor) this.lamps.instanceColor.needsUpdate = true;
-    positions.needsUpdate = true;
-    colors.needsUpdate = true;
+    const glow = this.glow.geometry;
+    glow.setDrawRange(0, hi - lo);
+    glow.getAttribute('position').needsUpdate = true;
+    glow.getAttribute('color').needsUpdate = true;
   }
 
   /** Before a train shunts across a turnback cavern, the points motor runs and the blades clunk home. */

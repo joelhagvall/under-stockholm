@@ -45,6 +45,8 @@ export interface RouteShape {
    * `STACK.drop` under it, crossing over at a portal in the tunnel either side.
    */
   stacked?: boolean[];
+  /** Top speed between stations, in m/s: the commuter trains run faster than the metro's `LINE_SPEED`. */
+  speed?: number;
 }
 
 export type Track = 1 | 2;
@@ -192,7 +194,7 @@ export class Timetable {
       const b = stops[(k + 1) % stops.length];
       const length = mod(b.u - a.u, this.loopLength);
       const shunt = a.kind === 'turnback' && b.kind === 'turnback';
-      const hop = shunt ? makeHop(length, SHUNT_SPEED, SHUNT_ACCEL) : makeHop(length, LINE_SPEED, LINE_ACCEL);
+      const hop = shunt ? makeHop(length, SHUNT_SPEED, SHUNT_ACCEL) : makeHop(length, shape.speed ?? LINE_SPEED, LINE_ACCEL);
       this.hops.push(hop);
       this.starts.push(t);
       t += this.stopDuration(k) + hop.duration;

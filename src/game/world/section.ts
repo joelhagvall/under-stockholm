@@ -101,6 +101,12 @@ export class Section {
   /** The texture each painting gave this section. */
   private readonly paintings = new Map<Painted, Texture>();
   private readonly glows: number[] = [];
+  /**
+   * The commuter trains' tracks: no third rail, an overhead line instead (see `addTrack`), hung `overheadTop` high
+   * where there is a roof over it (the tunnels' crown, unless a station's ceiling is higher).
+   */
+  overhead = false;
+  overheadTop = 5.45;
 
   /**
    * @param dry skip all geometry and signs: the pass only lays colliders and

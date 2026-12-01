@@ -76,7 +76,7 @@ export class RideLight {
   private selfMaterial: Material | null = null;
 
   constructor() {
-    this.material = new MeshBasicMaterial({ map: softTexture(), color: 0xffcf8a, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
+    this.material = new MeshBasicMaterial({ map: softTexture(), color: 0xffcf8a, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, forceSinglePass: true });
     this.patches = new InstancedMesh(new PlaneGeometry(1, 1), this.material, PATCHES * 2);
     this.patches.name = 'tunnel-lamp-light';
     this.patches.frustumCulled = false;
@@ -215,6 +215,7 @@ export class RideLight {
       copy.depthWrite = false;
       (copy as MeshBasicMaterial).opacity = 0;
       copy.side = DoubleSide;
+      copy.forceSinglePass = true;
       this.dimmed.set(material, copy);
     }
     return copy;

@@ -1,4 +1,4 @@
-// SL's metro from Trafiklab's GTFS Regional feeds, for the relay's `feeds/sl` (server/feeds.ts).
+// SL's metro and commuter trains from Trafiklab's GTFS Regional feeds, for the relay's `feeds/sl` (server/feeds.ts).
 //
 // Realtime alone is not enough: TripUpdates only carry trips that have started, and only their stops still ahead.
 // So, the standard GTFS pattern: once a day the static timetable (sl.zip, about 48 MB) is read for the metro's
@@ -16,6 +16,12 @@ const SITES = new Map(LINES.flatMap((l) => l.stations.map((s) => [s.name, s.site
 /** Each route's outbound terminal: direction 1 is toward it, as the game's track 1. */
 const OUTBOUND = new Map(LINES.flatMap((l) => l.routes.map((r) => [r.number, r.outbound] as const)));
 const METRO = '401';
+/** The commuter trains' route numbers: SL's export files them as railway (route types 100 to 199), not metro. */
+const RAIL = new Set(LINES.filter((l) => l.id === 'commuter' || l.id === 'gnesta').flatMap((l) => l.routes.map((r) => r.number)));
+/** A route of the game's network: a metro line's number as metro, a commuter line's as railway (a bus of that number is not). */
+const ours = (r: Record<string, string>) => OUTBOUND.has(r.route_short_name) && (RAIL.has(r.route_short_name) ? +r.route_type >= 100 && +r.route_type < 200 : r.route_type === METRO);
+/** Stop names in SL's export that are not the station's name on SL's map. */
+const ALIASES = new Map([['Arlanda central', 'Arlanda C'], ['Uppsala centralstation', 'Uppsala C'], ['Södertälje Syd', 'Södertälje syd']]);
 /**
  * Service days before and after the download kept in the timetable: it is used for as long as it has trips today
  * (`runsToday`), so three weeks of failed downloads, a month's static quota spent among them, change nothing.
@@ -237,7 +243,7 @@ export async function readTimetable(zip: Uint8Array | ReadableStream<Uint8Array>
   for await (const r of rows('feed_info.txt')) version = r.feed_version ?? '';
 
   const lineOf = new Map<string, string>();
-  for await (const r of rows('routes.txt')) if (r.route_type === METRO && OUTBOUND.has(r.route_short_name)) lineOf.set(r.route_id, r.route_short_name);
+  for await (const r of rows('routes.txt')) if (ours(r)) lineOf.set(r.route_id, r.route_short_name);
 
   const tripInfo = new Map<string, { line: string; service: string; direction: string }>();
   for await (const r of rows('trips.txt')) {
@@ -263,9 +269,12 @@ export async function readTimetable(zip: Uint8Array | ReadableStream<Uint8Array>
     else if (r.exception_type === '2') set.delete(r.date);
   }
 
-  // Platforms by name: only metro trips are read, so a name is a station of the network or a timing point (Kymlinge).
+  // Platforms by name: only the network's trips are read, so a name is a station of it or a timing point (Kymlinge).
   const nameOf = new Map<string, string>();
-  for await (const r of rows('stops.txt')) if (SITES.has(r.stop_name)) nameOf.set(r.stop_id, r.stop_name);
+  for await (const r of rows('stops.txt')) {
+    const name = ALIASES.get(r.stop_name) ?? r.stop_name;
+    if (SITES.has(name)) nameOf.set(r.stop_id, name);
+  }
 
   const calls = new Map<string, Array<{ sequence: number; name: string | undefined; arrival: number; departure: number }>>();
   for await (const r of rows('stop_times.txt')) {

@@ -109,7 +109,7 @@ const DOOR_H = I.height - 0.15;
 let cabinGeometry: BufferGeometry | null = null;
 let doorGeometry: BufferGeometry | null = null;
 const cabinMaterial = torchify(new MeshBasicMaterial({ vertexColors: true }));
-const glassMaterial = torchify(new MeshBasicMaterial({ color: 0xbfd6e6, transparent: true, opacity: 0.25, depthWrite: false, side: DoubleSide }));
+const glassMaterial = torchify(new MeshBasicMaterial({ color: 0xbfd6e6, transparent: true, opacity: 0.25, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
 
 /** The cabin, from its downhill end at x = 0 along +x, floor at y = 0, centred on z = 0: a steel frame round glass, a lit ceiling and a wedge of chassis under the floor. */
 function cabin(): BufferGeometry {

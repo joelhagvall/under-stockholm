@@ -53,6 +53,7 @@ import { relayUrl } from './relay';
 import { gpuName, Telemetry } from './telemetry';
 import { crashFacts, FEEDBACK_MAIL, reportError, watchErrors } from './crash';
 import { keepPaintings } from './gfx/textures';
+import { ShownScene } from './gfx/shownScene';
 import { HallLife } from './hallLife';
 import { RushHour } from './rush';
 import { Hud } from './hud';
@@ -95,8 +96,11 @@ import { PowerLights, type Torch } from './powerLights';
 const FOG = 0x050608;
 /** Silverpilen's index for other players, past every regular train. */
 const SILVER_INDEX = 255;
-/** Trains each line can run for SL's real journeys: the timetable's own, then spares. At SL's busiest the lines run about 18, 40 and 57 trains at once. */
-const REAL_SLOTS = [14, 44, 60];
+/**
+ * Trains each line can run for SL's real journeys: the timetable's own, then spares. At SL's busiest the metro's lines
+ * run about 18, 40 and 57 trains at once, the commuter trains of 40, 41 and 43 about 30, and the Gnesta trains 3.
+ */
+const REAL_SLOTS = [14, 44, 60, 30, 3];
 /** Larger clock differences jump instead of slewing. */
 const CLOCK_JUMP = 20;
 /** Below this the player has fallen out of the world: a few meters under the lowest floor, a hall under the tracks. */
@@ -112,6 +116,12 @@ const CONTEXT_WAIT = 4000;
 const CONTEXT_AWAY = 10_000;
 /** How far off a train's inside is still drawn (see `Train.setInteriorShown`): about as far as its passengers show. */
 const INTERIOR_REACH = 230;
+/** Beyond this along x from the player a train is worked out only every fourth frame (`updateTrains`). */
+const FAR_TRAIN = 1500;
+/** How far along x from the player the trains' ticket inspectors are worked out (`fares.ts`). */
+const INSPECTOR_REACH = 600;
+/** How far past the camera's far plane a train's middle may lie and still show its nose: half its length and a little. */
+const TRAIN_VIEW_MARGIN = 80;
 /** Trains each track's rows on the platform boards list, as SL's do. */
 const BOARD_ROWS = 2;
 /** How long the first minute waits for SL's trains before starting without a seat, in ms. */
@@ -236,6 +246,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   void physicsUp.catch(() => {});
   await loadTrainModel('c20');
   await loadTrainModel('c30');
+  await loadTrainModel('x60');
   await loadTrainModel('silver');
   if (era.past) { await loadTrainModel('retro'); await loadTrainModel('retro30'); }
   loadMark('models-done');
@@ -252,7 +263,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   renderer.domElement.setAttribute('aria-label', 'Under Stockholm game view');
   root.appendChild(renderer.domElement);
 
-  const scene = new Scene();
+  const scene = new ShownScene();
   scene.background = new Color(FOG);
   scene.fog = new Fog(FOG, 30, 175);
   scene.add(new HemisphereLight(0xe9efff, 0x3b342c, 2.4));
@@ -1765,8 +1776,13 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   }
 
   /** Moves all timetable trains to the current time, marking who is in service. */
+  let trainFrame = 0;
   function updateTrains(allowChime: boolean): void {
+    trainFrame++;
     for (const svc of services) {
+      // Out of sight and far off, a train is worked out every fourth frame, in turns: the whole network's trains
+      // otherwise cost more than all the rest of the frame on a slow phone, for nothing anyone could see.
+      if (svc.state && svc.train !== riding && Math.abs(svc.state.x - player.feet.x) > FAR_TRAIN && (trainFrame + svc.index) % 4 !== 0) continue;
       let active: boolean;
       if (lineLive[svc.line]) {
         // SL's trains stand through a power cut too: their journeys run on the cut's clock, as the timetable's do.
@@ -1800,6 +1816,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       tr.setActive(active);
       if (!active) { tr.place(st.x, st.z, st.y); continue; }
       tr.setNear(tr === riding || Math.abs(st.x - player.feet.x) < 400);
+      tr.setInView(tr === riding || Math.abs(st.x - player.camera.position.x) < player.camera.far + TRAIN_VIEW_MARGIN);
       tr.setInteriorShown(tr === riding || Math.abs(st.x - player.feet.x) < INTERIOR_REACH);
       tr.setPose(st.x, st.z, st.y);
       const stop = svc.timetable.stops[st.phase === 'moving' ? st.next : st.stop];
@@ -2002,6 +2019,8 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       }).then(() => (respawning = false));
     }
 
+    // Only the static boxes near the player are switched on (`FOCUS`): Rapier's step pays for every one that is.
+    physics.focus(player.feet.x);
     physics.step(dt);
     lap('physics');
     if (riding && riding.isActive) player.carry(riding.delta);
@@ -2041,8 +2060,9 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     lap('build');
     crowd.update(dt, player.feet.x, services.map((s) => (s.active && s.state ? { time: s.clock, state: s.state, timetable: s.timetable } : null)));
     escalatorLife.update(dt, world.stations.map((s) => s.escalator), player.feet, people, world.escalatorsRunning, escalatorBusy, listening ? audio.output : null, era.past);
+    // The cans roll only in trains in sight: one look ahead in the timetable per train is a frame's worth on a phone.
     cabin.update(dt, services.map((s) => {
-      if (!s.active || !s.state) return null;
+      if (!s.active || !s.state || !s.train.inView) return null;
       const heading = s.timetable.stops[s.state.phase === 'moving' ? s.state.next : s.state.stop].track === 1 ? 1 : -1;
       return (stateOf(s, 0.1).speed - s.state.speed) / 0.1 * heading;
     }));
@@ -2160,10 +2180,11 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     // Sound: the loudest train decides the rumble. Silverpilen makes none.
     let loud = 0;
     let speed = 0;
-    let dominant: { id: number; distance: number; speed: number; braking: number } | null = null;
-    const sounding = regular.map((s) => ({ train: s.train, speed: s.state!.speed, distance: s.state!.u, braking: (s.state!.speed - stateOf(s, 0.1).speed) / 0.1 }));
-    if (driving) sounding.push({ train: driver.train, speed: driver.state.speed, distance: driver.state.distance, braking: Math.max(0, -driver.state.acceleration) });
-    if (expressState) sounding.push({ train: expressTrain, speed: expressState.speed, distance: expressState.x * expressState.dir, braking: 0 });
+    let dominant: { id: number; distance: number; speed: number; braking: () => number } | null = null;
+    // How hard a train brakes is a look ahead in its timetable: only the loudest one's is asked for.
+    const sounding = regular.map((s) => ({ train: s.train, speed: s.state!.speed, distance: s.state!.u, braking: () => (s.state!.speed - stateOf(s, 0.1).speed) / 0.1 }));
+    if (driving) sounding.push({ train: driver.train, speed: driver.state.speed, distance: driver.state.distance, braking: () => Math.max(0, -driver.state.acceleration) });
+    if (expressState) sounding.push({ train: expressTrain, speed: expressState.speed, distance: expressState.x * expressState.dir, braking: () => 0 });
     for (const s of sounding) {
       const tr = s.train;
       const v = s.speed / 22;
@@ -2186,7 +2207,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     audio.setMuffle(riding ? 1 - Math.min(1, Math.max(0, riding.doorsOpen) * 1.4) : 0);
     audio.setTrainNoise(Math.min(1, loud), speed, aboardSound);
     audio.updateJourney({ trainId: dominant?.id ?? null, distance: dominant?.distance ?? 0, speed: dominant?.speed ?? 0,
-      braking: dominant?.braking ?? 0, loudness: Math.min(1, loud), aboard: aboardSound });
+      braking: dominant?.braking() ?? 0, loudness: Math.min(1, loud), aboard: aboardSound });
 
     // The world around the platforms.
     const out = listening ? audio.output : null;
@@ -2302,7 +2323,8 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       people, busy: busyness(time), occasion: occasion(time), escalatorsRunning: world.escalatorsRunning, tourists: summerTimetable(time), past: era.past,
     }, out);
     hallLife.update(dt, time, here.area === 'hall' ? here.station : null, player.feet, player.camera, isCold(weather.state.temperature));
-    const fareServices: FareService[] = services.filter((s) => s.state).map((s) => ({ index: s.index, train: s.train, time: s.clock, state: s.state!, active: s.active, timetable: s.timetable }));
+    // Only the trains in sight carry inspectors anyone could meet (their figures ride in the train's group, hidden with it).
+    const fareServices: FareService[] = services.filter((s) => s.state && (s.train === riding || Math.abs(s.state.x - player.feet.x) < INSPECTOR_REACH)).map((s) => ({ index: s.index, train: s.train, time: s.clock, state: s.state!, active: s.active, timetable: s.timetable }));
     fares.update(dt, time, player.feet, fareServices.find((s) => s.train === riding) ?? null, fareServices, out);
     lap('effects');
     const me: GhostPose = { x: player.feet.x, y: player.feet.y, z: player.feet.z, yaw: player.yaw, ride: -1, lx: 0, lz: 0 };
@@ -2331,7 +2353,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       // Only clocks the player could see get their second hand redrawn.
       for (const s of world.stations) if (Math.abs(s.cx - player.feet.x) < CLOCK_REACH) s.setTime(clock);
       const onLine = lineHere();
-      hud.setLine(net.lines[onLine].name);
+      hud.setLine(net.lines[onLine].name, !!net.lines[onLine].overhead);
       // Only the line the player is on has its announcements fetched.
       if (onLine !== warmedLine) {
         warmedLine = onLine;
