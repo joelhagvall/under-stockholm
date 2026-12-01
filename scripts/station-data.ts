@@ -1,0 +1,167 @@
+// Extracts the complete station and line catalog directly from `NETWORK` and the art walk plaques, printed as JSON
+// when run as a script (`scripts/seo.ts` runs it under Bun so `vite.config.ts` never bundles three.js or non-native
+// extensionless game imports).
+
+import enArt from '../src/game/i18n/en.json';
+import svArt from '../src/game/i18n/sv.json';
+import { isOutdoor, NETWORK, stationRise, type LineDef, type StationDef } from '../src/game/line';
+
+export interface StationSummary {
+  name: string;
+  slug: string;
+  lineId: LineDef['id'];
+  lineNameSv: string;
+  lineNameEn: string;
+  routes: string[];
+  sharedWith: LineDef['id'][];
+  open: boolean;
+  city: boolean;
+  architecture: StationDef['architecture'];
+  rise: number | null;
+  riders: number;
+  exits: string;
+  halls: number;
+  incline: boolean;
+  service: StationDef['service'] | null;
+  passage: string | null;
+  artSv: [string, string] | null;
+  artEn: [string, string] | null;
+}
+
+export interface LineSummary {
+  id: LineDef['id'];
+  nameSv: string;
+  nameEn: string;
+  color: string;
+  routes: { number: string; inbound: string; outbound: string }[];
+  stations: StationSummary[];
+}
+
+export interface NetworkCatalog {
+  lines: LineSummary[];
+  uniqueStations: StationSummary[];
+  openCount: number;
+  undergroundCount: number;
+  inclineCount: number;
+  artWalkCount: number;
+  deepest: StationSummary[];
+}
+
+const LINE_EN: Record<LineDef['id'], string> = {
+  blue: 'Blue line',
+  red: 'Red line',
+  green: 'Green line',
+  commuter: 'Commuter trains',
+  gnesta: 'Commuter trains, route 48',
+};
+
+/** URL-safe deterministic anchor slug for a Swedish station name. */
+export function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .replaceAll('å', 'a')
+    .replaceAll('ä', 'a')
+    .replaceAll('ö', 'o')
+    .replaceAll('é', 'e')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function artFor(source: Record<string, string[]>, name: string): [string, string] | null {
+  const pair = source[name];
+  return pair && pair.length >= 2 ? [pair[0], pair[1]] : null;
+}
+
+export function extractCatalog(): NetworkCatalog {
+  const svPlaques = svArt.art.stations as Record<string, string[]>;
+  const enPlaques = enArt.art.stations as Record<string, string[]>;
+
+  const linesByName = new Map<string, LineDef['id'][]>();
+  for (const line of NETWORK.lines) {
+    for (const st of line.stations) {
+      const list = linesByName.get(st.name) ?? [];
+      if (!list.includes(line.id)) list.push(line.id);
+      linesByName.set(st.name, list);
+    }
+  }
+
+  const indexByKey = new Map<string, number>();
+  NETWORK.stations.forEach((st, i) => {
+    indexByKey.set(`${NETWORK.lines[st.line].id}:${st.name}`, i);
+  });
+
+  // Two lines by one name (the commuter trains, 48 apart in the game's model) are told apart by their route numbers.
+  const nameSv = (line: (typeof NETWORK.lines)[number]) =>
+    NETWORK.lines.filter((l) => l.name === line.name).length > 1 && line.routes.length === 1 ? `${line.name} ${line.routes[0].number}` : line.name;
+
+  const lines: LineSummary[] = NETWORK.lines.map((line) => {
+    const stations: StationSummary[] = line.stations.map((raw) => {
+      const ownerLine = 'shared' in raw && raw.shared ? raw.shared : line.id;
+      const idx = indexByKey.get(`${ownerLine}:${raw.name}`)!;
+      const st = NETWORK.stations[idx];
+      const open = isOutdoor(NETWORK, idx);
+      const routes = raw.branch
+        ? (Array.isArray(raw.branch) ? [...raw.branch] : [raw.branch])
+        : line.routes.map((r) => r.number);
+      const sharedWith = (linesByName.get(raw.name) ?? []).filter((id) => id !== line.id);
+      return {
+        name: raw.name,
+        slug: slugify(raw.name),
+        lineId: line.id,
+        lineNameSv: nameSv(line),
+        lineNameEn: LINE_EN[line.id],
+        routes,
+        sharedWith,
+        open,
+        city: !!st.city,
+        architecture: st.architecture,
+        rise: open ? null : stationRise(NETWORK, idx),
+        riders: st.riders,
+        exits: st.exits,
+        halls: st.halls?.length ?? 1,
+        incline: !!st.halls?.some((h) => h.incline),
+        service: st.service ?? null,
+        passage: st.passage ?? null,
+        artSv: artFor(svPlaques, raw.name),
+        artEn: artFor(enPlaques, raw.name),
+      };
+    });
+    return {
+      id: line.id,
+      nameSv: nameSv(line),
+      nameEn: LINE_EN[line.id],
+      color: line.color,
+      routes: line.routes.map((r) => ({ number: r.number, inbound: r.inbound, outbound: r.outbound })),
+      stations,
+    };
+  });
+
+  const uniqueMap = new Map<string, StationSummary>();
+  for (const line of lines) {
+    for (const s of line.stations) {
+      const existing = uniqueMap.get(s.name);
+      if (!existing) {
+        uniqueMap.set(s.name, { ...s, routes: [...s.routes] });
+      } else {
+        for (const r of s.routes) if (!existing.routes.includes(r)) existing.routes.push(r);
+        if (s.rise !== null && (existing.rise === null || s.rise > existing.rise)) existing.rise = s.rise;
+        if (s.incline) existing.incline = true;
+      }
+    }
+  }
+  const uniqueStations = [...uniqueMap.values()];
+  const openCount = uniqueStations.filter((s) => s.open).length;
+  const undergroundCount = uniqueStations.filter((s) => !s.open).length;
+  const inclineCount = uniqueStations.filter((s) => s.incline).length;
+  const artWalkCount = uniqueStations.filter((s) => s.artSv !== null).length;
+  const deepest = [...uniqueStations]
+    .filter((s) => s.rise !== null)
+    .sort((a, b) => (b.rise ?? 0) - (a.rise ?? 0))
+    .slice(0, 5);
+
+  return { lines, uniqueStations, openCount, undergroundCount, inclineCount, artWalkCount, deepest };
+}
+
+if (import.meta.main) {
+  process.stdout.write(JSON.stringify(extractCatalog()));
+}

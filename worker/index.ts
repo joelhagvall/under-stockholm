@@ -119,6 +119,6 @@ export default {
     const url = new URL(request.url);
     // ASSETS owns the build's CSP, including any configured external relay and legacy WASM support.
     if (!RELAY.test(url.pathname) && !url.pathname.startsWith('/feeds/')) return env.ASSETS.fetch(request);
-    return withSecurityHeaders(await handle(request, env, ctx));
+    return withSecurityHeaders(await handle(request, env, ctx), { noindex: true });
   },
 };

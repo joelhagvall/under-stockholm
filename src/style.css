@@ -443,18 +443,18 @@ kbd {
   opacity: 0.6;
 }
 
-:is(.menu-note, .menu-credit) a {
+:is(.menu-note, .menu-credit, .menu-about) a {
   color: var(--ink);
   font-weight: 600;
   text-underline-offset: 3px;
   text-decoration-color: rgba(238, 242, 248, 0.35);
 }
 
-:is(.menu-note, .menu-credit) a:hover {
+:is(.menu-note, .menu-credit, .menu-about) a:hover {
   text-decoration-color: var(--ink);
 }
 
-:is(.menu-note, .menu-credit) a:focus-visible {
+:is(.menu-note, .menu-credit, .menu-about) a:focus-visible {
   outline: 3px solid var(--amber);
   outline-offset: 2px;
 }
@@ -496,6 +496,25 @@ kbd {
 
 .menu-details > :last-child {
   margin-bottom: 0;
+}
+
+.menu-faq .menu-details {
+  padding: 10px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.menu-faq .menu-details:last-child {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.menu-faq .menu-details summary {
+  margin-top: 0;
+}
+
+.menu-faq .menu-details p {
+  margin: 8px 0 2px;
+  line-height: 1.6;
+  color: var(--muted);
 }
 
 /* Names with a hyphen, T-Centralen, never break at it. */

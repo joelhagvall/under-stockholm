@@ -11,7 +11,7 @@ const root = join(import.meta.dir, '..', 'dist');
 const port = Number(process.env.PORT ?? 4173);
 /** Compressed once per file, at the quality a CDN uses on the fly (11 takes seconds for the physics binary). */
 const brotli = new Map<string, Uint8Array<ArrayBuffer>>();
-const compressible = new Set(['.html', '.js', '.css', '.svg', '.txt', '.json', '.wasm', '.xml', '.webmanifest']);
+const compressible = new Set(['.html', '.js', '.css', '.svg', '.txt', '.md', '.json', '.wasm', '.xml', '.webmanifest']);
 
 const probe = Bun.serve({ port: 0, fetch: () => new Response() });
 const relayPort = probe.port!;
@@ -25,7 +25,12 @@ const RELAY = /^\/(ghosts|perf|errors|notes(\/\d+)?|feeds\/[a-z]+)$/;
 const rules = (await file(join(root, '_headers')).text().catch(() => '')).split(/\n(?=\S)/).map((block) => {
   const [pattern, ...lines] = block.trim().split('\n');
   const match = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`);
-  return { match, headers: Object.fromEntries(lines.map((l) => l.trim().split(/:\s*(.*)/s).slice(0, 2))) };
+  const headers: Record<string, string> = {};
+  for (const line of lines) {
+    const colon = line.indexOf(':');
+    if (colon > 0) headers[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
+  }
+  return { match, headers };
 }).filter((rule) => Object.keys(rule.headers).length);
 
 /** A player's socket, passed through to one of its own on the relay. */
@@ -40,29 +45,38 @@ Bun.serve<Pipe>({
         const upstream = new WebSocket(`ws://localhost:${relayPort}/ghosts`);
         if (server.upgrade(req, { data: { upstream, queue: [] } })) return undefined;
         upstream.close();
-        return withSecurityHeaders(new Response('Upgrade required', { status: 426 }));
+        return withSecurityHeaders(new Response('Upgrade required', { status: 426 }), { noindex: true });
       }
       const headers = new Headers(req.headers);
       headers.set('x-forwarded-for', server.requestIP(req)?.address ?? '127.0.0.1');
       const answer = await fetch(`http://localhost:${relayPort}${url.pathname}${url.search}`, { method: req.method, headers, body: req.body }).catch(() => new Response('Relay down', { status: 502 }));
-      return withSecurityHeaders(answer);
+      return withSecurityHeaders(answer, { noindex: true });
     }
     let path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '');
     if (path.endsWith('/')) path += 'index.html';
+    else if (!(await file(join(root, path)).exists()) && (await file(join(root, path, 'index.html')).exists())) {
+      return Response.redirect(`${url.pathname}/${url.search}`, 301);
+    }
     const f = file(join(root, path));
-    if (!(await f.exists())) return withSecurityHeaders(new Response('Not found', { status: 404 }));
-    const type = f.type;
-    const headers: Record<string, string> = { 'content-type': type };
-    for (const rule of rules) if (rule.match.test(url.pathname)) Object.assign(headers, rule.headers);
+    if (!(await f.exists())) return withSecurityHeaders(new Response('Not found', { status: 404 }), { noindex: true });
+    const headers = new Headers({ 'content-type': f.type });
+    for (const rule of rules) {
+      if (!rule.match.test(url.pathname)) continue;
+      for (const [name, value] of Object.entries(rule.headers)) headers.set(name, value);
+    }
     const accepts = req.headers.get('accept-encoding') ?? '';
     if (compressible.has(extname(path)) && accepts.includes('br')) {
       let body = brotli.get(path);
       if (!body) brotli.set(path, (body = new Uint8Array(brotliCompressSync(new Uint8Array(await f.arrayBuffer()), { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }))));
-      return new Response(body, { headers: { ...headers, 'content-encoding': 'br', vary: 'accept-encoding' } });
+      headers.set('content-encoding', 'br');
+      headers.set('vary', 'accept-encoding');
+      return new Response(body, { headers });
     }
     if (compressible.has(extname(path)) && accepts.includes('gzip')) {
       const body = Bun.gzipSync(new Uint8Array(await f.arrayBuffer()));
-      return new Response(body, { headers: { ...headers, 'content-encoding': 'gzip', vary: 'accept-encoding' } });
+      headers.set('content-encoding', 'gzip');
+      headers.set('vary', 'accept-encoding');
+      return new Response(body, { headers });
     }
     return new Response(f, { headers });
   },

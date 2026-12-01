@@ -11,6 +11,8 @@ on:
       - src/landing/**
       - public/**
       - server/headers.ts
+      - scripts/seo.ts
+      - scripts/station-data.ts
       - scripts/serve.ts
       - vite.config.ts
       - package.json

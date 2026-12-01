@@ -4,15 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Under Stockholm | Åk Stockholms tunnelbana i webbläsaren</title>
-    <meta name="description" content="Gratis webbläsarspel: gå på perrongerna och åk tåg i en stiliserad Stockholms tunnelbana. Blå, röda och gröna linjen, 100 stationer och samma tåg för alla." />
+    <meta name="description" content="Gratis webbläsarspel i 3D: utforska alla 100 stationer i Stockholms tunnelbana och Kymlinge, åk SL:s tåg i realtid eller kör C20 själv." />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="author" content="Joel Hägvall" />
+    <meta name="application-name" content="Under Stockholm" />
     <link rel="canonical" href="%SITE_URL%" />
     <link rel="alternate" hreflang="sv" href="%SITE_URL%" />
     <link rel="alternate" hreflang="en" href="%SITE_URL%en/" />
     <link rel="alternate" hreflang="x-default" href="%SITE_URL%" />
+    <link rel="alternate" type="text/markdown" href="%SITE_URL%index.md" title="Under Stockholm (Markdown)" />
+    <link rel="alternate" type="text/plain" href="%SITE_URL%llms.txt" title="LLMs summary" />
+    <link rel="author" href="https://joelhagvall.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Under Stockholm" />
     <meta property="og:title" content="Under Stockholm | Åk Stockholms tunnelbana i webbläsaren" />
-    <meta property="og:description" content="Gå på perrongerna och åk tåg i en stiliserad Stockholms tunnelbana. Hela nätet, 100 stationer, samma tåg för alla som spelar." />
+    <meta property="og:description" content="Gå på perrongerna, åk SL:s tåg i realtid eller kör C20 själv. Hela Stockholms tunnelbana med 100 stationer och spökstationen Kymlinge, gratis i webbläsaren." />
     <meta property="og:url" content="%SITE_URL%" />
     <meta property="og:locale" content="sv_SE" />
     <meta property="og:locale:alternate" content="en_GB" />
@@ -23,7 +29,7 @@
     <meta property="og:image:alt" content="Under Stockholm: åk Stockholms tunnelbana i webbläsaren. Perrongen på T-Centralen med blå rankor i berget och ett tåg med öppna dörrar." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Under Stockholm | Åk Stockholms tunnelbana i webbläsaren" />
-    <meta name="twitter:description" content="Gå på perrongerna och åk tåg i en stiliserad Stockholms tunnelbana. Hela nätet, 100 stationer, samma tåg för alla som spelar." />
+    <meta name="twitter:description" content="Gå på perrongerna, åk SL:s tåg i realtid eller kör C20 själv. Hela Stockholms tunnelbana med 100 stationer och spökstationen Kymlinge, gratis i webbläsaren." />
     <meta name="twitter:image" content="%SITE_URL%og-sv.jpg" />
     <meta name="twitter:image:alt" content="Under Stockholm: åk Stockholms tunnelbana i webbläsaren. Perrongen på T-Centralen med blå rankor i berget och ett tåg med öppna dörrar." />
     <meta name="theme-color" content="#050608" />
@@ -40,7 +46,10 @@
             "@id": "%SITE_URL%#website",
             "url": "%SITE_URL%",
             "name": "Under Stockholm",
+            "alternateName": ["Stockholms tunnelbana spel", "Stockholm Metro Simulator"],
+            "description": "Gratis 3D-webbläsarspel i en stiliserad Stockholms tunnelbana med alla 100 stationer, spökstationen Kymlinge och SL:s riktiga avgångar i realtid.",
             "inLanguage": ["sv", "en"],
+            "author": { "@id": "%SITE_URL%#author" },
             "publisher": { "@id": "%SITE_URL%#publisher" }
           },
           {
@@ -51,6 +60,7 @@
             "taxID": "559598-0110",
             "address": { "@type": "PostalAddress", "addressLocality": "Stockholm", "addressCountry": "SE" },
             "url": "https://hagvall-labs.com/",
+            "sameAs": ["https://hagvall-labs.com/", "https://github.com/joelhagvall/under-stockholm"],
             "founder": { "@id": "%SITE_URL%#author" }
           },
           {
@@ -58,26 +68,164 @@
             "@id": "%SITE_URL%#author",
             "name": "Joel Hägvall",
             "url": "https://joelhagvall.com/",
+            "sameAs": ["https://joelhagvall.com/", "https://github.com/joelhagvall"],
             "worksFor": { "@id": "%SITE_URL%#publisher" }
           },
           {
-            "@type": "VideoGame",
+            "@type": "ImageObject",
+            "@id": "%SITE_URL%#card-image",
+            "url": "%SITE_URL%og-sv.jpg",
+            "width": 1200,
+            "height": 630,
+            "encodingFormat": "image/jpeg",
+            "caption": "Under Stockholm: åk Stockholms tunnelbana i webbläsaren. Perrongen på T-Centralen med blå rankor i berget och ett tåg med öppna dörrar."
+          },
+          {
+            "@type": "ImageObject",
+            "@id": "%SITE_URL%#screenshot",
+            "url": "%SITE_URL%og.jpg",
+            "width": 1200,
+            "height": 630,
+            "encodingFormat": "image/jpeg",
+            "caption": "Perrongen på T-Centralen i spelet Under Stockholm, med blå rankor i berget och ett tåg med öppna dörrar."
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "%SITE_URL%#breadcrumb",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "Under Stockholm", "item": "%SITE_URL%" }
+            ]
+          },
+          {
+            "@type": "WebPage",
+            "@id": "%SITE_URL%#webpage",
+            "url": "%SITE_URL%",
+            "name": "Under Stockholm | Åk Stockholms tunnelbana i webbläsaren",
+            "description": "Gratis webbläsarspel i 3D: utforska alla 100 stationer i Stockholms tunnelbana och Kymlinge, åk SL:s tåg i realtid eller kör C20 själv.",
+            "inLanguage": "sv",
+            "datePublished": "2026-09-28",
+            "dateModified": "%LAST_MOD%",
+            "isPartOf": { "@id": "%SITE_URL%#website" },
+            "primaryImageOfPage": { "@id": "%SITE_URL%#card-image" },
+            "breadcrumb": { "@id": "%SITE_URL%#breadcrumb" },
+            "mainEntity": { "@id": "%SITE_URL%#game" },
+            "speakable": {
+              "@type": "SpeakableSpecification",
+              "cssSelector": [".menu-lead", ".menu-about > p:first-of-type"]
+            }
+          },
+          {
+            "@type": ["VideoGame", "WebApplication"],
             "@id": "%SITE_URL%#game",
             "name": "Under Stockholm",
+            "alternateName": ["Under Stockholm Tunnelbana", "Stockholm Metro Simulator"],
             "url": "%SITE_URL%",
-            "description": "Ett gratis webbläsarspel i förstapersonsvy där du går på perrongerna och åker tåg i en stiliserad Stockholms tunnelbana: blå, röda och gröna linjen, 100 stationer.",
-            "image": "%SITE_URL%og.jpg",
+            "description": "Ett gratis 3D-webbläsarspel i förstapersonsvy där du går på perrongerna, åker SL:s tåg i realtid och kör C20-tåg i en stiliserad Stockholms tunnelbana med alla 100 stationer och spökstationen Kymlinge.",
+            "image": { "@id": "%SITE_URL%#card-image" },
+            "screenshot": { "@id": "%SITE_URL%#screenshot" },
             "inLanguage": ["sv", "en"],
             "genre": ["Simulering", "Utforskning"],
-            "gamePlatform": "Webbläsare",
+            "gamePlatform": ["Webbläsare", "Dator", "Mobil", "Surfplatta"],
             "applicationCategory": "GameApplication",
-            "operatingSystem": "Alla med en modern webbläsare",
-            "playMode": "SinglePlayer",
+            "operatingSystem": "Alla med en modern webbläsare (Windows, macOS, Linux, iOS, Android)",
+            "browserRequirements": "Kräver WebGL och WebAssembly i en modern webbläsare",
+            "playMode": ["SinglePlayer", "MultiPlayer"],
             "isAccessibleForFree": true,
-            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "SEK" },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "SEK",
+              "availability": "https://schema.org/InStock",
+              "url": "%SITE_URL%"
+            },
+            "license": "https://opensource.org/licenses/MIT",
+            "codeRepository": "https://github.com/joelhagvall/under-stockholm",
+            "programmingLanguage": ["TypeScript", "WebGL", "WebAssembly"],
+            "sameAs": ["https://github.com/joelhagvall/under-stockholm"],
+            "keywords": "Stockholms tunnelbana, tunnelbanespelsimulator, webbläsarspel, SL tunnelbana, T-Centralen, Kymlinge, Silverpilen, C20, C30, blå linjen, röda linjen, gröna linjen, gratis 3D-spel",
+            "featureList": [
+              "Alla 100 ordinarie stationer på blå, röda och gröna linjen plus spökstationen Kymlinge",
+              "Riktiga SL-tåg i realtid via Trafiklab GTFS Regional med gemensam tidtabell som reserv",
+              "Förarläge i C20-hytt med körkontroll, ATC-bromskurva och poäng vid stopptavlan",
+              "C20- och C30-tåg med realistisk inredning och dörrar",
+              "3D-vy över hela nätet på verkligt djup under Stockholm samt långtidsexponeringar",
+              "Spöktåget Silverpilen, Kymlinges spökvandring, skyddsrummet under Rådhuset och tidsmaskin till 1975",
+              "Verkligt Stockholmsväder, årstider, konstvandring och gator från OpenStreetMap ovanför uppgångarna"
+            ],
+            "gameLocation": {
+              "@type": "Place",
+              "name": "Stockholms tunnelbana",
+              "sameAs": "https://www.wikidata.org/wiki/Q272926",
+              "address": { "@type": "PostalAddress", "addressLocality": "Stockholm", "addressCountry": "SE" },
+              "geo": { "@type": "GeoCoordinates", "latitude": 59.331, "longitude": 18.0593 }
+            },
+            "about": [
+              { "@type": "Thing", "name": "Stockholms tunnelbana", "sameAs": "https://www.wikidata.org/wiki/Q272926" },
+              { "@type": "Place", "name": "Stockholm", "sameAs": "https://www.wikidata.org/wiki/Q1754" },
+              { "@type": "SubwayStation", "name": "T-Centralen", "sameAs": "https://www.wikidata.org/wiki/Q1063602" },
+              { "@type": "SubwayStation", "name": "Kymlinge", "sameAs": "https://www.wikidata.org/wiki/Q1748454" },
+              { "@type": "Thing", "name": "Silverpilen", "sameAs": "https://www.wikidata.org/wiki/Q3505673" },
+              { "@type": "Thing", "name": "SL C20", "sameAs": "https://www.wikidata.org/wiki/Q1045156" },
+              { "@type": "Thing", "name": "SL C30", "sameAs": "https://www.wikidata.org/wiki/Q98382436" }
+            ],
             "author": { "@id": "%SITE_URL%#author" },
             "publisher": { "@id": "%SITE_URL%#publisher" },
             "isPartOf": { "@id": "%SITE_URL%#website" }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "%SITE_URL%#faq",
+            "inLanguage": "sv",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Är Under Stockholm gratis och kräver det något konto?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Ja. Spelet är helt gratis, kräver varken konto eller installation och körs direkt i webbläsaren på dator, mobil och surfplatta. Du kan lägga sidan på hemskärmen för helskärmsläge."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Vilka linjer och stationer finns i Under Stockholm?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Hela Stockholms tunnelbana finns med: blå linjen (10, 11), röda linjen (13, 14) och gröna linjen (17, 18, 19). Det omfattar alla 100 ordinarie SL-stationer samt spökstationen Kymlinge som aldrig öppnade."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Följer tågen i spelet SL:s riktiga tunnelbana i realtid?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Ja. På alla tre linjerna drivs tågen av SL:s verkliga avgångar via Trafiklabs öppna GTFS Regional-data. Om flödet saknas för en linje tar spelets egen gemensamma tidtabell över automatiskt. Spelet är ett oberoende projekt och inte kopplat till SL."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Kan man köra tunnelbanetåg själv i spelet?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Ja. Tryck K eller välj förarläge i pausmenyn för att kliva in i förarhytten på ett övningståg (C20) med körkontroll, ATC-bromskurva, dörrstyrning och poäng för hur exakt du stannar vid stopptavlan."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Finns Silverpilen och spökstationen Kymlinge med?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Ja. Silverpilen rullar förbi en gång i timmen mot den oöppnade stationen Kymlinge mellan Hallonbergen och Kista. Där finns även ledtrådar om tåget och en spökvandring med nattvakten från 1977."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Vad är Se hela nätet och Ett liv på blå linjen?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Se hela nätet visar alla tre linjer i 3D på deras riktiga djup under Stockholm med alla tåg i realtid och möjlighet att hoppa direkt ner på valfri station. Ett liv på blå linjen är en tre minuter lång resa från Kungsträdgården till Akalla där varje station motsvarar åren från 1975 till 2050."
+                }
+              }
+            ]
           }
         ]
       }
@@ -138,26 +286,53 @@
         </section>
         <section class="menu-section menu-about" aria-labelledby="about-heading">
           <h2 id="about-heading">Om spelet</h2>
-          <p><span translate="no">Under Stockholm</span> är ett gratis spel i webbläsaren där du går omkring i en stiliserad Stockholms tunnelbana. Hela nätet finns med: blå, röda och gröna linjen, sju linjer och 100 stationer ut till Akalla, Hjulsta, Norsborg, Fruängen, Mörby centrum, Ropsten, Hässelby strand, Skarpnäck, Farsta strand och Hagsätra. Du byter linje på <span class="nobr">T-Centralen</span>, Gamla stan, Slussen och Fridhemsplan, och i förorterna går tågen ute i det fria.</p>
+          <p><span translate="no">Under Stockholm</span> är ett gratis spel i webbläsaren där du går omkring i en stiliserad Stockholms tunnelbana. Hela nätet finns med: blå, röda och gröna linjen, sju delsträckor och 100 stationer ut till Akalla, Hjulsta, Norsborg, Fruängen, Mörby centrum, Ropsten, Hässelby strand, Skarpnäck, Farsta strand och Hagsätra. Du byter linje på <span class="nobr">T-Centralen</span>, Gamla stan, Slussen och Fridhemsplan, och i förorterna går tågen ute i det fria.</p>
           <h3>Saker att hitta</h3>
           <ul>
-            <li>Kör ett övningståg från förarhytten och försök stanna vid stopptavlan.</li>
-            <li>Hitta personalgångarna, skyddsrummet under Rådhuset, Kymlinge och Silverpilen.</li>
-            <li>Res tillbaka till 1975 med tidsmaskinen och fyll boken med upptäckter.</li>
+            <li>Kör ett övningståg (C20) från förarhytten och försök stanna vid stopptavlan.</li>
+            <li>Hitta personalgångarna, skyddsrummet under Rådhuset, Kymlinges spökvandring och Silverpilen.</li>
+            <li>Res tillbaka till 1975 med tidsmaskinen, gå i tjänst som ordningsvakt och fyll boken med upptäckter.</li>
           </ul>
-          <p>Du behöver inget konto och inget att installera: spelet går i webbläsaren på dator, mobil och surfplatta. Lägg det på hemskärmen så startar det i helskärm.</p>
+          <p>Du behöver inget konto och inget att installera: spelet går i webbläsaren på dator, mobil och surfplatta. Lägg det på hemskärmen så startar det i helskärm. <a href="./stationer/">Se alla 100 stationer och linjer</a>.</p>
           <details class="menu-details">
             <summary>Mer om spelet</summary>
             <h3>Stationerna</h3>
-            <p>Varje station byggs av data och har sin egen målning: blå rankor i berget på <span class="nobr">T-Centralen</span>, terrakotta på Rådhuset, terrazzo och klassiska fragment på Kungsträdgården, Stadions regnbåge och Skarpnäcks röda tak. Mellan <span class="nobr">T-Centralen</span> och Slussen åker röda och gröna linjen över Riddarfjärden med Gamla stan, Riddarholmskyrkan och Stadshusets tre kronor utanför fönstret. Varje station har rulltrappor, spärrar, klockor som visar rätt tid och bärnstensgula avgångsskyltar, och bakom en grind längst ut på perrongen börjar personalgångarna. Allt är tolkningar i spelets egen stil, inte exakta kopior.</p>
+            <p>Varje station byggs av data på sitt riktiga djup och har sin egen målning: blå rankor i berget på <span class="nobr">T-Centralen</span>, terrakotta på Rådhuset, terrazzo och klassiska fragment på Kungsträdgården, Stadions regnbåge och Skarpnäcks röda tak. Mellan <span class="nobr">T-Centralen</span> och Slussen åker röda och gröna linjen över Riddarfjärden med Gamla stan, Riddarholmskyrkan och Stadshusets tre kronor utanför fönstret. Varje station har rulltrappor, spärrar, snedbanehissar där de finns i verkligheten, klockor som visar rätt tid, bärnstensgula avgångsskyltar och gator byggda av OpenStreetMap ovanför uppgångarna. Allt är tolkningar i spelets egen stil, inte exakta kopior.</p>
             <h3>Stockholm just nu</h3>
-            <p>Spelets klocka är Stockholms klocka. Tågen är SL:s egna på alla tre linjerna, med samma avgångstider som på perrongerna i verkligheten, och Silverpilen smyger fortfarande fram mellan dem. Stänger du av riktiga tåg i pausmenyn kör spelets egen tidtabell: alla som spelar möter samma tåg på samma plats, rusningen kommer på morgonen och vardagsnätter stannar trafiken mellan ett och fem. Vädret vid uppgångarna följer det riktiga vädret, och när SL rapporterar en trasig rulltrappa står den still i spelet också. Året märks: julgran i advent, luciatåg den 13 december, studenter som sjunger i vagnarna i juni och kanelbullepåsar den 4 oktober.</p>
+            <p>Spelets klocka är Stockholms klocka. Tågen är SL:s egna på alla tre linjerna (både C20 och C30), med samma avgångstider som på perrongerna i verkligheten via Trafiklab GTFS Regional, och Silverpilen smyger fortfarande fram mellan dem. När liveflödet saknas för en linje tar spelets egen gemensamma tidtabell över så att alla som spelar möter samma tåg på samma plats, med rusning på morgonen och nattuppehåll vardagar mellan ett och fem. Vädret vid uppgångarna följer det riktiga vädret, och när SL rapporterar en trasig rulltrappa står den still i spelet också. Året märks: julgran i advent, luciatåg den 13 december, studenter som sjunger i vagnarna i juni och kanelbullepåsar den 4 oktober.</p>
             <h3>Livet i tunnelbanan</h3>
             <p>Folk står till höger i rulltrappan och går till vänster, och den som står still i fel fil får höra om det. En saxofonist spelar i Kungsträdgårdens biljetthall, en dragspelare i gången vid <span class="nobr">T-Centralen</span>, och i City-passagen trängs hundratals pendlare i rusningen. Duvor pickar vid dörrarna, en råtta springer längs spåret när rälsen börjar sjunga och i kiosken kan du köpa kaffe och bulle och bära med dig den ångande muggen. Kontrollanter kliver på ibland, så blippa kortet i spärren.</p>
           </details>
         </section>
+        <section class="menu-section menu-faq" aria-labelledby="faq-heading">
+          <h2 id="faq-heading">Vanliga frågor</h2>
+          <details class="menu-details">
+            <summary>Är Under Stockholm gratis och kräver det något konto?</summary>
+            <p>Ja. Spelet är helt gratis, kräver varken konto eller installation och körs direkt i webbläsaren på dator, mobil och surfplatta. Du kan lägga sidan på hemskärmen för helskärmsläge.</p>
+          </details>
+          <details class="menu-details">
+            <summary>Vilka linjer och stationer finns i Under Stockholm?</summary>
+            <p>Hela Stockholms tunnelbana finns med: blå linjen (10, 11), röda linjen (13, 14) och gröna linjen (17, 18, 19). Det omfattar alla 100 ordinarie SL-stationer samt spökstationen Kymlinge som aldrig öppnade.</p>
+          </details>
+          <details class="menu-details">
+            <summary>Följer tågen i spelet SL:s riktiga tunnelbana i realtid?</summary>
+            <p>Ja. På alla tre linjerna drivs tågen av SL:s verkliga avgångar via Trafiklabs öppna GTFS Regional-data. Om flödet saknas för en linje tar spelets egen gemensamma tidtabell över automatiskt. Spelet är ett oberoende projekt och inte kopplat till SL.</p>
+          </details>
+          <details class="menu-details">
+            <summary>Kan man köra tunnelbanetåg själv i spelet?</summary>
+            <p>Ja. Tryck K eller välj förarläge i pausmenyn för att kliva in i förarhytten på ett övningståg (C20) med körkontroll, ATC-bromskurva, dörrstyrning och poäng för hur exakt du stannar vid stopptavlan.</p>
+          </details>
+          <details class="menu-details">
+            <summary>Finns Silverpilen och spökstationen Kymlinge med?</summary>
+            <p>Ja. Silverpilen rullar förbi en gång i timmen mot den oöppnade stationen Kymlinge mellan Hallonbergen och Kista. Där finns även ledtrådar om tåget och en spökvandring med nattvakten från 1977.</p>
+          </details>
+          <details class="menu-details">
+            <summary>Vad är Se hela nätet och Ett liv på blå linjen?</summary>
+            <p>Se hela nätet visar alla tre linjer i 3D på deras riktiga djup under Stockholm med alla tåg i realtid och möjlighet att hoppa direkt ner på valfri station. Ett liv på blå linjen är en tre minuter lång resa från Kungsträdgården till Akalla där varje station motsvarar åren från 1975 till 2050.</p>
+          </details>
+        </section>
         <p class="menu-note"><span>Ett spel från <a href="https://hagvall-labs.com/" translate="no">Hägvall Labs</a>, av <a href="https://joelhagvall.com/" rel="author" translate="no">Joel Hägvall</a></span> <span aria-hidden="true">·</span> <span>Inte kopplat till SL</span> <span aria-hidden="true">·</span> <span>Hus och gator: <a href="https://www.openstreetmap.org/copyright">© <span translate="no">OpenStreetMap</span></a></span></p>
-        <p class="menu-credit"><a href="https://buymeacoffee.com/joelhagvall">Bjud Joel på en enkelbiljett</a> <span aria-hidden="true">·</span> <a href="mailto:work@joelhagvall.com?subject=Under%20Stockholm">Mejla en bugg eller idé</a> <span aria-hidden="true">·</span> <a href="https://github.com/joelhagvall/under-stockholm">Koden på <span translate="no">GitHub</span></a></p>
+        <p class="menu-credit"><a href="./stationer/">Alla 100 stationer</a> <span aria-hidden="true">·</span> <a href="https://buymeacoffee.com/joelhagvall">Bjud Joel på en enkelbiljett</a> <span aria-hidden="true">·</span> <a href="mailto:work@joelhagvall.com?subject=Under%20Stockholm">Mejla en bugg eller idé</a> <span aria-hidden="true">·</span> <a href="https://github.com/joelhagvall/under-stockholm">Koden på <span translate="no">GitHub</span></a></p>
       </div>
     </main>
     <div class="game" id="game" hidden></div>

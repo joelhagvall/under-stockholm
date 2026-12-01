@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
 import { ICONS } from './scripts/icon.ts';
+import { gitLastMod, seoFiles } from './scripts/seo.ts';
 import { securityHeaders } from './server/headers.ts';
 
 // Set by scripts/dev.ts, which starts the relay on a free port.
@@ -118,52 +119,21 @@ function gameFiles(): Plugin {
 
 /** The landing page in each language, relative to the site root. The first is the default. */
 const PAGES = [{ lang: 'sv', path: '' }, { lang: 'en', path: 'en/' }];
+/** Latest commit date (YYYY-MM-DD), used for sitemap lastmod and schema dateModified. */
+const LAST_MOD = gitLastMod(import.meta.dirname);
 
 /**
- * The site's public address, and the files that need it: link previews, canonical and hreflang links want absolute URLs.
- * Build with SITE_URL=https://example.se/ for production. Without it the build points at the local production server
- * (`bun run serve:prod`) so audits pass, and warns.
+ * The site's public address, and the files that need it: link previews, canonical, hreflang, sitemap, llms.txt,
+ * Markdown mirrors and the static station directory pages. Build with SITE_URL=https://example.se/ for production.
+ * Without it the build points at the local production server (`bun run serve:prod`) so audits pass, and warns.
  */
 function site(): Plugin {
   let url = process.env.SITE_URL?.replace(/\/?$/, '/') ?? '';
   let configuredRelay: string | undefined;
   let dev: ViteDevServer | null = null;
   const base = () => url || dev?.resolvedUrls?.local[0] || 'http://localhost:5180/';
-  const alternates = (indent: string) => [
-    ...PAGES.map((p) => `${indent}<xhtml:link rel="alternate" hreflang="${p.lang}" href="${base()}${p.path}"/>`),
-    `${indent}<xhtml:link rel="alternate" hreflang="x-default" href="${base()}${PAGES[0].path}"/>`,
-  ].join('\n');
   const files: Record<string, { type: string; body: () => string | Uint8Array }> = {
-    'robots.txt': { type: 'text/plain', body: () => `User-agent: *\nAllow: /\n\nSitemap: ${base()}sitemap.xml\n` },
-    // Where to report a security hole (RFC 9116). It must expire within a year, so each build sets it a year on.
-    '.well-known/security.txt': {
-      type: 'text/plain',
-      body: () => `Contact: mailto:work@joelhagvall.com\nExpires: ${new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10)}T00:00:00.000Z\nPreferred-Languages: sv, en\nCanonical: ${base()}.well-known/security.txt\n`,
-    },
-    'sitemap.xml': {
-      type: 'application/xml',
-      body: () => `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-${PAGES.map((p) => `  <url>\n    <loc>${base()}${p.path}</loc>\n${alternates('    ')}\n  </url>`).join('\n')}
-</urlset>
-`,
-    },
-    'llms.txt': {
-      type: 'text/plain',
-      body: () => `# Under Stockholm
-
-> A free first-person browser game in a stylized Stockholm metro: the blue, red and green lines, 100 stations and one shared clock, so every player meets the same trains. Menus in English or Swedish; signs and announcements in Swedish, as in the real metro. Not affiliated with SL.
-
-## Pages
-
-- [Under Stockholm](${base()}${PAGES[1].path}): the English landing page, with a live map of every line and the game itself
-- [Under Stockholm på svenska](${base()}): the same page in Swedish
-
-## Source
-
-- [joelhagvall/under-stockholm](https://github.com/joelhagvall/under-stockholm): the code, MIT: TypeScript, three.js and Rapier, no game engine
-`,
-    },
+    ...seoFiles({ base, lastMod: LAST_MOD, landingOnly: LANDING_ONLY }),
     ...Object.fromEntries(ICONS.map((icon) => [icon.file, { type: 'image/png', body: icon.png }])),
   };
   return {
@@ -177,20 +147,36 @@ ${PAGES.map((p) => `  <url>\n    <loc>${base()}${p.path}</loc>\n${alternates('  
     configureServer(server) {
       dev = server;
       server.middlewares.use((req, res, next) => {
-        const file = files[(req.url ?? '').replace(/^\//, '').split('?')[0]];
+        const rawPath = (req.url ?? '').replace(/^\//, '').split('?')[0];
+        const file = files[rawPath] ?? files[`${rawPath.replace(/\/?$/, '/')}index.html`];
         if (!file) return next();
         res.setHeader('content-type', file.type);
         res.end(file.body());
       });
     },
-    transformIndexHtml: (html) => gameBlock(html.replaceAll('%SITE_URL%', base())),
+    transformIndexHtml: (html) => gameBlock(html.replaceAll('%SITE_URL%', base()).replaceAll('%LAST_MOD%', LAST_MOD)),
     generateBundle() {
       for (const [fileName, file] of Object.entries(files)) this.emitFile({ type: 'asset', fileName, source: file.body() });
       // Rules for the host (Cloudflare reads `_headers`, and so does scripts/serve.ts): every page gets the security
-      // headers, and built files, which carry a hash in their names, are cached for good, so a returning player gets the
-      // whole game from the browser's cache. Only in the build: the dev server must never cache.
+      // headers, built files carry a hash and are cached for good, and AI/Markdown discovery files carry explicit
+      // media types and Link headers. Only in the build: the dev server must never cache.
       const headers = securityHeaders({ site: base(), relay: configuredRelay, wasm: !LANDING_ONLY });
-      this.emitFile({ type: 'asset', fileName: '_headers', source: `/*\n${Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`).join('\n')}\n\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n` });
+      const describe = `Link: <${base()}llms.txt>; rel="describedby"; type="text/plain"`;
+      const rules = [
+        `/*\n${Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`).join('\n')}`,
+        `/assets/*\n  Cache-Control: public, max-age=31536000, immutable`,
+        `/\n  ${describe}`,
+        `/en/\n  ${describe}`,
+        `/stationer/\n  ${describe}`,
+        `/en/stations/\n  ${describe}`,
+        `/llms.txt\n  Content-Type: text/plain; charset=utf-8\n  Cache-Control: public, max-age=3600`,
+        `/llms-full.txt\n  Content-Type: text/plain; charset=utf-8\n  Cache-Control: public, max-age=3600`,
+        `/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
+        `/en/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
+        `/stationer/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
+        `/en/stations/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
+      ];
+      this.emitFile({ type: 'asset', fileName: '_headers', source: `${rules.join('\n\n')}\n` });
     },
   };
 }

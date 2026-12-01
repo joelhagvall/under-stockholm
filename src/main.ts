@@ -109,9 +109,11 @@ function game(): void {
   tour.addEventListener('click', () => void launch(true));
   resume.addEventListener('click', () => void launch(false, true));
   // Loaded again for a newer build: what was being opened opens.
+  const params = new URLSearchParams(location.search);
+  const startStation = params.get('station') || undefined;
   const reopen = reopening();
   if (comingBack()) void launch(false, true);
-  else if (reopen && !reopen.view && !new URLSearchParams(location.search).has('liv')) void launch(!!reopen.showcase, !!reopen.again, reopen.station, !!reopen.life);
+  else if (reopen && !reopen.view && !params.has('liv') && !startStation) void launch(!!reopen.showcase, !!reopen.again, reopen.station, !!reopen.life);
   // A life on the blue line: a link, so it can be shared, that opens the game straight into it.
   const lifeLink = document.getElementById('life') as HTMLAnchorElement;
   lifeLink.addEventListener('click', (e) => {
@@ -120,7 +122,8 @@ function game(): void {
     e.preventDefault();
     void launch(false, false, undefined, true);
   });
-  if (new URLSearchParams(location.search).has('liv')) void launch(false, false, undefined, true);
+  if (params.has('liv')) void launch(false, false, undefined, true);
+  else if (startStation) void launch(false, false, startStation);
 
   // The whole network (`?natet`), its own lazily loaded chunk, full screen over the landing page. A click on a station in the network goes down into the game there.
   type View = (root: HTMLElement, options: { close(): void; dive(station: string, to?: string): void }) => Promise<() => void>;

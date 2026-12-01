@@ -40,9 +40,10 @@ export function securityHeaders(options: { site?: string; relay?: string; wasm?:
 }
 
 /** Rebuild fetched responses with writable headers. Leave a successful socket's upgrade and socket intact. */
-export function withSecurityHeaders(response: Response): Response {
+export function withSecurityHeaders(response: Response, options: { noindex?: boolean } = {}): Response {
   if (response.status === 101) return response;
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(securityHeaders())) headers.set(name, value);
+  if (options.noindex) headers.set('X-Robots-Tag', 'noindex, nofollow');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

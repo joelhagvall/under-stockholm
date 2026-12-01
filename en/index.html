@@ -4,15 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Under Stockholm | Ride the Stockholm metro in your browser</title>
-    <meta name="description" content="A free browser game: walk the platforms and ride the trains of a stylized Stockholm metro. Blue, red and green lines, 100 stations and the same trains for all." />
+    <meta name="description" content="Free 3D browser game: explore all 100 Stockholm metro stations and Kymlinge, ride live SL trains or drive a C20 yourself on desktop or mobile." />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="author" content="Joel Hägvall" />
+    <meta name="application-name" content="Under Stockholm" />
     <link rel="canonical" href="%SITE_URL%en/" />
     <link rel="alternate" hreflang="sv" href="%SITE_URL%" />
     <link rel="alternate" hreflang="en" href="%SITE_URL%en/" />
     <link rel="alternate" hreflang="x-default" href="%SITE_URL%" />
+    <link rel="alternate" type="text/markdown" href="%SITE_URL%en/index.md" title="Under Stockholm (Markdown)" />
+    <link rel="alternate" type="text/plain" href="%SITE_URL%llms.txt" title="LLMs summary" />
+    <link rel="author" href="https://joelhagvall.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Under Stockholm" />
     <meta property="og:title" content="Under Stockholm | Ride the Stockholm metro in your browser" />
-    <meta property="og:description" content="Walk the platforms and ride the trains of a stylized Stockholm metro. The whole network, 100 stations, the same trains for everyone playing." />
+    <meta property="og:description" content="Walk the platforms, ride live SL trains or drive a C20 yourself. The whole Stockholm metro with 100 stations and the ghost station Kymlinge, free in your browser." />
     <meta property="og:url" content="%SITE_URL%en/" />
     <meta property="og:locale" content="en_GB" />
     <meta property="og:locale:alternate" content="sv_SE" />
@@ -23,13 +29,13 @@
     <meta property="og:image:alt" content="Under Stockholm: ride the Stockholm metro in your browser. The platform at T-Centralen, blue vines painted on the rock and a train with its doors open." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Under Stockholm | Ride the Stockholm metro in your browser" />
-    <meta name="twitter:description" content="Walk the platforms and ride the trains of a stylized Stockholm metro. The whole network, 100 stations, the same trains for everyone playing." />
+    <meta name="twitter:description" content="Walk the platforms, ride live SL trains or drive a C20 yourself. The whole Stockholm metro with 100 stations and the ghost station Kymlinge, free in your browser." />
     <meta name="twitter:image" content="%SITE_URL%og-en.jpg" />
     <meta name="twitter:image:alt" content="Under Stockholm: ride the Stockholm metro in your browser. The platform at T-Centralen, blue vines painted on the rock and a train with its doors open." />
     <meta name="theme-color" content="#050608" />
     <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
-    <link rel="manifest" href="../manifest.webmanifest" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="stylesheet" href="../src/style.css" />
     <script type="application/ld+json">
       {
@@ -40,7 +46,10 @@
             "@id": "%SITE_URL%#website",
             "url": "%SITE_URL%",
             "name": "Under Stockholm",
+            "alternateName": ["Stockholm Metro Simulator", "Stockholms tunnelbana spel"],
+            "description": "A free 3D first-person browser game set in a stylized Stockholm metro with all 100 stations, the ghost station Kymlinge and live SL trains.",
             "inLanguage": ["sv", "en"],
+            "author": { "@id": "%SITE_URL%#author" },
             "publisher": { "@id": "%SITE_URL%#publisher" }
           },
           {
@@ -51,6 +60,7 @@
             "taxID": "559598-0110",
             "address": { "@type": "PostalAddress", "addressLocality": "Stockholm", "addressCountry": "SE" },
             "url": "https://hagvall-labs.com/",
+            "sameAs": ["https://hagvall-labs.com/", "https://github.com/joelhagvall/under-stockholm"],
             "founder": { "@id": "%SITE_URL%#author" }
           },
           {
@@ -58,26 +68,164 @@
             "@id": "%SITE_URL%#author",
             "name": "Joel Hägvall",
             "url": "https://joelhagvall.com/",
+            "sameAs": ["https://joelhagvall.com/", "https://github.com/joelhagvall"],
             "worksFor": { "@id": "%SITE_URL%#publisher" }
           },
           {
-            "@type": "VideoGame",
+            "@type": "ImageObject",
+            "@id": "%SITE_URL%en/#card-image",
+            "url": "%SITE_URL%og-en.jpg",
+            "width": 1200,
+            "height": 630,
+            "encodingFormat": "image/jpeg",
+            "caption": "Under Stockholm: ride the Stockholm metro in your browser. The platform at T-Centralen, blue vines painted on the rock and a train with its doors open."
+          },
+          {
+            "@type": "ImageObject",
+            "@id": "%SITE_URL%#screenshot",
+            "url": "%SITE_URL%og.jpg",
+            "width": 1200,
+            "height": 630,
+            "encodingFormat": "image/jpeg",
+            "caption": "The platform at T-Centralen in Under Stockholm, with blue vines painted on the rock and a train with its doors open."
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "%SITE_URL%en/#breadcrumb",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "Under Stockholm", "item": "%SITE_URL%en/" }
+            ]
+          },
+          {
+            "@type": "WebPage",
+            "@id": "%SITE_URL%en/#webpage",
+            "url": "%SITE_URL%en/",
+            "name": "Under Stockholm | Ride the Stockholm metro in your browser",
+            "description": "Free 3D browser game: explore all 100 Stockholm metro stations and Kymlinge, ride live SL trains or drive a C20 yourself on desktop or mobile.",
+            "inLanguage": "en",
+            "datePublished": "2026-09-28",
+            "dateModified": "%LAST_MOD%",
+            "isPartOf": { "@id": "%SITE_URL%#website" },
+            "primaryImageOfPage": { "@id": "%SITE_URL%en/#card-image" },
+            "breadcrumb": { "@id": "%SITE_URL%en/#breadcrumb" },
+            "mainEntity": { "@id": "%SITE_URL%#game" },
+            "speakable": {
+              "@type": "SpeakableSpecification",
+              "cssSelector": [".menu-lead", ".menu-about > p:first-of-type"]
+            }
+          },
+          {
+            "@type": ["VideoGame", "WebApplication"],
             "@id": "%SITE_URL%#game",
             "name": "Under Stockholm",
+            "alternateName": ["Stockholm Metro Simulator", "Stockholm Subway Browser Game"],
             "url": "%SITE_URL%en/",
-            "description": "A free first-person browser game where you walk the platforms and ride the trains of a stylized Stockholm metro: the blue, red and green lines, 100 stations.",
-            "image": "%SITE_URL%og.jpg",
+            "description": "A free first-person 3D browser game where you walk the platforms, ride live SL trains and drive C20 trains in a stylized Stockholm metro with all 100 stations and the ghost station Kymlinge.",
+            "image": { "@id": "%SITE_URL%en/#card-image" },
+            "screenshot": { "@id": "%SITE_URL%#screenshot" },
             "inLanguage": ["sv", "en"],
             "genre": ["Simulation", "Exploration"],
-            "gamePlatform": "Web browser",
+            "gamePlatform": ["Web browser", "Desktop", "Mobile", "Tablet"],
             "applicationCategory": "GameApplication",
-            "operatingSystem": "Any, with a modern web browser",
-            "playMode": "SinglePlayer",
+            "operatingSystem": "Any, with a modern web browser (Windows, macOS, Linux, iOS, Android)",
+            "browserRequirements": "Requires WebGL and WebAssembly in a modern web browser",
+            "playMode": ["SinglePlayer", "MultiPlayer"],
             "isAccessibleForFree": true,
-            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "SEK" },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "SEK",
+              "availability": "https://schema.org/InStock",
+              "url": "%SITE_URL%en/"
+            },
+            "license": "https://opensource.org/licenses/MIT",
+            "codeRepository": "https://github.com/joelhagvall/under-stockholm",
+            "programmingLanguage": ["TypeScript", "WebGL", "WebAssembly"],
+            "sameAs": ["https://github.com/joelhagvall/under-stockholm"],
+            "keywords": "Stockholm metro game, Stockholm subway simulator, free 3D browser game, SL live trains, T-Centralen, Kymlinge ghost station, Silverpilen, C20, C30, blue line, red line, green line",
+            "featureList": [
+              "All 100 active stations on the blue, red and green lines plus the ghost station Kymlinge",
+              "Real-time SL metro trains via Trafiklab GTFS Regional with automatic shared timetable fallback",
+              "C20 cab driver mode with master controller, ATC braking curve and stop-board scoring",
+              "C20 and C30 rolling stock with detailed interiors and doors",
+              "3D network view at real depths under Stockholm plus printable long-exposure day posters",
+              "Silverpilen ghost train, Kymlinge ghost walk, civil defence shelter under Rådhuset and 1975 time machine",
+              "Real Stockholm weather, seasonal events, guided art walk and OpenStreetMap streets outside exits"
+            ],
+            "gameLocation": {
+              "@type": "Place",
+              "name": "Stockholm Metro",
+              "sameAs": "https://www.wikidata.org/wiki/Q272926",
+              "address": { "@type": "PostalAddress", "addressLocality": "Stockholm", "addressCountry": "SE" },
+              "geo": { "@type": "GeoCoordinates", "latitude": 59.331, "longitude": 18.0593 }
+            },
+            "about": [
+              { "@type": "Thing", "name": "Stockholm Metro", "sameAs": "https://www.wikidata.org/wiki/Q272926" },
+              { "@type": "Place", "name": "Stockholm", "sameAs": "https://www.wikidata.org/wiki/Q1754" },
+              { "@type": "SubwayStation", "name": "T-Centralen", "sameAs": "https://www.wikidata.org/wiki/Q1063602" },
+              { "@type": "SubwayStation", "name": "Kymlinge", "sameAs": "https://www.wikidata.org/wiki/Q1748454" },
+              { "@type": "Thing", "name": "Silverpilen", "sameAs": "https://www.wikidata.org/wiki/Q3505673" },
+              { "@type": "Thing", "name": "SL C20", "sameAs": "https://www.wikidata.org/wiki/Q1045156" },
+              { "@type": "Thing", "name": "SL C30", "sameAs": "https://www.wikidata.org/wiki/Q98382436" }
+            ],
             "author": { "@id": "%SITE_URL%#author" },
             "publisher": { "@id": "%SITE_URL%#publisher" },
             "isPartOf": { "@id": "%SITE_URL%#website" }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "%SITE_URL%en/#faq",
+            "inLanguage": "en",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is Under Stockholm free and does it require an account?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. The game is completely free, needs no account or download, and runs directly in the browser on desktop, mobile and tablet. You can add it to your home screen to launch full screen."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which Stockholm metro lines and stations are included?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The entire Stockholm metro network is included: the blue line (10, 11), red line (13, 14) and green line (17, 18, 19). That covers all 100 active SL stations plus Kymlinge, the ghost station that never opened."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Do the trains follow SL’s real-time Stockholm metro?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Across all three lines, trains follow live Stockholm departures from Trafiklab’s open GTFS Regional feed. Whenever live data is unavailable for a line, the game’s shared timetable takes over automatically. This is an independent project not affiliated with SL."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can you drive a Stockholm metro train in the game?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Press K or choose driver mode from the pause menu to drive a practice C20 train from the cab with a master controller, ATC braking curve, door controls and a score for stopping at each platform’s stop board."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Are Silverpilen and the Kymlinge ghost station in the game?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Silverpilen, the silver ghost train, runs once an hour toward the unopened station Kymlinge between Hallonbergen and Kista. You can also uncover clues about the train and walk the 1977 night watchman’s round at Kymlinge."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What are the 3D network view and A life on the blue line?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "See the whole network renders all three lines in 3D at their real depths beneath Stockholm with live trains and one-click diving onto any platform. A life on the blue line is a three-minute ride from Kungsträdgården to Akalla where each station spans the years from 1975 to 2050."
+                }
+              }
+            ]
           }
         ]
       }
@@ -141,23 +289,50 @@
           <p><span translate="no">Under Stockholm</span> is a free browser game where you walk around a stylized Stockholm metro. The whole network is there: the blue, red and green lines, seven routes and 100 stations out to Akalla, Hjulsta, Norsborg, Fruängen, Mörby centrum, Ropsten, Hässelby strand, Skarpnäck, Farsta strand and Hagsätra. You change lines at <span class="nobr">T-Centralen</span>, Gamla stan, Slussen and Fridhemsplan, and in the suburbs the trains run in the open air.</p>
           <h3>Things to find</h3>
           <ul>
-            <li>Drive a practice train from the cab and try to stop at the stop sign.</li>
-            <li>Find the staff corridors, the shelter under Rådhuset, Kymlinge and Silverpilen.</li>
-            <li>Travel back to 1975 with the time machine and fill the book of discoveries.</li>
+            <li>Drive a practice C20 train from the cab and try to stop at the stop sign.</li>
+            <li>Find the staff corridors, the shelter under Rådhuset, Kymlinge’s ghost walk and Silverpilen.</li>
+            <li>Travel back to 1975 with the time machine, go on duty as a security guard and fill the book of discoveries.</li>
           </ul>
-          <p>Menus and help are in English. Signs and announcements stay in Swedish, as in the real metro. No account needed, and added to your home screen the game opens full screen.</p>
+          <p>Menus and help are in English. Signs and announcements stay in Swedish, as in the real metro. No account needed, and added to your home screen the game opens full screen. <a href="./stations/">See all 100 stations and lines</a>.</p>
           <details class="menu-details">
             <summary>More about the game</summary>
             <h3>The stations</h3>
-            <p>Every station is built from data and has its own painted look: blue vines on the rock at <span class="nobr">T-Centralen</span>, terracotta at Rådhuset, terrazzo and classical fragments at Kungsträdgården, Stadion’s rainbow and Skarpnäck’s red ceiling. Between <span class="nobr">T-Centralen</span> and Slussen the red and green lines cross Riddarfjärden, with Gamla stan, Riddarholmen’s church and the City Hall’s three crowns outside the window. Every station has escalators, ticket gates, clocks showing the right time and amber departure boards, and behind a gate at the far end of the platform the staff corridors begin. All of it is interpreted in the game’s own style, not copied exactly.</p>
+            <p>Every station is built from data at its real depth and has its own painted look: blue vines on the rock at <span class="nobr">T-Centralen</span>, terracotta at Rådhuset, terrazzo and classical fragments at Kungsträdgården, Stadion’s rainbow and Skarpnäck’s red ceiling. Between <span class="nobr">T-Centralen</span> and Slussen the red and green lines cross Riddarfjärden, with Gamla stan, Riddarholmen’s church and the City Hall’s three crowns outside the window. Every station has escalators, ticket gates, inclined lifts where the real station has them, clocks showing the right time, amber departure boards and streets built from OpenStreetMap outside the exits. All of it is interpreted in the game’s own style, not copied exactly.</p>
             <h3>Stockholm, right now</h3>
-            <p>The game’s clock is Stockholm’s clock. The trains are SL’s own on all three lines, with the same departure times as on the real platforms, and Silverpilen still slips in between them. Turn real trains off in the pause menu and the game’s own timetable runs: everyone playing meets the same trains in the same places, rush hour comes in the morning and on weeknights the service stops between one and five. The weather at the exits follows the real weather, and when SL reports an escalator out of order it stands still in the game too. The year shows: a Christmas tree through advent, a Lucia procession on 13 December, students singing in the carriages in June and cinnamon bun bags on 4 October.</p>
+            <p>The game’s clock is Stockholm’s clock. The trains are SL’s own on all three lines (both C20 and C30), with the same departure times as on the real platforms via Trafiklab GTFS Regional, and Silverpilen still slips in between them. Whenever live data is unavailable for a line, the game’s own shared timetable takes over automatically so everyone playing meets the same trains in the same places, with morning rush hour and a weeknight shutdown between one and five. The weather at the exits follows the real weather, and when SL reports an escalator out of order it stands still in the game too. The year shows: a Christmas tree through advent, a Lucia procession on 13 December, students singing in the carriages in June and cinnamon bun bags on 4 October.</p>
             <h3>Life in the metro</h3>
             <p>People stand on the right of the escalator and walk on the left, and whoever stands in the wrong lane hears about it. A saxophonist plays in Kungsträdgården’s ticket hall, an accordion player in the passage at <span class="nobr">T-Centralen</span>, and at rush hour hundreds of commuters crowd the City passage. Pigeons peck by the doors, a rat runs along the track when the rails start to sing, and at the kiosk you can buy coffee and a bun and carry the steaming cup with you. Inspectors board now and then, so tap your card at the gates.</p>
           </details>
         </section>
+        <section class="menu-section menu-faq" aria-labelledby="faq-heading">
+          <h2 id="faq-heading">Frequently asked questions</h2>
+          <details class="menu-details">
+            <summary>Is Under Stockholm free and does it require an account?</summary>
+            <p>Yes. The game is completely free, needs no account or download, and runs directly in the browser on desktop, mobile and tablet. You can add it to your home screen to launch full screen.</p>
+          </details>
+          <details class="menu-details">
+            <summary>Which Stockholm metro lines and stations are included?</summary>
+            <p>The entire Stockholm metro network is included: the blue line (10, 11), red line (13, 14) and green line (17, 18, 19). That covers all 100 active SL stations plus Kymlinge, the ghost station that never opened.</p>
+          </details>
+          <details class="menu-details">
+            <summary>Do the trains follow SL’s real-time Stockholm metro?</summary>
+            <p>Yes. Across all three lines, trains follow live Stockholm departures from Trafiklab’s open GTFS Regional feed. Whenever live data is unavailable for a line, the game’s shared timetable takes over automatically. This is an independent project not affiliated with SL.</p>
+          </details>
+          <details class="menu-details">
+            <summary>Can you drive a Stockholm metro train in the game?</summary>
+            <p>Yes. Press K or choose driver mode from the pause menu to drive a practice C20 train from the cab with a master controller, ATC braking curve, door controls and a score for stopping at each platform’s stop board.</p>
+          </details>
+          <details class="menu-details">
+            <summary>Are Silverpilen and the Kymlinge ghost station in the game?</summary>
+            <p>Yes. Silverpilen, the silver ghost train, runs once an hour toward the unopened station Kymlinge between Hallonbergen and Kista. You can also uncover clues about the train and walk the 1977 night watchman’s round at Kymlinge.</p>
+          </details>
+          <details class="menu-details">
+            <summary>What are the 3D network view and A life on the blue line?</summary>
+            <p>See the whole network renders all three lines in 3D at their real depths beneath Stockholm with live trains and one-click diving onto any platform. A life on the blue line is a three-minute ride from Kungsträdgården to Akalla where each station spans the years from 1975 to 2050.</p>
+          </details>
+        </section>
         <p class="menu-note"><span>A <a href="https://hagvall-labs.com/" translate="no">Hägvall Labs</a> game by <a href="https://joelhagvall.com/" rel="author" translate="no">Joel Hägvall</a></span> <span aria-hidden="true">·</span> <span>Not affiliated with SL</span> <span aria-hidden="true">·</span> <span>Buildings and streets: <a href="https://www.openstreetmap.org/copyright">© <span translate="no">OpenStreetMap</span></a></span></p>
-        <p class="menu-credit"><a href="https://buymeacoffee.com/joelhagvall">Buy Joel a single ticket</a> <span aria-hidden="true">·</span> <a href="mailto:work@joelhagvall.com?subject=Under%20Stockholm">Email a bug or idea</a> <span aria-hidden="true">·</span> <a href="https://github.com/joelhagvall/under-stockholm">The code on <span translate="no">GitHub</span></a></p>
+        <p class="menu-credit"><a href="./stations/">All 100 stations</a> <span aria-hidden="true">·</span> <a href="https://buymeacoffee.com/joelhagvall">Buy Joel a single ticket</a> <span aria-hidden="true">·</span> <a href="mailto:work@joelhagvall.com?subject=Under%20Stockholm">Email a bug or idea</a> <span aria-hidden="true">·</span> <a href="https://github.com/joelhagvall/under-stockholm">The code on <span translate="no">GitHub</span></a></p>
       </div>
     </main>
     <div class="game" id="game" hidden></div>

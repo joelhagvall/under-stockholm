@@ -75,6 +75,7 @@ try {
     const csp = r.headers.get('content-security-policy') ?? '';
     expect(`${path} blocks inline scripts`, /script-src[^;]*'unsafe-inline'/.test(csp), false);
     expect(`${path} has the appropriate WASM exception`, csp.includes("'unsafe-eval'"), hasGame && (path === '/' || path === '/en/'));
+    expect(`${path} sets robots indexing policy`, r.headers.get('x-robots-tag'), path === '/' || path === '/en/' ? null : 'noindex, nofollow');
     await r.arrayBuffer();
   }
 

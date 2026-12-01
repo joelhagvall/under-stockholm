@@ -34,4 +34,6 @@ test('fetched responses keep their status, body and upstream headers when secure
   expect(error.headers.get('retry-after')).toBe('60');
   expect(error.headers.get('access-control-allow-origin')).toBe('*');
   expect(error.headers.get('content-security-policy')).toBe(securityHeaders()['Content-Security-Policy']);
+  expect(secured.headers.get('x-robots-tag')).toBeNull();
+  expect(withSecurityHeaders(new Response('ok'), { noindex: true }).headers.get('x-robots-tag')).toBe('noindex, nofollow');
 });
