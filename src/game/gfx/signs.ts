@@ -19,19 +19,31 @@ export interface CanvasSign {
 }
 
 let signsOff = false;
+let drySign: CanvasSign | null = null;
 
-/** While off, signs are 1 px blanks that are never drawn: for dry world passes (see `Section`). */
+/** While off, signs reuse a single 1 px blank and never allocate canvases: for dry world passes (see `Section`). */
 export function withoutSigns<T>(build: () => T): T {
   signsOff = true;
   try { return build(); } finally { signsOff = false; }
 }
 
 export function createCanvasSign(pxW: number, pxH: number, draw?: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): CanvasSign {
+  if (signsOff) {
+    if (!drySign) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('2D canvas unavailable');
+      const texture = new CanvasTexture(canvas);
+      const material = new MeshBasicMaterial({ map: texture });
+      drySign = { canvas, ctx, texture, material };
+    }
+    return drySign;
+  }
   const canvas = document.createElement('canvas');
-  const blank = signsOff;
-  canvas.width = blank ? 1 : pxW;
-  canvas.height = blank ? 1 : pxH;
-  if (blank) draw = undefined;
+  canvas.width = pxW;
+  canvas.height = pxH;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D canvas unavailable');
   draw?.(ctx, pxW, pxH);

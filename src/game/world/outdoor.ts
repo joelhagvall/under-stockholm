@@ -75,7 +75,7 @@ export function openGround(s: Section, physics: Physics, x0: number, x1: number,
       for (let x = xa; x < xb; x += GROUND_STEP) {
         const x2 = Math.min(xb, x + GROUND_STEP);
         const [ya, yb] = [-0.3 + ground(x), -0.3 + ground(x2)];
-        s.lit.gridQuad(new Vector3(x, ya, za), new Vector3(x2, yb, za), new Vector3(x2, yb, zb), new Vector3(x, ya, zb), GRASS, 8);
+        s.lit.gridQuad(new Vector3(x, ya, za), new Vector3(x2, yb, za), new Vector3(x2, yb, zb), new Vector3(x, ya, zb), GRASS, 20);
       }
     };
     let from = x0;
@@ -92,9 +92,9 @@ export function openGround(s: Section, physics: Physics, x0: number, x1: number,
     const low = (x: number) => ground(x) >= -1;
     for (let x = x0; x < x1; x += GROUND_STEP) {
       const x2 = Math.min(x1, x + GROUND_STEP);
-      if (low((x + x2) / 2)) for (const y of [0.55, OPEN.fenceH - 0.05]) s.lit.box({ x, y, z: zf - 0.03 }, { x: x2, y: y + 0.06, z: zf + 0.03 }, rgb(0x6a746e), [], 6);
+      if (low((x + x2) / 2)) for (const y of [0.55, OPEN.fenceH - 0.05]) s.lit.box({ x, y, z: zf - 0.03 }, { x: x2, y: y + 0.06, z: zf + 0.03 }, rgb(0x6a746e), [], 99);
     }
-    for (let x = Math.ceil(x0 / 3) * 3; x < x1; x += 3) if (low(x)) s.lit.box({ x: x - 0.035, y: -0.3, z: zf - 0.035 }, { x: x + 0.035, y: OPEN.fenceH, z: zf + 0.035 }, rgb(0x4a524e));
+    for (let x = Math.ceil(x0 / 5) * 5; x < x1; x += 5) if (low(x)) s.lit.box({ x: x - 0.035, y: -0.3, z: zf - 0.035 }, { x: x + 0.035, y: OPEN.fenceH, z: zf + 0.035 }, rgb(0x4a524e), ['ny'], 99);
     physics.box({ x: x0, y: -1, z: Math.min(zf, zf + side) }, { x: x1, y: 4, z: Math.max(zf, zf + side) });
   }
   scenery(s, x0, x1, seed, osm, osmClear, ground, F);
@@ -141,8 +141,8 @@ function scenery(s: Section, x0: number, x1: number, seed: number, osm: readonly
         const { w, za, zb } = b;
         const g = ground(b.x);
         const h = b.h + g;
-        facade.box({ x: b.x - w / 2, y: -0.3 + g, z: za }, { x: b.x + w / 2, y: h, z: zb }, rgb(b.colour), ['py', 'ny'], 3);
-        s.lit.box({ x: b.x - w / 2 - 0.2, y: h, z: za - 0.2 }, { x: b.x + w / 2 + 0.2, y: h + 0.4, z: zb + 0.2 }, rgb(0x3a3634));
+        facade.box({ x: b.x - w / 2, y: -0.3 + g, z: za }, { x: b.x + w / 2, y: h, z: zb }, rgb(b.colour), ['py', 'ny'], 99);
+        s.lit.box({ x: b.x - w / 2 - 0.2, y: h, z: za - 0.2 }, { x: b.x + w / 2 + 0.2, y: h + 0.4, z: zb + 0.2 }, rgb(0x3a3634), ['ny'], 99);
       }
     }
   }
@@ -158,7 +158,7 @@ function scenery(s: Section, x0: number, x1: number, seed: number, osm: readonly
  */
 export function buildOpenTrack(s: Section, physics: Physics, x0: number, x1: number, seed: number, osm: readonly OsmPatch[] = [], ground: Ground = FLAT, clear: readonly Clearing[] = [], keep: readonly Clearing[] = [], fenceZ = OPEN.fenceZ, tracks: readonly number[] = [-TRACK_Z, TRACK_Z]): void {
   const F = fenceZ;
-  s.lit.box({ x: x0, y: -0.5, z: -F }, { x: x1, y: 0, z: F }, PAINT.ballast, ['ny'], 4);
+  s.lit.box({ x: x0, y: -0.5, z: -F }, { x: x1, y: 0, z: F }, PAINT.ballast, ['ny'], 10);
   for (const zc of tracks) addTrack(s, x0, x1, zc, true);
   physics.box({ x: x0, y: -1, z: -F }, { x: x1, y: -0.02, z: F });
   openGround(s, physics, x0, x1, seed, true, osm, clear, ground, F);
@@ -182,7 +182,7 @@ export function buildTunnelMouth(s: Section, physics: Physics, x: number, dir: 1
   // In the city the line goes in under a concrete deck, not a hill.
   const earth = (p: Vector3) => (city ? CONCRETE(p) : p.y > 1 ? mix(rgb(0x4d6a34), rgb(0x6f8a44), fbm3(p.x * 0.08, p.y * 0.08, p.z * 0.08, 3, 314)) : rockPaint(p));
   const box = (a: number, b: number, y0: number, y1: number, z0: number, z1: number, paint: (p: Vector3) => RGB) =>
-    s.lit.box({ x: Math.min(x - dir * a, x - dir * b), y: y0, z: z0 }, { x: Math.max(x - dir * a, x - dir * b), y: y1, z: z1 }, paint, [], 4);
+    s.lit.box({ x: Math.min(x - dir * a, x - dir * b), y: y0, z: z0 }, { x: Math.max(x - dir * a, x - dir * b), y: y1, z: z1 }, paint, ['ny'], 12);
   box(0, 60, top, top + 3, -F - 25, F + 25, earth);
   box(12, 60, top + 3, top + 7, -F - 20, F + 20, earth);
   box(28, 60, top + 7, top + 10, -F - 12, F + 12, earth);

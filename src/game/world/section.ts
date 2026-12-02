@@ -5,6 +5,7 @@ import {
   DoubleSide,
   Float32BufferAttribute,
   Group,
+  type Material,
   Mesh,
   MeshBasicMaterial,
   Points,
@@ -258,8 +259,75 @@ export class Section {
       const pts = new Points(geo, haloMaterial());
       group.add(centered(pts));
     }
+    mergeStaticExtras(this.extras, !own);
     group.add(this.extras);
     return group;
+  }
+}
+
+const mergeVert = new Vector3();
+
+/**
+ * Merges static sign/clock meshes in `extras` that share one exact material into one draw call per material.
+ * Only meshes explicitly tagged `userData.mergeable` are touched, leaving animated props and lights alone.
+ */
+export function mergeStaticExtras(extras: Group, drop: boolean): void {
+  const groups = new Map<Material, Mesh[]>();
+  for (const child of extras.children) {
+    const mesh = child as Mesh;
+    if (!mesh.isMesh || !mesh.userData.mergeable || mesh.children.length || Array.isArray(mesh.material)) continue;
+    let list = groups.get(mesh.material);
+    if (!list) groups.set(mesh.material, (list = []));
+    list.push(mesh);
+  }
+  for (const [material, meshes] of groups) {
+    if (meshes.length < 2) continue;
+    let totalVerts = 0;
+    for (const m of meshes) {
+      const g = m.geometry;
+      totalVerts += g.index ? g.index.count : g.getAttribute('position').count;
+    }
+    const pos = new Float32Array(totalVerts * 3);
+    const uv = new Float32Array(totalVerts * 2);
+    let vp = 0, vu = 0;
+    for (const m of meshes) {
+      m.updateMatrix();
+      const mat4 = m.matrix;
+      const g = m.geometry;
+      const pAttr = g.getAttribute('position');
+      const uAttr = g.getAttribute('uv');
+      const idx = g.index;
+      const count = idx ? idx.count : pAttr.count;
+      const idxArr = idx ? idx.array : null;
+      for (let i = 0; i < count; i++) {
+        const vi = idxArr ? idxArr[i] : i;
+        mergeVert.fromBufferAttribute(pAttr, vi).applyMatrix4(mat4);
+        pos[vp++] = mergeVert.x;
+        pos[vp++] = mergeVert.y;
+        pos[vp++] = mergeVert.z;
+        if (uAttr) {
+          uv[vu++] = uAttr.getX(vi);
+          uv[vu++] = uAttr.getY(vi);
+        } else {
+          uv[vu++] = 0;
+          uv[vu++] = 0;
+        }
+      }
+      extras.remove(m);
+      g.dispose();
+    }
+    const geo = new BufferGeometry();
+    const posAttr = new Float32BufferAttribute(pos, 3);
+    const uvAttr = new Float32BufferAttribute(uv, 2);
+    geo.setAttribute('position', posAttr);
+    geo.setAttribute('uv', uvAttr);
+    const merged = centered(new Mesh(geo, material));
+    geo.computeBoundingSphere();
+    if (drop) {
+      posAttr.onUpload(dropArray);
+      uvAttr.onUpload(dropArray);
+    }
+    extras.add(merged);
   }
 }
 

@@ -4,7 +4,7 @@ import { commuterPoses, type CrowdService } from './commuters';
 import { hash01, type Season } from './clock';
 import type { Occasion } from './calendar';
 import { escalatorHeight, escalatorRun } from './escalatorMotion';
-import { drawCount, drawFigure, figureMesh, hideFigure, paintFigure, PARTS, phoneScreen, type Carry, type FigureLook, type FigurePose } from './figures';
+import { drawCount, drawFigure, figureMesh, hideFigure, paintFigure, phoneScreen, type Carry, type FigureLook, type FigurePose } from './figures';
 import { glowTexture } from './gfx/textures';
 import { cabinSeats, sitterYaw } from './journey';
 import type { SeatStyle } from './trainModel';
@@ -280,12 +280,15 @@ interface StationCrowd {
   weight: number;
   /** How many of its passengers are waiting right now. */
   shown: number;
+  /** Which look version this station was last painted with (-1 = unpainted). */
+  paintVersion: number;
 }
 
 interface TrainCrowd {
   host: Group;
   /** Its stock and furnishing, which set where its passengers sit and stand. */
   train: CrowdTrain;
+  seating: SeatStyle;
   seats: PassengerPose[];
   sleeper: PassengerPose;
   mesh: InstancedMesh;
@@ -298,6 +301,10 @@ interface TrainCrowd {
   phones: Points;
   rail: number;
   bump: number;
+  /** Which look version this train was last painted with (-1 = unpainted). */
+  paintVersion: number;
+  /** Whether seated poses have been drawn at least once for the current seating. */
+  seatsDrawn: boolean;
 }
 
 /** Decorative passengers, one instanced draw per visible station or train. */
@@ -307,7 +314,10 @@ export class Crowd {
   private readonly trains: TrainCrowd[] = [];
   private readonly matrix = new Matrix4();
   private readonly dummy = new Object3D();
+  private readonly capacity: number;
   private clock = 0;
+  private frame = 0;
+  private paintVersion = 0;
   private conditions: CrowdConditions | undefined;
 
   /**
@@ -319,11 +329,6 @@ export class Crowd {
   constructor(stationX: number[], trains: CrowdTrain[] = [], exitDirs: Array<1 | -1> = [], suitcaseStation = -1, weights: number[] = [], private readonly platforms: number[][] = [], escalators: Array<{ rise: number; run: number; foot?: number; base?: number }> = []) {
     this.group.name = 'passengers';
     this.group.visible = false;
-    const makeMesh = (count: number, seed: number) => {
-      const mesh = figureMesh(count);
-      for (let i = 0; i < count; i++) paintFigure(mesh, i, passengerLook(i, seed));
-      return mesh;
-    };
     // Pet geometry is shared: a few coats of each kind of dog, and the two carriers.
     const petGeos = new Map<string, BufferGeometry>();
     const petGeo = (kind: Pet['kind'], coat: number) => {
@@ -334,7 +339,7 @@ export class Crowd {
     };
     const pramGeo = pramGeometry();
     stationX.forEach((x, station) => {
-      const mesh = makeMesh(C.count, station);
+      const mesh = figureMesh(C.count);
       mesh.position.x = x;
       mesh.position.z = platforms[station]?.[platforms[station].length - 1] ?? 0;
       const pets = petsFor(station).map(({ owner, kind }, n) => {
@@ -354,26 +359,25 @@ export class Crowd {
         suitcases.frustumCulled = false;
         mesh.add(suitcases);
       }
-      this.stations.push({ x, index: station, exitDir: exitDirs[station] ?? 1, escalator: escalators[station] ?? { rise: ESC_RISE, run: escalatorRun(ESC_RISE) }, mesh, seed: station, pets, pram, suitcases, weight: weights[station] ?? 1, shown: C.count });
+      this.stations.push({ x, index: station, exitDir: exitDirs[station] ?? 1, escalator: escalators[station] ?? { rise: ESC_RISE, run: escalatorRun(ESC_RISE) }, mesh, seed: station, pets, pram, suitcases, weight: weights[station] ?? 1, shown: C.count, paintVersion: -1 });
       this.group.add(mesh);
     });
     // Room for the passengers of any stock and furnishing (see `setSeating`).
     const capacity = Math.max(...(['c20', 'classic', 'c30', 'classic30'] as const).map((style) => trainPassengerPoses(style).length));
+    this.capacity = capacity;
     trains.forEach((train, index) => {
       const host = train.group;
       const seats = trainPassengerPoses(train.seating);
       const doorNear = (x: number) => train.stock.doors.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
-      const mesh = makeMesh(capacity, index + 4);
+      const mesh = figureMesh(capacity);
       drawCount(mesh, seats.length);
       mesh.name = 'onboard-passengers';
       // Aboard, everyone stays inside the train: one sphere around it bounds them, so a train behind you costs nothing.
       mesh.frustumCulled = true;
       mesh.boundingSphere = aboardBounds;
-      seats.forEach((pose, i) => drawFigure(mesh, i, pose, this.clock));
-      mesh.instanceMatrix.needsUpdate = true;
       mesh.visible = false;
       host.add(mesh);
-      const extras = makeMesh(4, index + 30);
+      const extras = figureMesh(4);
       extras.name = 'onboard-extras';
       extras.frustumCulled = true;
       extras.boundingSphere = aboardBounds;
@@ -396,22 +400,53 @@ export class Crowd {
         dog.visible = false;
         host.add(dog);
       }
-      const commuters = makeMesh(COMMUTER_LAYOUT.doorIndices.length * 2, index + 20);
+      const commuters = figureMesh(COMMUTER_LAYOUT.doorIndices.length * 2);
       commuters.name = 'boarding-passengers';
       commuters.visible = false;
       this.group.add(commuters);
-      this.trains.push({ host, train, seats, sleeper: sleeperPose(train.seating), mesh, commuters, extras, pram, dog, phones, rail: 0, bump: 0 });
+      this.trains.push({ host, train, seating: train.seating, seats, sleeper: sleeperPose(train.seating), mesh, commuters, extras, pram, dog, phones, rail: 0, bump: 0, paintVersion: -1, seatsDrawn: false });
     });
+  }
+
+  /** Paints a station's figures lazily on first display or when conditions change. */
+  private paintStation(st: StationCrowd): void {
+    const conditions = this.conditions;
+    const sunday = conditions?.occasion === 'sunday';
+    const { mesh, seed } = st;
+    for (let i = 0; i < C.count; i++) {
+      const look = passengerLook(i, seed, conditions);
+      if (i === CHILD) Object.assign(look, { coat: 0xe63946, hair: 0xf4d35e, trousers: 0x3a86ff, build: 'child', long: seed % 2 === 0, back: 'backpack', bag: 0x2ec4b6, carry: undefined, skirt: undefined, legs: undefined });
+      if (i === CHILD2) Object.assign(look, { coat: [0x3a86ff, 0xf4a261, 0x2ec4b6][seed % 3], hair: hairs[seed % 3], trousers: 0x303a48, build: 'child', long: seed % 2 === 1, back: 'none', carry: undefined, skirt: undefined, legs: undefined });
+      if (sunday && i === JOGGER) Object.assign(look, { coat: sporty[seed % 3], torso: sporty[(seed + 1) % 3], trousers: 0x1b1d22, hair: 0x2b2b2b, bag: sporty[seed % 3] });
+      paintFigure(mesh, i, look);
+    }
+    st.paintVersion = this.paintVersion;
+  }
+
+  /** Paints a train's onboard, boarding and extra figures lazily on first display or when conditions change. */
+  private paintTrain(t: TrainCrowd, index: number): void {
+    const conditions = this.conditions;
+    const { mesh, commuters, extras } = t;
+    for (let i = 0; i < this.capacity; i++) {
+      const look = passengerLook(i, index + 4, conditions);
+      if (conditions?.heat && fans(i)) look.prop = 0xe8e4da;
+      paintFigure(mesh, i, look);
+    }
+    for (let i = 0; i < COMMUTER_LAYOUT.doorIndices.length * 2; i++) paintFigure(commuters, i, passengerLook(i, index + 20, conditions));
+    for (let i = 0; i < 4; i++) paintFigure(extras, i, passengerLook(i, index + 30, conditions));
+    paintFigure(extras, 0, { ...passengerLook(0, index + 30, conditions), coat: 0xf4a261, hair: 0x8a5a36, trousers: 0x3a86ff, build: 'child', back: 'none', carry: undefined, skirt: undefined, legs: undefined });
+    t.paintVersion = this.paintVersion;
   }
 
   /** The trains' seated passengers move to the seats of the stock they run: the renovated C20 or the time machine's older cars. */
   setSeating(): void {
     for (const t of this.trains) {
-      t.seats = trainPassengerPoses(t.train.seating);
-      t.sleeper = sleeperPose(t.train.seating);
+      if (t.seating === t.train.seating) continue;
+      t.seating = t.train.seating;
+      t.seats = trainPassengerPoses(t.seating);
+      t.sleeper = sleeperPose(t.seating);
+      t.seatsDrawn = false;
       drawCount(t.mesh, t.seats.length);
-      t.seats.forEach((pose, i) => drawFigure(t.mesh, i, pose, this.clock));
-      t.mesh.instanceMatrix.needsUpdate = true;
       // The phone glows follow the passengers to their new seats.
       const phones = phoneGlows(t.seats);
       phones.visible = t.phones.visible;
@@ -437,31 +472,13 @@ export class Crowd {
       st.shown = conditions.occasion === 'sunday' ? Math.min(count, 4) : count;
     }
     if (previous && previous.season === conditions.season && previous.occasion === conditions.occasion && previous.wet === conditions.wet && previous.storm === conditions.storm && previous.heat === conditions.heat && previous.tourists === conditions.tourists && previous.past === conditions.past) return;
-    const sunday = conditions.occasion === 'sunday';
-    for (const { mesh, seed } of this.stations) {
-      for (let i = 0; i < C.count; i++) {
-        const look = passengerLook(i, seed, conditions);
-        if (i === CHILD) Object.assign(look, { coat: 0xe63946, hair: 0xf4d35e, trousers: 0x3a86ff, build: 'child', long: seed % 2 === 0, back: 'backpack', bag: 0x2ec4b6, carry: undefined, skirt: undefined, legs: undefined });
-        if (i === CHILD2) Object.assign(look, { coat: [0x3a86ff, 0xf4a261, 0x2ec4b6][seed % 3], hair: hairs[seed % 3], trousers: 0x303a48, build: 'child', long: seed % 2 === 1, back: 'none', carry: undefined, skirt: undefined, legs: undefined });
-        if (sunday && i === JOGGER) Object.assign(look, { coat: sporty[seed % 3], torso: sporty[(seed + 1) % 3], trousers: 0x1b1d22, hair: 0x2b2b2b, bag: sporty[seed % 3] });
-        paintFigure(mesh, i, look);
-      }
-    }
-    this.trains.forEach(({ mesh, commuters, extras }, index) => {
-      for (let i = 0; i < mesh.instanceMatrix.count; i++) {
-        const look = passengerLook(i, index + 4, conditions);
-        if (conditions.heat && fans(i)) look.prop = 0xe8e4da;
-        paintFigure(mesh, i, look);
-      }
-      for (let i = 0; i < COMMUTER_LAYOUT.doorIndices.length * 2; i++) paintFigure(commuters, i, passengerLook(i, index + 20, conditions));
-      for (let i = 0; i < 4; i++) paintFigure(extras, i, passengerLook(i, index + 30, conditions));
-      paintFigure(extras, 0, { ...passengerLook(0, index + 30, conditions), coat: 0xf4a261, hair: 0x8a5a36, trousers: 0x3a86ff, build: 'child', back: 'none', carry: undefined, skirt: undefined, legs: undefined });
-    });
+    this.paintVersion++;
   }
 
   update(dt: number, playerX: number, services?: Array<CrowdService | null>): void {
     if (!this.group.visible) return;
     this.clock += dt;
+    this.frame++;
     const conditions = this.conditions;
     const heat = conditions?.heat ?? false;
     const sunday = conditions?.occasion === 'sunday';
@@ -483,6 +500,7 @@ export class Crowd {
       const { x, mesh } = st;
       mesh.visible = Math.abs(x - playerX) < C.visibleDistance && st.shown > 0;
       if (!mesh.visible) continue;
+      if (st.paintVersion !== this.paintVersion) this.paintStation(st);
       const shown = (i: number) => i < st.shown;
       let suitcase = 0;
       let last = -1;
@@ -542,7 +560,8 @@ export class Crowd {
     this.trains.forEach((t, index) => {
       const { host, mesh, commuters, extras } = t;
       const distance = Math.abs(host.position.x - playerX);
-      const near = host.visible && distance < C.visibleDistance + TRAIN_HALF_L;
+      // Match train interior visibility: beyond 125 m only the train shell is drawn.
+      const near = host.visible && distance < 125;
       mesh.visible = extras.visible = near;
       t.phones.visible = near && !conditions?.past;
       t.pram.visible = near && index % 2 === 0;
@@ -550,6 +569,7 @@ export class Crowd {
       const service = services?.[index];
       // Out of service, or too far off for anyone aboard or getting off to be seen: nothing more to work out.
       if (!host.visible || distance > C.visibleDistance + TRAIN_HALF_L + 60) { commuters.visible = false; return; }
+      if (near && t.paintVersion !== this.paintVersion) this.paintTrain(t, index);
       // Heading and acceleration along the track, for the child at the front and the standing passengers.
       let heading = 1;
       let along = 0;
@@ -564,11 +584,14 @@ export class Crowd {
       }
       t.bump = Math.max(0, t.bump - dt * 6);
       if (near) {
-        // A seated passenger occasionally looks around or nods off. Some are on their phones, and in July some fan themselves.
-        // In 1975 the ones on their phones read the paper instead.
+        // A seated passenger occasionally looks around or nods off. Updating seated figures every third frame keeps
+        // gentle glances smooth at 20 Hz while cutting per-frame figure work by two thirds.
         const past = conditions?.past ?? false;
-        t.seats.forEach((pose, i) => this.draw(mesh, i, heat && fans(i) ? { ...pose, arm: 'fan', carry: 'paper' } : hasPhone(i) ? { ...pose, arm: 'phone', carry: past ? 'paper' : 'phone' } : pose));
-        mesh.instanceMatrix.needsUpdate = true;
+        if (!t.seatsDrawn || (this.frame + index) % 3 === 0) {
+          t.seatsDrawn = true;
+          t.seats.forEach((pose, i) => this.draw(mesh, i, heat && fans(i) ? { ...pose, arm: 'fan', carry: 'paper' } : hasPhone(i) ? { ...pose, arm: 'phone', carry: past ? 'paper' : 'phone' } : pose));
+          mesh.instanceMatrix.needsUpdate = true;
+        }
         const inertia = Math.max(-0.16, Math.min(0.16, -along * 0.07));
         this.draw(extras, 0, { x: heading * (cabX - 0.45), z: -0.3, yaw: heading * Math.PI / 2, walking: false, scale: 0.6, arm: 'phone', carry: past ? 'paper' : 'phone', look: Math.sin(this.clock * 0.7) * 0.3 });
         const doors = t.train.stock.doors;
@@ -585,13 +608,11 @@ export class Crowd {
       const poses = commuterPoses({ ...service, doors: t.train.stock.doors }, (station, z) => (this.platforms[station] ?? [0]).reduce((best, p) => (Math.abs(p - z) < Math.abs(best - z) ? p : best)));
       commuters.visible = poses.some((pose) => pose.visible && Math.abs(pose.x - playerX) < C.visibleDistance);
       if (!commuters.visible) return;
+      if (t.paintVersion !== this.paintVersion) this.paintTrain(t, index);
       let lastCommuter = -1;
       poses.forEach((pose, i) => {
         if (pose.visible) { this.draw(commuters, i, { ...pose, carry: carryFor(i, conditions) }); lastCommuter = i; }
-        else {
-          this.matrix.makeScale(0, 0, 0);
-          for (let p = 0; p < PARTS; p++) commuters.setMatrixAt(i * PARTS + p, this.matrix);
-        }
+        else hideFigure(commuters, i);
       });
       drawCount(commuters, lastCommuter + 1);
       commuters.instanceMatrix.needsUpdate = true;

@@ -91,6 +91,22 @@ export class MeshBuilder {
   private readonly ab = new Vector3();
   private readonly ac = new Vector3();
   private readonly n = new Vector3();
+  private readonly gq0 = new Vector3();
+  private readonly gq1 = new Vector3();
+  private readonly gq2 = new Vector3();
+  private readonly gq3 = new Vector3();
+  private readonly gqEdge = new Vector3();
+  private readonly b0 = new Vector3();
+  private readonly b1 = new Vector3();
+  private readonly b2 = new Vector3();
+  private readonly b3 = new Vector3();
+  private readonly ga = new Vector3();
+  private readonly gb = new Vector3();
+  private readonly gc = new Vector3();
+  private readonly gna = new Vector3();
+  private readonly gnb = new Vector3();
+  private readonly gnc = new Vector3();
+  private readonly gnm = new Matrix3();
 
   /** Where some of what is built goes elsewhere (see `Fold`). */
   fold: Fold | null = null;
@@ -102,6 +118,17 @@ export class MeshBuilder {
     return this.pos.length / 3;
   }
 
+  private pushVertex(v: Vector3, n: Vector3, paint: Paint, ax: number, ay: number, az: number, colorOverride?: RGB, uvOverride?: UV): void {
+    this.pos.push3(v.x, v.y, v.z);
+    this.nor.push3(n.x, n.y, n.z);
+    const color = colorOverride ?? (typeof paint === 'function' ? paint(v, n) : paint);
+    this.col.push3(color[0], color[1], color[2]);
+    if (uvOverride) this.uv.push2(uvOverride[0], uvOverride[1]);
+    else if (ay >= ax && ay >= az) this.uv.push2(v.x, v.z);
+    else if (ax >= az) this.uv.push2(v.z, v.y);
+    else this.uv.push2(v.x, v.y);
+  }
+
   tri(a: Vector3, b: Vector3, c: Vector3, paint: Paint, opts?: TriOptions): void {
     if (this.dry) return;
     if (this.fold && (this.fold.takes(a) || this.fold.takes(b) || this.fold.takes(c))) {
@@ -111,24 +138,17 @@ export class MeshBuilder {
     this.ab.subVectors(b, a);
     this.ac.subVectors(c, a);
     this.n.crossVectors(this.ab, this.ac);
-    if (this.n.lengthSq() < 1e-12) return;
-    this.n.normalize();
+    const lenSq = this.n.lengthSq();
+    if (lenSq < 1e-12) return;
+    this.n.multiplyScalar(1 / Math.sqrt(lenSq));
     // Box projection axis, picked from the face normal so a face never smears.
     const ax = Math.abs(this.n.x), ay = Math.abs(this.n.y), az = Math.abs(this.n.z);
-    const verts = [a, b, c];
-    for (let i = 0; i < 3; i++) {
-      const v = verts[i];
-      const n = opts?.normals?.[i] ?? this.n;
-      this.pos.push3(v.x, v.y, v.z);
-      this.nor.push3(n.x, n.y, n.z);
-      const color = opts?.colors?.[i] ?? (typeof paint === 'function' ? paint(v, n) : paint);
-      this.col.push3(color[0], color[1], color[2]);
-      const uv = opts?.uvs?.[i];
-      if (uv) this.uv.push2(uv[0], uv[1]);
-      else if (ay >= ax && ay >= az) this.uv.push2(v.x, v.z);
-      else if (ax >= az) this.uv.push2(v.z, v.y);
-      else this.uv.push2(v.x, v.y);
-    }
+    const normals = opts?.normals;
+    const colors = opts?.colors;
+    const uvs = opts?.uvs;
+    this.pushVertex(a, normals ? normals[0] : this.n, paint, ax, ay, az, colors?.[0], uvs?.[0]);
+    this.pushVertex(b, normals ? normals[1] : this.n, paint, ax, ay, az, colors?.[1], uvs?.[1]);
+    this.pushVertex(c, normals ? normals[2] : this.n, paint, ax, ay, az, colors?.[2], uvs?.[2]);
   }
 
   /**
@@ -185,18 +205,16 @@ export class MeshBuilder {
       this.quad(a, b, c, d, paint);
       return;
     }
-    // Reuse the four corners across cells instead of allocating eight vectors per cell.
-    const corners = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
-    const edge = new Vector3();
-    const at = (out: Vector3, u: number, v: number) => {
-      out.lerpVectors(a, b, u);
-      edge.lerpVectors(d, c, u);
-      return out.lerp(edge, v);
-    };
+    const c0 = this.gq0, c1 = this.gq1, c2 = this.gq2, c3 = this.gq3, edge = this.gqEdge;
     for (let i = 0; i < nu; i++) {
+      const u0 = i / nu, u1 = (i + 1) / nu;
       for (let j = 0; j < nv; j++) {
-        const u0 = i / nu, u1 = (i + 1) / nu, v0 = j / nv, v1 = (j + 1) / nv;
-        this.quad(at(corners[0], u0, v0), at(corners[1], u1, v0), at(corners[2], u1, v1), at(corners[3], u0, v1), paint);
+        const v0 = j / nv, v1 = (j + 1) / nv;
+        c0.lerpVectors(a, b, u0); edge.lerpVectors(d, c, u0); c0.lerp(edge, v0);
+        c1.lerpVectors(a, b, u1); edge.lerpVectors(d, c, u1); c1.lerp(edge, v0);
+        c2.lerpVectors(a, b, u1); edge.lerpVectors(d, c, u1); c2.lerp(edge, v1);
+        c3.lerpVectors(a, b, u0); edge.lerpVectors(d, c, u0); c3.lerp(edge, v1);
+        this.quad(c0, c1, c2, c3, paint);
       }
     }
   }
@@ -212,43 +230,51 @@ export class MeshBuilder {
     }
     const x0 = min.x, y0 = min.y, z0 = min.z;
     const x1 = max.x, y1 = max.y, z1 = max.z;
-    const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
-    const faces: Record<BoxFace, Vector3[]> = {
-      px: [v(x1, y0, z0), v(x1, y1, z0), v(x1, y1, z1), v(x1, y0, z1)],
-      nx: [v(x0, y0, z0), v(x0, y0, z1), v(x0, y1, z1), v(x0, y1, z0)],
-      py: [v(x0, y1, z0), v(x0, y1, z1), v(x1, y1, z1), v(x1, y1, z0)],
-      ny: [v(x0, y0, z0), v(x1, y0, z0), v(x1, y0, z1), v(x0, y0, z1)],
-      pz: [v(x0, y0, z1), v(x1, y0, z1), v(x1, y1, z1), v(x0, y1, z1)],
-      nz: [v(x0, y0, z0), v(x0, y1, z0), v(x1, y1, z0), v(x1, y0, z0)],
-    };
-    for (const key of Object.keys(faces) as BoxFace[]) {
-      if (skip.includes(key)) continue;
-      const [a, b, c, d] = faces[key];
-      this.gridQuad(a, b, c, d, paint, cell);
+    let mask = 0;
+    for (let i = 0; i < skip.length; i++) {
+      const k = skip[i];
+      if (k === 'px') mask |= 1;
+      else if (k === 'nx') mask |= 2;
+      else if (k === 'py') mask |= 4;
+      else if (k === 'ny') mask |= 8;
+      else if (k === 'pz') mask |= 16;
+      else if (k === 'nz') mask |= 32;
     }
+    const a = this.b0, b = this.b1, c = this.b2, d = this.b3;
+    if (!(mask & 1)) { a.set(x1, y0, z0); b.set(x1, y1, z0); c.set(x1, y1, z1); d.set(x1, y0, z1); this.gridQuad(a, b, c, d, paint, cell); }
+    if (!(mask & 2)) { a.set(x0, y0, z0); b.set(x0, y0, z1); c.set(x0, y1, z1); d.set(x0, y1, z0); this.gridQuad(a, b, c, d, paint, cell); }
+    if (!(mask & 4)) { a.set(x0, y1, z0); b.set(x0, y1, z1); c.set(x1, y1, z1); d.set(x1, y1, z0); this.gridQuad(a, b, c, d, paint, cell); }
+    if (!(mask & 8)) { a.set(x0, y0, z0); b.set(x1, y0, z0); c.set(x1, y0, z1); d.set(x0, y0, z1); this.gridQuad(a, b, c, d, paint, cell); }
+    if (!(mask & 16)) { a.set(x0, y0, z1); b.set(x1, y0, z1); c.set(x1, y1, z1); d.set(x0, y1, z1); this.gridQuad(a, b, c, d, paint, cell); }
+    if (!(mask & 32)) { a.set(x0, y0, z0); b.set(x0, y1, z0); c.set(x1, y1, z0); d.set(x1, y0, z0); this.gridQuad(a, b, c, d, paint, cell); }
   }
 
   /** Appends any three.js geometry (indexed or not), optionally transformed. Source normals are kept, so curved geometry shades smoothly. */
   geometry(geo: BufferGeometry, matrix: Matrix4 | null, paint: Paint, preserveUvs = false): void {
     if (this.dry) return;
-    const src = geo.index ? geo.toNonIndexed() : geo;
-    const p = src.getAttribute('position');
-    const n = src.getAttribute('normal');
-    const uv = preserveUvs ? src.getAttribute('uv') : null;
-    const nm = matrix ? new Matrix3().getNormalMatrix(matrix) : null;
-    const a = new Vector3();
-    const b = new Vector3();
-    const c = new Vector3();
-    const va = new Vector3();
-    const vb = new Vector3();
-    const vc = new Vector3();
-    for (let i = 0; i < p.count; i += 3) {
-      a.fromBufferAttribute(p, i);
-      b.fromBufferAttribute(p, i + 1);
-      c.fromBufferAttribute(p, i + 2);
-      va.fromBufferAttribute(n, i);
-      vb.fromBufferAttribute(n, i + 1);
-      vc.fromBufferAttribute(n, i + 2);
+    const index = geo.index;
+    const p = geo.getAttribute('position');
+    const n = geo.getAttribute('normal');
+    const uv = preserveUvs ? geo.getAttribute('uv') : null;
+    const nm = matrix ? this.gnm.getNormalMatrix(matrix) : null;
+    const a = this.ga, b = this.gb, c = this.gc;
+    const va = this.gna, vb = this.gnb, vc = this.gnc;
+    const norms: [Vector3, Vector3, Vector3] = [va, vb, vc];
+    const uv0: UV = [0, 0], uv1: UV = [0, 0], uv2: UV = [0, 0];
+    const uvs: [UV, UV, UV] | undefined = uv ? [uv0, uv1, uv2] : undefined;
+    const opts: TriOptions = { normals: norms, uvs };
+    const total = index ? index.count : p.count;
+    const idxArr = index ? index.array : null;
+    for (let i = 0; i < total; i += 3) {
+      const i0 = idxArr ? idxArr[i] : i;
+      const i1 = idxArr ? idxArr[i + 1] : i + 1;
+      const i2 = idxArr ? idxArr[i + 2] : i + 2;
+      a.fromBufferAttribute(p, i0);
+      b.fromBufferAttribute(p, i1);
+      c.fromBufferAttribute(p, i2);
+      va.fromBufferAttribute(n, i0);
+      vb.fromBufferAttribute(n, i1);
+      vc.fromBufferAttribute(n, i2);
       if (matrix) {
         a.applyMatrix4(matrix);
         b.applyMatrix4(matrix);
@@ -259,12 +285,13 @@ export class MeshBuilder {
         vb.applyMatrix3(nm).normalize();
         vc.applyMatrix3(nm).normalize();
       }
-      this.tri(a, b, c, paint, {
-        normals: [va, vb, vc],
-        uvs: uv ? [[uv.getX(i), uv.getY(i)], [uv.getX(i + 1), uv.getY(i + 1)], [uv.getX(i + 2), uv.getY(i + 2)]] : undefined,
-      });
+      if (uv) {
+        uv0[0] = uv.getX(i0); uv0[1] = uv.getY(i0);
+        uv1[0] = uv.getX(i1); uv1[1] = uv.getY(i1);
+        uv2[0] = uv.getX(i2); uv2[1] = uv.getY(i2);
+      }
+      this.tri(a, b, c, paint, opts);
     }
-    if (src !== geo) src.dispose();
   }
 
   /**
@@ -387,6 +414,28 @@ export function bakeLighting(geo: BufferGeometry, lights: BakeLight[] | Prepared
   const { x: lx, y: ly, z: lz, range: lr, range2: lr2, intensity: li, color: lc, x0, y0, z0, nx: cellsX, ny: cellsY, nz: cellsZ, cells } = prepared;
   const [ar, ag, ab] = ambient;
   const count = Math.min(to, pos.length / 3);
+  // Fast path when there are no point lights (e.g. open-air track or street layers): ambient + sky only.
+  if (cellsX === 0) {
+    if (sky) {
+      const [sr, sg, sb] = sky;
+      for (let i = from; i < count; i++) {
+        const o = i * 3;
+        const k = 0.5 + 0.5 * nor[o + 1];
+        col[o] *= ar + sr * k;
+        col[o + 1] *= ag + sg * k;
+        col[o + 2] *= ab + sb * k;
+      }
+    } else {
+      for (let i = from; i < count; i++) {
+        const o = i * 3;
+        col[o] *= ar;
+        col[o + 1] *= ag;
+        col[o + 2] *= ab;
+      }
+    }
+    colAttr.needsUpdate = true;
+    return;
+  }
   // Neighbouring vertices mostly share a light cell, so the lookup is only redone when the cell changes.
   let lastCell = -2;
   let candidates: number[] | undefined;

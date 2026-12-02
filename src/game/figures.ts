@@ -1,4 +1,4 @@
-import { CapsuleGeometry, Color, DynamicDrawUsage, InstancedMesh, Matrix4, MeshLambertMaterial, Object3D, type Material } from 'three';
+import { CapsuleGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshLambertMaterial, type Material } from 'three';
 import { PLATFORM_Y } from './layout';
 
 /**
@@ -86,8 +86,8 @@ let geometry: CapsuleGeometry | null = null;
 let material: MeshLambertMaterial | null = null;
 
 export function figureMesh(count: number, mat?: Material): InstancedMesh {
-  // Three rings per cap and eight around: round enough for the look, and a crowd of 200 is a third lighter than at 4 and 10.
-  geometry ??= new CapsuleGeometry(0.5, 1, 3, 8);
+  // One ring per cap and six around: stylized low-poly silhouette at a third of the original 3x8 triangles.
+  geometry ??= new CapsuleGeometry(0.5, 1, 1, 6);
   material ??= new MeshLambertMaterial({ color: 0xffffff });
   const mesh = new InstancedMesh(geometry, mat ?? material, count * PARTS);
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -123,11 +123,6 @@ export function phoneScreen(seated: boolean): [number, number, number] {
   return [0.24 + dx * 0.6 + PHONE_OFFSET[0], 1.39 + (seated ? -0.31 : 0) + dy * 0.6 + PHONE_OFFSET[1], dz * 0.6 + PHONE_OFFSET[2]];
 }
 
-const root = new Object3D();
-const part = new Object3D();
-const matrix = new Matrix4();
-const hidden = new Matrix4().makeScale(0, 0, 0);
-
 /**
  * Draws only the first `figures` figures of a mesh. Hidden figures are scaled to nothing but their triangles are
  * still sent through the GPU, so a mesh with its last figures unused should stop before them.
@@ -136,8 +131,18 @@ export function drawCount(mesh: InstancedMesh, figures: number): void {
   mesh.count = Math.max(0, Math.min(figures * PARTS, mesh.instanceMatrix.count));
 }
 
+function writeHidden(arr: Float32Array, index: number): void {
+  const o = index * 16;
+  arr[o] = 0; arr[o + 1] = 0; arr[o + 2] = 0; arr[o + 3] = 0;
+  arr[o + 4] = 0; arr[o + 5] = 0; arr[o + 6] = 0; arr[o + 7] = 0;
+  arr[o + 8] = 0; arr[o + 9] = 0; arr[o + 10] = 0; arr[o + 11] = 0;
+  arr[o + 12] = 0; arr[o + 13] = 0; arr[o + 14] = 0; arr[o + 15] = 1;
+}
+
 export function hideFigure(mesh: InstancedMesh, i: number): void {
-  for (let p = 0; p < PARTS; p++) mesh.setMatrixAt(i * PARTS + p, hidden);
+  const arr = mesh.instanceMatrix.array as Float32Array;
+  const base = i * PARTS;
+  for (let p = 0; p < PARTS; p++) writeHidden(arr, base + p);
 }
 
 /** Poses figure `i`. `clock` drives gait, glances and dozing. */
@@ -153,30 +158,82 @@ export function drawFigure(mesh: InstancedMesh, i: number, pose: FigurePose, clo
   const sit = pose.seated ? -0.31 : 0;
   const stride = pose.running ? 0.55 : 0.3;
   const gait = pose.walking ? Math.sin(clock * (pose.running ? 7 : 3.5) + i) * stride : 0;
-  root.position.set(pose.x, pose.y ?? PLATFORM_Y, pose.z);
-  root.rotation.set(pose.sway ?? 0, pose.yaw, 0, 'YXZ');
-  root.scale.setScalar(size);
-  root.updateMatrix();
-  let partIndex = i * PARTS;
+
+  // Root transform: T(pose) * Ry(yaw) * Rx(sway) * S(size), matching Euler 'YXZ' with z = 0.
+  const sway = pose.sway ?? 0;
+  const cy = Math.cos(pose.yaw), sy = Math.sin(pose.yaw);
+  const cx = sway ? Math.cos(sway) : 1, sx = sway ? Math.sin(sway) : 0;
+  const r00 = cy * size, r10 = 0, r20 = -sy * size;
+  const r01 = sy * sx * size, r11 = cx * size, r21 = cy * sx * size;
+  const r02 = sy * cx * size, r12 = -sx * size, r22 = cy * cx * size;
+  const r03 = pose.x, r13 = pose.y ?? PLATFORM_Y, r23 = pose.z;
+
+  const arr = mesh.instanceMatrix.array as Float32Array;
+  const base = i * PARTS;
+  let partIndex = base;
   const lean = pose.lean ?? 0;
-  const add = (px: number, py: number, pz: number, width: number, height: number, depth: number, angle = 0, roll = 0) => {
-    part.position.set(px, py, pz);
-    part.rotation.set(angle, 0, roll);
-    const slot = partIndex % PARTS;
+  const headYaw = pose.look ?? Math.sin(clock * 0.35 + i * 2) * 0.18;
+  const headPitch = pose.seated && i % 4 === 0 && !lean ? 0.15 + Math.sin(clock * 0.6) * 0.06 : 0;
+  const leanSin = lean ? Math.sin(lean) : 0;
+  const leanOneMinusCos = lean ? 1 - Math.cos(lean) : 0;
+
+  const add = (px: number, py: number, pz: number, width: number, height: number, depth: number, ax = 0, az = 0) => {
+    const slot = partIndex - base;
+    let ay = 0;
     if (slot === 2 || slot === 3) {
-      part.rotation.y = pose.look ?? Math.sin(clock * 0.35 + i * 2) * 0.18;
-      if (pose.seated && i % 4 === 0 && !lean) part.rotation.x = 0.15 + Math.sin(clock * 0.6) * 0.06;
+      ay = headYaw;
+      if (headPitch) ax = headPitch;
       if (lean) {
         // The head rests toward the right shoulder, pivoting at the neck.
-        part.rotation.z = -lean;
-        part.position.x += Math.sin(lean) * (py - 1.46 - sit);
-        part.position.y -= (1 - Math.cos(lean)) * (py - 1.46 - sit);
+        az = -lean;
+        const dy = py - 1.46 - sit;
+        px += leanSin * dy;
+        py -= leanOneMinusCos * dy;
       }
     }
-    part.scale.set(width, height / 2, depth);
-    part.updateMatrix();
-    matrix.multiplyMatrices(root.matrix, part.matrix);
-    mesh.setMatrixAt(partIndex++, matrix);
+    const syPart = height * 0.5;
+    const o = partIndex++ * 16;
+    // Fast path: axis-aligned part (no rotation).
+    if (ax === 0 && ay === 0 && az === 0) {
+      arr[o] = r00 * width; arr[o + 1] = r10 * width; arr[o + 2] = r20 * width; arr[o + 3] = 0;
+      arr[o + 4] = r01 * syPart; arr[o + 5] = r11 * syPart; arr[o + 6] = r21 * syPart; arr[o + 7] = 0;
+      arr[o + 8] = r02 * depth; arr[o + 9] = r12 * depth; arr[o + 10] = r22 * depth; arr[o + 11] = 0;
+      arr[o + 12] = r00 * px + r01 * py + r02 * pz + r03;
+      arr[o + 13] = r10 * px + r11 * py + r12 * pz + r13;
+      arr[o + 14] = r20 * px + r21 * py + r22 * pz + r23;
+      arr[o + 15] = 1;
+      return;
+    }
+    // General XYZ Euler rotation matrix * S(width, syPart, depth), multiplied on the left by root.
+    const c1 = ax ? Math.cos(ax) : 1, s1 = ax ? Math.sin(ax) : 0;
+    const c2 = ay ? Math.cos(ay) : 1, s2 = ay ? Math.sin(ay) : 0;
+    const c3 = az ? Math.cos(az) : 1, s3 = az ? Math.sin(az) : 0;
+    // Three.js Euler 'XYZ' = Rx(ax) * Ry(ay) * Rz(az):
+    const p00 = c2 * c3 * width;
+    const p01 = -c2 * s3 * syPart;
+    const p02 = s2 * depth;
+    const p10 = (c1 * s3 + s1 * s2 * c3) * width;
+    const p11 = (c1 * c3 - s1 * s2 * s3) * syPart;
+    const p12 = -s1 * c2 * depth;
+    const p20 = (s1 * s3 - c1 * s2 * c3) * width;
+    const p21 = (s1 * c3 + c1 * s2 * s3) * syPart;
+    const p22 = c1 * c2 * depth;
+    arr[o] = r00 * p00 + r01 * p10 + r02 * p20;
+    arr[o + 1] = r10 * p00 + r11 * p10 + r12 * p20;
+    arr[o + 2] = r20 * p00 + r21 * p10 + r22 * p20;
+    arr[o + 3] = 0;
+    arr[o + 4] = r00 * p01 + r01 * p11 + r02 * p21;
+    arr[o + 5] = r10 * p01 + r11 * p11 + r12 * p21;
+    arr[o + 6] = r20 * p01 + r21 * p11 + r22 * p21;
+    arr[o + 7] = 0;
+    arr[o + 8] = r00 * p02 + r01 * p12 + r02 * p22;
+    arr[o + 9] = r10 * p02 + r11 * p12 + r12 * p22;
+    arr[o + 10] = r20 * p02 + r21 * p12 + r22 * p22;
+    arr[o + 11] = 0;
+    arr[o + 12] = r00 * px + r01 * py + r02 * pz + r03;
+    arr[o + 13] = r10 * px + r11 * py + r12 * pz + r13;
+    arr[o + 14] = r20 * px + r21 * py + r22 * pz + r23;
+    arr[o + 15] = 1;
   };
   add(0, 1.12 + sit, 0, woman ? 0.37 : 0.4, 0.6, woman ? 0.24 : 0.25);
   add(0, 1.46 + sit, 0, 0.11, 0.13, 0.11);
@@ -187,21 +244,22 @@ export function drawFigure(mesh: InstancedMesh, i: number, pose: FigurePose, clo
   const back = shape?.back ?? 'backpack';
   if (back === 'guitar') add(0.03, 1.05 + sit * 0.4, -0.21, 0.3, 1.05, 0.12, 0, 0.14);
   else if (back === 'backpack') add(0, 1.15 + sit, -0.19, 0.28, 0.38, 0.17);
-  else add(0, 0, 0, 0, 0, 0);
-  let hand = { x: shoulder, y: 0.87 + sit, z: -Math.sin(gait) * 0.4 };
-  for (const side of [-1, 1]) {
+  else writeHidden(arr, partIndex++);
+  let handX = shoulder, handY = 0.87 + sit, handZ = -Math.sin(gait) * 0.4;
+  const skirt = shape?.skirt ?? false;
+  for (let side = -1; side <= 1; side += 2) {
     const swing = side * gait;
     if (pose.arm === 'pray') {
       // Each arm runs from the shoulder in to the hands, which meet in front of the chest.
-      const sy = 1.39 + sit;
-      const tip = { x: side * 0.035, y: 1.2 + sit, z: 0.27 };
-      const ux = tip.x - side * shoulder;
-      const uy = tip.y - sy;
-      const uz = tip.z;
+      const syArm = 1.39 + sit;
+      const tipX = side * 0.035, tipY = 1.2 + sit, tipZ = 0.27;
+      const ux = tipX - side * shoulder;
+      const uy = tipY - syArm;
+      const uz = tipZ;
       const length = Math.hypot(ux, uy, uz);
-      add(side * shoulder + ux / 2, sy + uy / 2, uz / 2, 0.1, length, 0.11, Math.atan2(-uz, -uy), Math.asin(ux / length));
-      add(tip.x, tip.y + 0.04, tip.z, 0.07, 0.16, 0.09);
-      hand = tip;
+      add(side * shoulder + ux * 0.5, syArm + uy * 0.5, uz * 0.5, 0.1, length, 0.11, Math.atan2(-uz, -uy), Math.asin(ux / length));
+      add(tipX, tipY + 0.04, tipZ, 0.07, 0.16, 0.09);
+      handX = tipX; handY = tipY; handZ = tipZ;
     } else if (side > 0 && pose.arm) {
       // A raised or bent right arm, from the shoulder along direction d.
       let a = Math.PI;
@@ -212,16 +270,16 @@ export function drawFigure(mesh: InstancedMesh, i: number, pose: FigurePose, clo
       const dx = Math.sin(b);
       const dy = -Math.cos(b) * Math.cos(a);
       const dz = -Math.cos(b) * Math.sin(a);
-      const sy = 1.39 + sit;
-      add(shoulder + dx * 0.26, sy + dy * 0.26, dz * 0.26, 0.11, 0.52, 0.12, a, b);
-      hand = { x: shoulder + dx * 0.6, y: sy + dy * 0.6, z: dz * 0.6 };
-      add(hand.x, hand.y, hand.z, 0.09, 0.13, 0.095);
+      const syArm = 1.39 + sit;
+      add(shoulder + dx * 0.26, syArm + dy * 0.26, dz * 0.26, 0.11, 0.52, 0.12, a, b);
+      handX = shoulder + dx * 0.6; handY = syArm + dy * 0.6; handZ = dz * 0.6;
+      add(handX, handY, handZ, 0.09, 0.13, 0.095);
     } else {
-      add(side * shoulder, 1.13 + sit, -Math.sin(swing) * 0.2, 0.11, 0.52, 0.12, -swing);
-      add(side * shoulder, 0.87 + sit, -Math.sin(swing) * 0.4, 0.09, 0.13, 0.095);
+      const sinSwing = Math.sin(swing);
+      add(side * shoulder, 1.13 + sit, -sinSwing * 0.2, 0.11, 0.52, 0.12, -swing);
+      add(side * shoulder, 0.87 + sit, -sinSwing * 0.4, 0.09, 0.13, 0.095);
     }
     // A skirt: the thighs widen and meet, and hardly swing.
-    const skirt = shape?.skirt ?? false;
     if (pose.seated) {
       if (skirt) add(side * 0.09, 0.55, 0.1, 0.21, 0.44, 0.2, Math.PI / 2);
       else add(side * 0.105, 0.54, 0.12, 0.14, 0.42, 0.15, Math.PI / 2);
@@ -237,26 +295,27 @@ export function drawFigure(mesh: InstancedMesh, i: number, pose: FigurePose, clo
   }
   // A pose's own prop wins; a raised arm is busy, so the everyday one is left out.
   const carry = pose.carry ?? (pose.umbrella ? 'umbrella' : pose.arm ? undefined : shape?.carry);
-  /** Bags stand on the floor beside someone sitting down. */
-  const bagAt = (width: number, height: number, depth: number) => {
-    if (pose.seated) add(0.3, height / 2 + 0.02, 0.28, width, height, depth);
-    else add(hand.x + width / 3, hand.y - height / 2 - 0.02, hand.z, width, height, depth);
-  };
   // A folded umbrella hangs from the right hand, swinging with the arm.
   if (carry === 'umbrella' && !pose.seated && !pose.arm) add(0.25, 0.47, -Math.sin(gait) * 0.4, 0.05, 0.82, 0.05, gait * 0.4);
-  else if (carry === 'bag') add(hand.x + 0.02, hand.y - 0.24, hand.z, 0.2, 0.34, 0.13);
-  else if (carry === 'lantern') add(hand.x + 0.02, hand.y - 0.2, hand.z, 0.2, 0.2, 0.2);
-  else if (carry === 'flowers') add(hand.x - 0.1, hand.y + 0.12, hand.z + 0.12, 0.17, 0.36, 0.17, 0.5);
-  else if (carry === 'paper') add(hand.x, hand.y + 0.08, hand.z + 0.04, 0.24, 0.32, 0.02);
-  else if (carry === 'map') add(hand.x - 0.2, hand.y + 0.16, hand.z + 0.22, 0.5, 0.36, 0.02, -0.5);
-  else if (carry === 'balloon') add(hand.x, hand.y + 0.95 + Math.sin(clock * 1.3 + i) * 0.05, hand.z + Math.sin(clock * 0.9 + i) * 0.06, 0.3, 0.36, 0.3);
-  else if (carry === 'candle') add(hand.x, hand.y + 0.12, hand.z + 0.05, 0.04, 0.24, 0.04);
-  else if (carry === 'handbag') add(hand.x + 0.03, hand.y - 0.13, hand.z, 0.09, 0.22, 0.28);
-  else if (carry === 'briefcase') bagAt(0.08, 0.3, 0.44);
-  else if (carry === 'shopping') bagAt(0.2, 0.42, 0.3);
-  else if (carry === 'bluebag') bagAt(0.26, 0.5, 0.56);
-  else if (carry === 'coffee') add(hand.x, hand.y + 0.09, hand.z + 0.03, 0.085, 0.14, 0.085);
+  else if (carry === 'bag') add(handX + 0.02, handY - 0.24, handZ, 0.2, 0.34, 0.13);
+  else if (carry === 'lantern') add(handX + 0.02, handY - 0.2, handZ, 0.2, 0.2, 0.2);
+  else if (carry === 'flowers') add(handX - 0.1, handY + 0.12, handZ + 0.12, 0.17, 0.36, 0.17, 0.5);
+  else if (carry === 'paper') add(handX, handY + 0.08, handZ + 0.04, 0.24, 0.32, 0.02);
+  else if (carry === 'map') add(handX - 0.2, handY + 0.16, handZ + 0.22, 0.5, 0.36, 0.02, -0.5);
+  else if (carry === 'balloon') add(handX, handY + 0.95 + Math.sin(clock * 1.3 + i) * 0.05, handZ + Math.sin(clock * 0.9 + i) * 0.06, 0.3, 0.36, 0.3);
+  else if (carry === 'candle') add(handX, handY + 0.12, handZ + 0.05, 0.04, 0.24, 0.04);
+  else if (carry === 'handbag') add(handX + 0.03, handY - 0.13, handZ, 0.09, 0.22, 0.28);
+  else if (carry === 'briefcase') {
+    if (pose.seated) add(0.3, 0.17, 0.28, 0.08, 0.3, 0.44);
+    else add(handX + 0.08 / 3, handY - 0.17, handZ, 0.08, 0.3, 0.44);
+  } else if (carry === 'shopping') {
+    if (pose.seated) add(0.3, 0.23, 0.28, 0.2, 0.42, 0.3);
+    else add(handX + 0.2 / 3, handY - 0.23, handZ, 0.2, 0.42, 0.3);
+  } else if (carry === 'bluebag') {
+    if (pose.seated) add(0.3, 0.27, 0.28, 0.26, 0.5, 0.56);
+    else add(handX + 0.26 / 3, handY - 0.27, handZ, 0.26, 0.5, 0.56);
+  } else if (carry === 'coffee') add(handX, handY + 0.09, handZ + 0.03, 0.085, 0.14, 0.085);
   // Upright above the fist, tilted so the screen faces the eyes.
-  else if (carry === 'phone') add(hand.x + PHONE_OFFSET[0], hand.y + PHONE_OFFSET[1], hand.z + PHONE_OFFSET[2], 0.085, 0.17, 0.03, 0.7);
-  else mesh.setMatrixAt(partIndex, hidden);
+  else if (carry === 'phone') add(handX + PHONE_OFFSET[0], handY + PHONE_OFFSET[1], handZ + PHONE_OFFSET[2], 0.085, 0.17, 0.03, 0.7);
+  else writeHidden(arr, partIndex);
 }

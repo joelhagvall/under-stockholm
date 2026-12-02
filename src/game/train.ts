@@ -15,7 +15,7 @@ import {
   Vector3,
   type Material,
 } from 'three';
-import { createCanvasSign, fitText, FONT, MONO, redraw, signMesh, type CanvasSign } from './gfx/signs';
+import { createCanvasSign, fitText, FONT, MONO, redraw, type CanvasSign } from './gfx/signs';
 import { detailTexture, doorLeafTexture } from './gfx/textures';
 import { CAB_DEPTH, CABIN_DESIGN as I, DOOR_HALF_W, DOOR_TOP, TRAIN_ROOF, type Stock } from './layout';
 import { C30_LAMP, c30LightRing, CAB_X, FLOOR, L, NOSE, seatBays, seatStyle, stockOf, trainModel, W, wallSegments, type SeatStyle, type TrainVariant } from './trainModel';
@@ -50,9 +50,10 @@ const headMaterial = new MeshBasicMaterial({ color: 0xfff6e0 });
 const tailMaterial = new MeshBasicMaterial({ color: 0xff2a1a });
 const ringHeadMaterial = new MeshBasicMaterial({ color: 0xf7fbff, side: DoubleSide });
 const ringTailMaterial = new MeshBasicMaterial({ color: 0xff2a7f, side: DoubleSide });
-/** The lit part of a C30's lamp strip, and the round lamp shared by every other look. */
+/** The lit part of a C30's lamp strip, the round lamp shared by every other look, and the shared door leaf. */
 const stripLamp = new BoxGeometry(0.04, 0.5, 0.09);
-const roundLamp = new CylinderGeometry(0.078, 0.078, 0.04, 20).rotateZ(Math.PI / 2);
+const roundLamp = new CylinderGeometry(0.078, 0.078, 0.04, 14).rotateZ(Math.PI / 2);
+const leafGeometry = new BoxGeometry(DOOR_HALF_W, DOOR_TOP - FLOOR, 0.05);
 // Transparent for the tinted window in the leaf (see `doorLeafTexture`); the rest of the leaf is opaque in the texture.
 const doorMaterial = new MeshLambertMaterial({ map: doorLeafTexture(), transparent: true });
 const interiorDoorMaterial = new MeshBasicMaterial({ map: doorLeafTexture(true), color: 0xe0e5e8, transparent: true });
@@ -98,6 +99,64 @@ function drawDestination(sign: CanvasSign, text: string): void {
 }
 
 const displays = new Map<Stock['id'], BufferGeometry>();
+
+/** Builds a merged BufferGeometry of textured quads (one draw call per sign material instead of 6 to 8). */
+function quadBatch(quads: Array<(add: (x: number, y: number, z: number, u: number, v: number) => void) => void>): BufferGeometry {
+  const position: number[] = [];
+  const uv: number[] = [];
+  const push = (x: number, y: number, z: number, u: number, v: number) => { position.push(x, y, z); uv.push(u, v); };
+  for (const q of quads) q(push);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** A quad facing along x (+1 or -1) centered at (x, y, cz) with width `w` along z and height `h`. */
+function xSignQuad(x: number, y: number, cz: number, w: number, h: number, facing: 1 | -1) {
+  const hw = w / 2, hh = h / 2;
+  const zl = cz + facing * hw, zr = cz - facing * hw;
+  return (add: (x: number, y: number, z: number, u: number, v: number) => void) => {
+    add(x, y - hh, zl, 0, 0); add(x, y - hh, zr, 1, 0); add(x, y + hh, zr, 1, 1);
+    add(x, y - hh, zl, 0, 0); add(x, y + hh, zr, 1, 1); add(x, y + hh, zl, 0, 1);
+  };
+}
+
+/** A quad facing along z (+1 or -1) centered at (cx, y, z) with width `w` along x and height `h`. */
+function zSignQuad(cx: number, y: number, z: number, w: number, h: number, facing: 1 | -1) {
+  const hw = w / 2, hh = h / 2;
+  const xl = cx - facing * hw, xr = cx + facing * hw;
+  return (add: (x: number, y: number, z: number, u: number, v: number) => void) => {
+    add(xl, y - hh, z, 0, 0); add(xr, y - hh, z, 1, 0); add(xr, y + hh, z, 1, 1);
+    add(xl, y - hh, z, 0, 0); add(xr, y + hh, z, 1, 1); add(xl, y + hh, z, 0, 1);
+  };
+}
+
+/** Merged sign geometries for a train: 3 draw calls per train instead of 22, owned and disposed with its signs. */
+function buildTrainSignGeometry(stock: Stock, c30Front: boolean): { dest: BufferGeometry; logo: BufferGeometry; info: BufferGeometry } {
+  const destQuads: Array<(add: (x: number, y: number, z: number, u: number, v: number) => void) => void> = [];
+  const logoQuads: Array<(add: (x: number, y: number, z: number, u: number, v: number) => void) => void> = [];
+  const infoQuads: Array<(add: (x: number, y: number, z: number, u: number, v: number) => void) => void> = [];
+  const destY = c30Front ? 3.08 : 3.19;
+  const logoY = c30Front ? 1.2 : 1.4;
+  const logoScale = c30Front ? 0.7 : 1;
+  for (const end of [-1, 1] as const) {
+    const fx = end * (L + NOSE + 0.03);
+    destQuads.push(xSignQuad(fx, destY, 0, 1.5, 0.24, end));
+    logoQuads.push(xSignQuad(fx, logoY, c30Front ? -end * C30_LAMP.z : 0, 0.8 * logoScale, 0.3 * logoScale, end));
+  }
+  for (const cx of stock.units) {
+    for (const side of [-1, 1] as const) {
+      logoQuads.push(zSignQuad(cx + 8.8, 1.68, side * (W + 0.025), 0.65, 0.24, side));
+      destQuads.push(zSignQuad(cx + 2.6, 3.2, side * (W + 0.025), 1.55, 0.24, side));
+    }
+    for (const f of [-1, 1] as const) {
+      infoQuads.push(xSignQuad(cx + f * 0.02, 3.12, 0, 1.1, 0.21, f));
+    }
+  }
+  return { dest: quadBatch(destQuads), logo: quadBatch(logoQuads), info: quadBatch(infoQuads) };
+}
 
 /** The dot-matrix displays over every gangway and every cab door, facing into the sections: one mesh per stock. */
 function displayGeometry(stock: Stock): BufferGeometry {
@@ -147,26 +206,30 @@ export class Train {
   private readonly colliders: Array<{ collider: RAPIER.Collider; x: number; y: number; z: number }> = [];
   /** The seats' colliders, among `colliders`: they change with the stock (see `setLook`). */
   private seatColliders: RAPIER.Collider[] = [];
-  /** The dot-matrix displays inside, which only the C20 has. */
-  private readonly displays: Mesh;
   readonly position = new Vector3();
   readonly previous = new Vector3();
+  private readonly deltaVec = new Vector3();
   private readonly doorColliders: DoorCollider[] = [];
+  private collidersBuilt = false;
   private readonly leaves: InstancedMesh;
   private readonly heads: Group[] = [];
   /** The destination, number and information signs outside, which only show near to. */
   private readonly signs = new Group();
   /** Loose things inside (the rolling can, the newspaper): drawn with the inside, near to. */
   readonly aboard = new Group();
-  private readonly destSign: CanvasSign;
+  private destSign: CanvasSign | null = null;
   /** The displays inside, which say where the train goes ("Mot Hjulsta") rather than repeat the sign outside. */
-  private readonly insideSign: CanvasSign;
-  private readonly infoSign: CanvasSign;
-  private readonly logoSign: CanvasSign;
-  private readonly frontSigns: Array<{ destination: Mesh; number: Mesh; end: number }> = [];
+  private insideSign: CanvasSign | null = null;
+  private infoSign: CanvasSign | null = null;
+  private logoSign: CanvasSign | null = null;
+  private destMesh: Mesh | null = null;
+  private logoMesh: Mesh | null = null;
+  private infoMesh: Mesh | null = null;
+  private displays: Mesh | null = null;
   private destText = '';
   private insideText = '';
   private infoText = '';
+  private c30Front = false;
   private doorOpen = -1;
   private doorSide: -1 | 1 = -1;
   private headDir = 0;
@@ -184,8 +247,10 @@ export class Train {
 
   /**
    * @param boardable false for trains you can only watch: their doors open but their doorways stay blocked
+   * @param startNear false for network trains far from the player: their Rapier colliders are created lazily on first approach
    */
-  constructor(private readonly physics: Physics, readonly id: number, readonly variant: TrainVariant = 'c20', private readonly boardable = true) {
+  constructor(private readonly physics: Physics, readonly id: number, readonly variant: TrainVariant = 'c20', private readonly boardable = true, startNear = true) {
+    this.near = startNear;
     const model = trainModel(variant);
     const mats = variantMaterials(variant);
     this.stock = stockOf(variant);
@@ -197,7 +262,7 @@ export class Train {
     this.collectInterior();
     if (variant === 'silver') this.fadeMaterials.push(mats.exterior, mats.door, ...this.interiorColors.map((entry) => entry.material));
 
-    this.leaves = new InstancedMesh(new BoxGeometry(DOOR_HALF_W, DOOR_TOP - FLOOR, 0.05), [doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, mats.door, interiorDoorMaterial], this.stock.doors.length * 4);
+    this.leaves = new InstancedMesh(leafGeometry, [doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, mats.door, interiorDoorMaterial], this.stock.doors.length * 4);
     this.doorLook = mats.door;
     this.group.add(this.leaves);
     for (const end of [-1, 1]) {
@@ -231,50 +296,57 @@ export class Train {
     }
     this.placeLamps(variant === 'c30');
 
+    this.c30Front = variant === 'c30';
+    this.interiorShown = startNear;
+    this.interior.visible = startNear;
+    this.signs.visible = startNear;
+    this.aboard.visible = startNear;
+    this.group.add(this.signs, this.aboard);
+    if (startNear) this.ensureSigns();
+
+    if (this.solid) this.ensureColliders();
+    this.setDoors(0, -1);
+  }
+
+  private ensureSigns(): void {
+    if (this.destSign) return;
     this.destSign = createCanvasSign(512, 80);
     this.insideSign = createCanvasSign(512, 80);
     this.infoSign = createCanvasSign(512, 96);
     // The car number, on a transparent plate for the nose and the sides. No operator's logo: the game is not SL's.
     this.logoSign = createCanvasSign(256, 96);
     this.logoSign.material.transparent = true;
-    for (const end of [-1, 1]) {
-      const m = signMesh(this.destSign.material, 1.5, 0.24);
-      // At the top of the windshield mask (see `dressFront`).
-      m.position.set(end * (L + NOSE + 0.03), 3.19, 0);
-      m.rotation.order = 'YXZ';
-      m.rotation.y = (end * Math.PI) / 2;
-      this.signs.add(m);
-      const logo = signMesh(this.logoSign.material, 0.8, 0.3);
-      logo.position.set(end * (L + NOSE + 0.03), 1.4, 0);
-      this.frontSigns.push({ destination: m, number: logo, end });
-      logo.rotation.y = (end * Math.PI) / 2;
-      this.signs.add(logo);
-    }
-    this.dressFront(variant === 'c30');
-    for (const cx of this.stock.units) {
-      for (const side of [-1, 1]) {
-        const badge = signMesh(this.logoSign.material, 0.65, 0.24);
-        badge.position.set(cx + 8.8, 1.68, side * (W + 0.025));
-        badge.rotation.y = side > 0 ? 0 : Math.PI;
-        this.signs.add(badge);
-        const destination = signMesh(this.destSign.material, 1.55, 0.24);
-        destination.position.set(cx + 2.6, 3.2, side * (W + 0.025));
-        destination.rotation.y = side > 0 ? 0 : Math.PI;
-        this.signs.add(destination);
-      }
-      for (const f of [-1, 1]) {
-        const m = signMesh(this.infoSign.material, 1.1, 0.21);
-        m.position.set(cx + f * 0.02, 3.12, 0);
-        m.rotation.y = (f * Math.PI) / 2;
-        this.signs.add(m);
-      }
-    }
-    this.group.add(this.signs, this.aboard);
-    // Inside, the destination also shows over every gangway and cab door.
+    const geoms = buildTrainSignGeometry(this.stock, this.c30Front);
+    this.destMesh = new Mesh(geoms.dest, this.destSign.material);
+    this.logoMesh = new Mesh(geoms.logo, this.logoSign.material);
+    this.infoMesh = new Mesh(geoms.info, this.infoSign.material);
+    this.signs.add(this.destMesh, this.logoMesh, this.infoMesh);
     this.displays = new Mesh(displayGeometry(this.stock), this.insideSign.material);
-    this.displays.visible = !classicStyle(seatStyle(variant));
+    this.displays.visible = this.interiorShown && !classicStyle(this.seating);
     this.group.add(this.displays);
+    this.paintLogo();
+    if (this.destText) drawDestination(this.destSign, this.destText);
+    if (this.insideText) drawDestination(this.insideSign, this.insideText);
+    if (this.infoText) this.paintInfo();
+  }
 
+  private releaseSigns(): void {
+    if (!this.destSign) return;
+    for (const m of [this.destMesh, this.logoMesh, this.infoMesh]) m?.geometry.dispose();
+    for (const s of [this.destSign, this.insideSign, this.infoSign, this.logoSign]) {
+      if (!s) continue;
+      s.texture.dispose();
+      s.material.dispose();
+    }
+    this.signs.clear();
+    if (this.displays) { this.group.remove(this.displays); this.displays = null; }
+    this.destSign = this.insideSign = this.infoSign = this.logoSign = null;
+    this.destMesh = this.logoMesh = this.infoMesh = null;
+  }
+
+  private ensureColliders(): void {
+    if (this.collidersBuilt) return;
+    this.collidersBuilt = true;
     const add = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => this.addCollider(x0, x1, y0, y1, z0, z1);
     // The floor reaches out over the platform gap so feet never catch in it.
     add(-L, L, 0.4, FLOOR, -W - 0.12, W + 0.12);
@@ -298,7 +370,6 @@ export class Train {
       }
     }
     this.addSeatColliders();
-    this.setDoors(0, -1);
   }
 
   private addCollider(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): RAPIER.Collider {
@@ -350,10 +421,12 @@ export class Train {
     this.group.add(next);
     this.collectInterior();
     (this.leaves.material as Material[])[4] = era === 'retro' ? retroDoorMaterial : this.doorLook;
-    this.displays.visible = this.interiorShown && !classicStyle(this.seating);
-    this.addSeatColliders();
-    for (const collider of this.seatColliders) collider.setEnabled(this.solid);
-    this.placeColliders();
+    if (this.displays) this.displays.visible = this.interiorShown && !classicStyle(this.seating);
+    if (this.collidersBuilt) {
+      this.addSeatColliders();
+      for (const collider of this.seatColliders) collider.setEnabled(this.solid);
+      this.placeColliders();
+    }
   }
 
   /** Out of service: hidden and without colliders. */
@@ -396,10 +469,12 @@ export class Train {
   setInteriorShown(shown: boolean): void {
     if (shown === this.interiorShown) return;
     this.interiorShown = shown;
+    if (shown) this.ensureSigns();
+    else this.releaseSigns();
     this.interior.visible = shown;
     this.signs.visible = shown;
     this.aboard.visible = shown;
-    this.displays.visible = shown && !classicStyle(this.seating);
+    if (this.displays) this.displays.visible = shown && !classicStyle(this.seating);
   }
 
   private interiorShown = true;
@@ -411,6 +486,8 @@ export class Train {
 
   private applySolid(): void {
     const solid = this.solid;
+    if (solid && !this.collidersBuilt) this.ensureColliders();
+    if (!this.collidersBuilt) return;
     for (const c of this.colliders) c.collider.setEnabled(solid);
     if (!solid) return;
     this.placeColliders();
@@ -465,7 +542,7 @@ export class Train {
   }
 
   get delta(): Vector3 {
-    return new Vector3().subVectors(this.position, this.previous);
+    return this.deltaVec.subVectors(this.position, this.previous);
   }
 
   /** Door openness 0..1 on the given side (-1 or +1 in train-local z). */
@@ -501,6 +578,18 @@ export class Train {
 
   /** The car number and the destination on the nose: the C30's, or those of every other look. */
   private dressFront(c30Front: boolean): void {
+    this.c30Front = c30Front;
+    if (!this.logoSign) return;
+    this.paintLogo();
+    const geoms = buildTrainSignGeometry(this.stock, c30Front);
+    if (this.destMesh) { this.destMesh.geometry.dispose(); this.destMesh.geometry = geoms.dest; } else geoms.dest.dispose();
+    if (this.logoMesh) { this.logoMesh.geometry.dispose(); this.logoMesh.geometry = geoms.logo; } else geoms.logo.dispose();
+    geoms.info.dispose();
+  }
+
+  private paintLogo(): void {
+    if (!this.logoSign) return;
+    const c30Front = this.c30Front;
     redraw(this.logoSign, (ctx, w, h) => {
       ctx.clearRect(0, 0, w, h);
       // The C30's body is white and its numbers run from 2301, in dark paint.
@@ -511,13 +600,6 @@ export class Train {
       // The commuter trains' X60 and X60B units run from 6001 to 6129, white on their blue stripe.
       ctx.fillText(`${this.stock.id === 'x60' ? 6001 + (this.id % 129) : c30Front ? 2301 + (this.id % 116) : 2100 + this.id}`, w / 2, h / 2 + 1);
     });
-    for (const { destination, number, end } of this.frontSigns) {
-      // On the C30 the destination is inside its one tall pane, and the number small on the white cheek under the lamp.
-      destination.position.y = c30Front ? 3.08 : 3.19;
-      number.position.y = c30Front ? 1.2 : 1.4;
-      number.position.z = c30Front ? -end * C30_LAMP.z : 0;
-      number.scale.setScalar(c30Front ? 0.7 : 1);
-    }
   }
 
   /** The C30's narrow lamps on the cheeks and its ring of light, or the round lamps under the windscreen. */
@@ -553,17 +635,23 @@ export class Train {
   setDestination(text: string, inside = text): void {
     if (text !== this.destText) {
       this.destText = text;
-      drawDestination(this.destSign, text);
+      if (this.destSign) drawDestination(this.destSign, text);
     }
     if (inside !== this.insideText) {
       this.insideText = inside;
-      drawDestination(this.insideSign, inside);
+      if (this.insideSign) drawDestination(this.insideSign, inside);
     }
   }
 
   setInfo(text: string): void {
     if (text === this.infoText) return;
     this.infoText = text;
+    if (this.infoSign) this.paintInfo();
+  }
+
+  private paintInfo(): void {
+    if (!this.infoSign) return;
+    const text = this.infoText;
     redraw(this.infoSign, (ctx, w, h) => {
       ctx.fillStyle = '#0a1a33';
       ctx.fillRect(0, 0, w, h);

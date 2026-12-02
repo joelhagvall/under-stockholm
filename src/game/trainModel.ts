@@ -1,7 +1,6 @@
 import { LOADING_SLICE_MS, nextFrame } from './frames';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { BoxGeometry, CylinderGeometry, Group, Matrix4, CatmullRomCurve3, TubeGeometry, Vector3, type BufferGeometry } from 'three';
-import { MeshBuilder, type Paint } from './gfx/builder';
+import { MeshBuilder, type BoxFace, type Paint } from './gfx/builder';
 import { rgb, scale, type RGB } from './gfx/color';
 import { cabinPosterTexture, columnTexture, flexSignTexture, routeMapTexture, seatBackTexture, vinylTexture, weaveTexture } from './gfx/textures';
 import type { LineDef } from './line';
@@ -432,8 +431,8 @@ export function flexAreas(style: SeatStyle = 'c20'): FlexArea[] {
   return layoutSeats(style).flex;
 }
 
-function box(b: MeshBuilder, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, c: RGB): void {
-  b.box({ x: Math.min(x0, x1), y: Math.min(y0, y1), z: Math.min(z0, z1) }, { x: Math.max(x0, x1), y: Math.max(y0, y1), z: Math.max(z0, z1) }, c);
+function box(b: MeshBuilder, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, c: RGB, cell = 99, skip: BoxFace[] = []): void {
+  b.box({ x: Math.min(x0, x1), y: Math.min(y0, y1), z: Math.min(z0, z1) }, { x: Math.max(x0, x1), y: Math.max(y0, y1), z: Math.max(z0, z1) }, c, skip, cell);
 }
 
 interface Ring {
@@ -442,10 +441,9 @@ interface Ring {
 }
 
 /** A vertical cross-section of the carbody at x: a rectangle with rounded corners. */
-function roundedRing(x: number, halfW: number, y0: number, y1: number, r: number): Ring {
+function roundedRing(x: number, halfW: number, y0: number, y1: number, r: number, seg = 3): Ring {
   const p: Vector3[] = [];
   const n: Vector3[] = [];
-  const seg = 4;
   const corners: Array<[number, number, number]> = [
     [halfW - r, y1 - r, 0],
     [-(halfW - r), y1 - r, Math.PI / 2],
@@ -478,7 +476,7 @@ function sweep(b: MeshBuilder, rings: Ring[], paint: Paint): void {
 
 /** Arched roof profile: an open cylinder segment with its axis along x. */
 function roofArc(b: MeshBuilder, cx: number, yc: number, radius: number, halfAngle: number, len: number, paint: Paint): void {
-  const geo = new CylinderGeometry(radius, radius, len, 24, 1, true, Math.PI / 2 - halfAngle, halfAngle * 2);
+  const geo = new CylinderGeometry(radius, radius, len, 12, 1, true, Math.PI / 2 - halfAngle, halfAngle * 2);
   b.geometry(geo, new Matrix4().makeRotationZ(Math.PI / 2).setPosition(cx, yc, 0), paint);
   geo.dispose();
 }
@@ -552,15 +550,15 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
     roofArc(ext, cx, 3.8 - r, r, 0.585, halfLength * 2 - TRAIN_JOINT_HALF_W * 2, C.roof);
     // Roof-mounted air conditioning pods.
     for (const ax of [cx]) {
-      box(ext, ax - 1.5, ax + 1.5, 3.68, 3.86, -0.6, 0.6, rgb(0x9a9fa5));
-      for (let g = -1.1; g <= 1.1; g += 0.37) box(ext, ax + g - 0.05, ax + g + 0.05, 3.86, 3.89, -0.5, 0.5, rgb(0x3a3d42));
+      box(ext, ax - 1.5, ax + 1.5, 3.68, 3.86, -0.6, 0.6, rgb(0x9a9fa5), 99, ['ny']);
+      for (let g = -1.1; g <= 1.1; g += 0.37) box(ext, ax + g - 0.05, ax + g + 0.05, 3.86, 3.89, -0.5, 0.5, rgb(0x3a3d42), 99, ['ny']);
     }
     // Bogies with wheels.
     for (const bx of [cx - halfLength + 2.5, cx + halfLength - 2.5]) {
-      box(ext, bx - 1.4, bx + 1.4, 0.3, 0.62, -1.15, 1.15, C.bogie);
+      box(ext, bx - 1.4, bx + 1.4, 0.3, 0.62, -1.15, 1.15, C.bogie, 99, ['py']);
       for (const wx of [bx - 1.0, bx + 1.0]) {
         for (const wz of [-0.72, 0.72]) {
-          const wheel = new CylinderGeometry(0.4, 0.4, 0.12, 14);
+          const wheel = new CylinderGeometry(0.4, 0.4, 0.12, 6);
           ext.geometry(wheel, new Matrix4().makeRotationX(Math.PI / 2).setPosition(wx, 0.4, wz), C.wheel);
           wheel.dispose();
         }
@@ -571,11 +569,11 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
   // One continuous folded shell per gangway. The body panels stop at its edges.
   for (const gx of stock.articulations) {
     const rings: Ring[] = [];
-    const samples = 40;
+    const samples = 8;
     for (let i = 0; i <= samples; i++) {
       const t = i / samples;
-      const fold = (1 - Math.cos(t * Math.PI * 10)) * 0.022;
-      rings.push(roundedRing(gx - TRAIN_JOINT_HALF_W + t * TRAIN_JOINT_HALF_W * 2, W - 0.065 + fold, 1.0, 3.8 - 0.06 + fold, 0.22));
+      const fold = (1 - Math.cos(t * Math.PI * 8)) * 0.022;
+      rings.push(roundedRing(gx - TRAIN_JOINT_HALF_W + t * TRAIN_JOINT_HALF_W * 2, W - 0.065 + fold, 1.0, 3.8 - 0.06 + fold, 0.22, 1));
     }
     sweep(ext, rings, C.bellows);
     yield;
@@ -596,13 +594,14 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
   for (const side of [-1, 1] as const) {
     const zo = side * W;
     const zi = side * (W - 0.05);
-    const inner = side > 0 ? 'nz' : 'pz';
-    const skip = ['px', 'nx', 'py', 'ny', inner] as const;
+    const inner: BoxFace = side > 0 ? 'nz' : 'pz';
+    const outerOnly: BoxFace[] = ['px', 'nx', 'py', 'ny', inner];
+    const sideSkip: BoxFace[] = ['py', 'ny', inner];
     for (const { a, b, blue } of bodyPanels(stock)) {
-      if (C.smooth) box(ext, a, b, 1.0, WIN_LO, zi, zo, C.body);
+      if (C.smooth) box(ext, a, b, 1.0, WIN_LO, zi, zo, C.body, 99, sideSkip);
       else {
         // Corrugation: alternating strips, every other one slightly proud.
-        const strips = 18;
+        const strips = 6;
         const h = (WIN_LO - 1.0) / strips;
         for (let i = 0; i < strips; i++) {
           const y0 = 1.0 + i * h;
@@ -611,21 +610,24 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
           ext.box(
             { x: a, y: y0, z: Math.min(zo, z1) },
             { x: b, y: y0 + h, z: Math.max(zo, z1) },
-            blue ? C.blue : i < 5 && proud ? C.rib : C.body,
-            [...skip],
+            blue ? C.blue : i < 3 && proud ? C.rib : C.body,
+            outerOnly,
+            99,
           );
         }
       }
-      box(ext, a, b, WIN_HI, 3.08, zi, zo, C.smooth ? C.body : C.band);
-      box(ext, a, b, 3.08, SHOULDER, zi, zo, blue && !C.smooth ? C.blue : C.body);
+      box(ext, a, b, WIN_HI, 3.08, zi, zo, C.smooth ? C.body : C.band, 99, outerOnly);
+      box(ext, a, b, 3.08, SHOULDER, zi, zo, blue && !C.smooth ? C.blue : C.body, 99, outerOnly);
       const pillar = C.smooth ? C.body : C.band;
-      for (let m = a; m <= b; m += pitch) box(ext, m - post, m + post, WIN_LO, WIN_HI, zi, zo, pillar);
-      box(ext, b - post, b + post, WIN_LO, WIN_HI, zi, zo, pillar);
-      box(glass, a, b, WIN_LO, WIN_HI, side * (W - 0.03) - 0.005, side * (W - 0.03) + 0.005, C.body);
+      for (let m = a; m <= b; m += pitch) box(ext, m - post, m + post, WIN_LO, WIN_HI, zi, zo, pillar, 99, sideSkip);
+      box(ext, b - post, b + post, WIN_LO, WIN_HI, zi, zo, pillar, 99, sideSkip);
+      // One double-sided pane per window span instead of a 6-faced box: avoids 6x transparent overdraw.
+      const gz = side * (W - 0.03);
+      glass.quad(new Vector3(a, WIN_LO, gz), new Vector3(b, WIN_LO, gz), new Vector3(b, WIN_HI, gz), new Vector3(a, WIN_HI, gz), C.body);
       // Black rubber seals around every pane, standing a little proud of the glass.
       const seal0 = side * (W - 0.035);
       const seal1 = side * (W + 0.004);
-      const seal = (x0: number, x1: number, y0: number, y1: number) => box(ext, x0, x1, y0, y1, Math.min(seal0, seal1), Math.max(seal0, seal1), C.mask);
+      const seal = (x0: number, x1: number, y0: number, y1: number) => box(ext, x0, x1, y0, y1, Math.min(seal0, seal1), Math.max(seal0, seal1), C.mask, 99, outerOnly);
       seal(a, b, WIN_LO, WIN_LO + 0.04);
       seal(a, b, WIN_HI - 0.04, WIN_HI);
       const posts: number[] = [];
@@ -637,21 +639,21 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
       }
     }
     for (const d of stock.doors) {
-      box(ext, d - DOOR_HALF_W, d + DOOR_HALF_W, DOOR_TOP, SHOULDER, zi, zo, C.blue);
+      box(ext, d - DOOR_HALF_W, d + DOOR_HALF_W, DOOR_TOP, SHOULDER, zi, zo, C.blue, 99, outerOnly);
       // Dark door frame.
-      for (const e of [-1, 1]) box(ext, d + e * DOOR_HALF_W - 0.05, d + e * DOOR_HALF_W + 0.05, 1.0, DOOR_TOP, zo - side * 0.06, zo + side * 0.02, C.band);
+      for (const e of [-1, 1]) box(ext, d + e * DOOR_HALF_W - 0.05, d + e * DOOR_HALF_W + 0.05, 1.0, DOOR_TOP, zo - side * 0.06, zo + side * 0.02, C.band, 99, ['py', 'ny', inner]);
     }
     // The black windshield mask wraps a short way onto the cab sides, at the train's ends and either side of a coupling.
-    const mask = (x0: number, x1: number) => box(ext, x0, x1, WIN_LO, 3.08, Math.min(zo, zo + side * 0.014), Math.max(zo, zo + side * 0.014), C.mask);
+    const mask = (x0: number, x1: number) => box(ext, x0, x1, WIN_LO, 3.08, Math.min(zo, zo + side * 0.014), Math.max(zo, zo + side * 0.014), C.mask, 99, outerOnly);
     // On the C30 the cab's side stays white, with its own tall dark window and a smaller one in the cab door behind it.
     const cabSide = (front: number, back: number) => {
       if (!C.smooth) { mask(front, back); return; }
       const z0 = Math.min(zo, zo + side * 0.014);
       const z1 = Math.max(zo, zo + side * 0.014);
       const dir = Math.sign(back - front);
-      box(ext, front, back, WIN_LO - 0.02, 3.1, z0, z1, C.body);
+      box(ext, front, back, WIN_LO - 0.02, 3.1, z0, z1, C.body, 99, outerOnly);
       const pane = (from: number, to: number, y0: number, y1: number) =>
-        box(ext, front + dir * from, front + dir * to, y0, y1, Math.min(zo, zo + side * 0.02), Math.max(zo, zo + side * 0.02), C.mask);
+        box(ext, front + dir * from, front + dir * to, y0, y1, Math.min(zo, zo + side * 0.02), Math.max(zo, zo + side * 0.02), C.mask, 99, outerOnly);
       pane(0.25, 0.95, 1.72, 3.0);
       pane(1.6, 2.15, 2.1, 2.95);
     };
@@ -662,8 +664,8 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
       const z0 = Math.min(zo, zo + side * 0.016);
       const z1 = Math.max(zo, zo + side * 0.016);
       for (const { a, b } of bodyPanels(stock)) {
-        box(ext, a, b, STRIPES.broad[0], STRIPES.broad[1], z0, z1, C.stripes[0]);
-        box(ext, a, b, STRIPES.narrow[0], STRIPES.narrow[1], z0, z1, C.stripes[1]);
+        box(ext, a, b, STRIPES.broad[0], STRIPES.broad[1], z0, z1, C.stripes[0], 99, outerOnly);
+        box(ext, a, b, STRIPES.narrow[0], STRIPES.narrow[1], z0, z1, C.stripes[1], 99, outerOnly);
       }
     }
   }
@@ -752,12 +754,23 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   const maps = s.artLayer(routeMapTexture());
   const posters = s.artLayer(cabinPosterTexture());
   const pole = (x: number, z: number, top: number, bottom = FLOOR) => {
-    const geo = new CylinderGeometry(I.poleRadius, I.poleRadius, top - bottom, 10);
+    const geo = new CylinderGeometry(I.poleRadius, I.poleRadius, top - bottom, 6, 1, true);
     b.geometry(geo, new Matrix4().setPosition(x, (bottom + top) / 2, z), C.yellow);
     geo.dispose();
   };
-  const tube = (points: Vector3[], radius = I.poleRadius, color = C.yellow) => {
-    const geo = new TubeGeometry(new CatmullRomCurve3(points, false, 'centripetal'), 14, radius, 8, false);
+  const straightRail = (from: Vector3, to: Vector3, radius = I.poleRadius, color = C.yellow) => {
+    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-4) return;
+    const geo = new CylinderGeometry(radius, radius, len, 6, 1, true);
+    const up = Math.abs(dy / len) > 0.99 ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0);
+    const m = new Matrix4().lookAt(from, to, up).multiply(new Matrix4().makeRotationX(Math.PI / 2));
+    m.setPosition((from.x + to.x) * 0.5, (from.y + to.y) * 0.5, (from.z + to.z) * 0.5);
+    b.geometry(geo, m, color);
+    geo.dispose();
+  };
+  const tube = (points: Vector3[], radius = I.poleRadius, color = C.yellow, segs = 6, radial = 5) => {
+    const geo = new TubeGeometry(new CatmullRomCurve3(points, false, 'centripetal'), segs, radius, radial, false);
     b.geometry(geo, null, color); geo.dispose();
   };
   /** A flat picture facing into the car from the wall at `side`, or from a cab bulkhead facing along x. */
@@ -770,26 +783,27 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   const cabX = CAB_X;
   const WALL_TOP = 3.05;
 
-  box(floor, -cabX, cabX, FLOOR - 0.05, FLOOR, -inner, inner, C.floor);
+  box(floor, -cabX, cabX, FLOOR - 0.05, FLOOR, -inner, inner, C.floor, 4, ['ny']);
 
   // Wall lining with window reveals.
   for (const side of [-1, 1]) {
     const z0 = side * (inner - 0.02);
     const z1 = side * inner;
+    const outFace: BoxFace = side > 0 ? 'pz' : 'nz';
     for (const [a0, b0] of wallSegments(stock)) {
       const a = Math.max(a0, -cabX);
       const bb = Math.min(b0, cabX);
       if (bb <= a) continue;
-      box(b, a, bb, FLOOR, WIN_LO, z0, z1, C.lining);
-      box(b, a, bb, WIN_HI, WALL_TOP - 0.09, z0, z1, C.lining);
+      box(b, a, bb, FLOOR, WIN_LO, z0, z1, C.lining, 4, [outFace, 'ny']);
+      box(b, a, bb, WIN_HI, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace]);
       // Line map strip above the windows.
-      box(maps, a, bb, WALL_TOP - 0.09, WALL_TOP, z0, z1, rgb(0xffffff));
-      for (let m = a; m <= bb; m += 3.2) box(b, m - 0.1, m + 0.1, WIN_LO, WIN_HI, side * (inner - 0.08), z1, C.mullion);
+      box(maps, a, bb, WALL_TOP - 0.09, WALL_TOP, z0, z1, rgb(0xffffff), 4, [outFace, 'py', 'ny']);
+      for (let m = a; m <= bb; m += 3.2) box(b, m - 0.1, m + 0.1, WIN_LO, WIN_HI, side * (inner - 0.08), z1, C.mullion, 99, [outFace]);
       // A slim window sill, clear of the side seats' backs.
-      box(b, a, bb, WIN_LO - 0.03, WIN_LO, side * (inner - 0.08), z1, C.mullion);
+      box(b, a, bb, WIN_LO - 0.03, WIN_LO, side * (inner - 0.08), z1, C.mullion, 99, [outFace, 'ny']);
     }
     for (const d of stock.doors) {
-      box(b, d - DOOR_HALF_W, d + DOOR_HALF_W, DOOR_TOP, WALL_TOP, z0, z1, C.lining);
+      box(b, d - DOOR_HALF_W, d + DOOR_HALF_W, DOOR_TOP, WALL_TOP, z0, z1, C.lining, 99, [outFace]);
     }
   }
 
@@ -798,7 +812,7 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   for (const d of stock.doors) {
     for (const jx of [-1, 1]) {
       for (const side of [-1, 1]) {
-        const col = new CylinderGeometry(I.columnRadius, I.columnRadius, WALL_TOP - FLOOR, 20, 1, true);
+        const col = new CylinderGeometry(I.columnRadius, I.columnRadius, WALL_TOP - FLOOR, 8, 1, true);
         columns.geometry(col, new Matrix4().setPosition(d + jx * (DOOR_HALF_W + I.columnRadius), (FLOOR + WALL_TOP) / 2, side * (inner - I.columnRadius)), rgb(0xffffff), true);
         col.dispose();
       }
@@ -812,15 +826,21 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     roofArc(b, cx, 3.42 - r, r, 0.515, halfLength * 2 - 0.2, C.ceiling);
     const x0 = Math.max(cx - halfLength + 0.3, -cabX);
     const x1 = Math.min(cx + halfLength - 0.3, cabX);
+    if (x0 < x1) {
+      // Continuous ceiling panel and side ventilation strips per section instead of 70 segmented boxes.
+      box(b, x0, x1, I.ceilingPanelY, I.ceilingPanelY + I.ceilingSeam, -I.ceilingPanelWidth / 2, I.ceilingPanelWidth / 2, rgb(0xd5d8d6), 99, ['py', 'px', 'nx']);
+      for (const side of [-1, 1]) {
+        const outFace: BoxFace = side > 0 ? 'pz' : 'nz';
+        box(b, x0, x1, I.ventilationY, I.ventilationY + I.ventilationWidth, side * (inner - I.ceilingSeam), side * inner, rgb(0x7c898f), 99, [outFace, 'px', 'nx']);
+      }
+    }
     for (let x = x0; x < x1; x += I.lightPitch) {
       const end = Math.min(x + I.lightLength, x1);
-      box(b, x, end, I.ceilingPanelY, I.ceilingPanelY + I.ceilingSeam, -I.ceilingPanelWidth / 2, I.ceilingPanelWidth / 2, rgb(0xd5d8d6));
-      box(b, x, x + I.ceilingSeam, I.ceilingPanelY - I.ceilingSeam, I.ceilingPanelY, -inner, inner, rgb(0x9ca7ad));
+      box(b, x, x + I.ceilingSeam, I.ceilingPanelY - I.ceilingSeam, I.ceilingPanelY, -inner, inner, rgb(0x9ca7ad), 99, ['py', 'pz', 'nz']);
       for (const side of [-1, 1]) {
         const z = side * I.lightZ;
-        box(b, x, end, I.lightY, I.lightY + I.ceilingSeam * 3, z - I.lightWidth / 2 - I.ceilingSeam, z + I.lightWidth / 2 + I.ceilingSeam, rgb(0x89969e));
-        box(s.unlit, x + I.ceilingSeam, end - I.ceilingSeam, I.lightY - I.ceilingSeam, I.lightY, z - I.lightWidth / 2, z + I.lightWidth / 2, rgb(0xf3f7f5));
-        box(b, x, end, I.ventilationY, I.ventilationY + I.ventilationWidth, side * (inner - I.ceilingSeam), side * inner, rgb(0x7c898f));
+        box(b, x, end, I.lightY, I.lightY + I.ceilingSeam * 3, z - I.lightWidth / 2 - I.ceilingSeam, z + I.lightWidth / 2 + I.ceilingSeam, rgb(0x89969e), 99, ['py']);
+        box(s.unlit, x + I.ceilingSeam, end - I.ceilingSeam, I.lightY - I.ceilingSeam, I.lightY, z - I.lightWidth / 2, z + I.lightWidth / 2, rgb(0xf3f7f5), 99, ['py']);
       }
     }
   }
@@ -832,14 +852,15 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   const pleat = scale(C.gangway, 0.78);
   for (const gx of stock.articulations) {
     for (const side of [-1, 1]) {
-      box(b, gx - 0.3, gx + 0.3, FLOOR, TRAIN_ROOF - 0.12, side * (inner - 0.3), side * inner, C.gangway);
+      const outFace: BoxFace = side > 0 ? 'pz' : 'nz';
+      box(b, gx - 0.3, gx + 0.3, FLOOR, TRAIN_ROOF - 0.12, side * (inner - 0.3), side * inner, C.gangway, 99, [outFace, 'py', 'ny']);
       for (let x = gx - 0.3 + I.pleatPitch / 2; x < gx + 0.3; x += I.pleatPitch) {
-        box(b, x - 0.012, x + 0.012, FLOOR, TRAIN_ROOF - 0.5, side * (inner - 0.32), side * (inner - 0.3), pleat);
+        box(b, x - 0.012, x + 0.012, FLOOR, TRAIN_ROOF - 0.5, side * (inner - 0.32), side * (inner - 0.3), pleat, 99, [outFace, 'py', 'ny']);
       }
     }
-    box(b, gx - 0.3, gx + 0.3, TRAIN_ROOF - 0.5, TRAIN_ROOF - 0.12, -inner, inner, C.gangway);
+    box(b, gx - 0.3, gx + 0.3, TRAIN_ROOF - 0.5, TRAIN_ROOF - 0.12, -inner, inner, C.gangway, 99, ['py', 'pz', 'nz']);
     for (const [radius, y, color] of [[I.turntableRadius, 0.003, rgb(0x6c7277)], [I.turntableRadius - 0.05, 0.005, rgb(0xb7bcbf)]] as const) {
-      const plate = new CylinderGeometry(radius, radius, 0.004, 32);
+      const plate = new CylinderGeometry(radius, radius, 0.004, 16);
       b.geometry(plate, new Matrix4().setPosition(gx, FLOOR + y, 0), color);
       plate.dispose();
     }
@@ -883,17 +904,12 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   const za = I.seatAisle;
   const zw = inner - I.seatEdge;
   const padWidth = (zw - za) / 2 - I.seatEdge;
-  // One segment per rounded edge: a chamfer at this radius reads as a curve, at a third of the vertices.
-  // RoundedBoxGeometry comes without an index already; asking for one more copy only logs a warning per cushion.
-  const rounded = (x: number, y: number, z: number, r = I.seatRadius) => {
-    const geo = new RoundedBoxGeometry(x, y, z, 1, r);
-    return geo.index ? geo.toNonIndexed() : geo;
-  };
-  const cushion = rounded(I.cushionDepth, I.cushionHeight, padWidth);
-  const backrest = rounded(I.backThickness, I.backHeight, padWidth);
-  const shell = rounded(I.shellThickness, I.backHeight + I.seatRadius, padWidth + I.seatEdge, I.shellThickness / 2);
-  const sideCushion = rounded(I.sideWidth, I.cushionHeight, I.sideDepth);
-  const sideBack = rounded(I.sideWidth, I.sideBackHeight, I.backThickness);
+  // Crisp low-poly seat pads: 12 triangles per pad instead of 250 from RoundedBoxGeometry (~80 000 tris saved per train).
+  const cushion = new BoxGeometry(I.cushionDepth, I.cushionHeight, padWidth);
+  const backrest = new BoxGeometry(I.backThickness, I.backHeight, padWidth);
+  const shell = new BoxGeometry(I.shellThickness, I.backHeight + I.seatRadius, padWidth + I.seatEdge);
+  const sideCushion = new BoxGeometry(I.sideWidth, I.cushionHeight, I.sideDepth);
+  const sideBack = new BoxGeometry(I.sideWidth, I.sideBackHeight, I.backThickness);
   const seats = cabinSeatLayout(style);
   for (let i = 0; i < seats.length; i++) {
     if (i % 40 === 0) yield;
@@ -906,24 +922,25 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     if (kind === 'facing') {
       const bx = x - fx * I.backOffset;
       const aisle = Math.abs(z) < (za + zw) / 2;
-      box(b, x - I.cushionDepth / 2, x + I.cushionDepth / 2, FLOOR + I.pedestalHeight, pan, z - (padWidth + I.seatEdge) / 2, z + (padWidth + I.seatEdge) / 2, C.shell);
+      box(b, x - I.cushionDepth / 2, x + I.cushionDepth / 2, FLOOR + I.pedestalHeight, pan, z - (padWidth + I.seatEdge) / 2, z + (padWidth + I.seatEdge) / 2, C.shell, 99, ['py']);
       cushions.geometry(cushion, new Matrix4().setPosition(x, FLOOR + I.cushionY, z), seatColor);
       back.geometry(backrest, new Matrix4().makeRotationZ(fx * I.backLean).setPosition(bx, FLOOR + I.backY, z), fabric, true);
       b.geometry(shell, new Matrix4().makeRotationZ(fx * I.backLean).setPosition(bx - fx * I.shellOffset, FLOOR + I.backY, z), C.shell);
       if (aisle) {
         // One pedestal under the pair, and a bowed yellow grip along the aisle edge of the backrest.
         const pz = side * (za + zw) / 2;
-        box(b, x - I.pedestalWidth / 2, x + I.pedestalWidth / 2, FLOOR, FLOOR + I.pedestalHeight, pz - I.pedestalWidth / 2, pz + I.pedestalWidth / 2, C.shell);
+        box(b, x - I.pedestalWidth / 2, x + I.pedestalWidth / 2, FLOOR, FLOOR + I.pedestalHeight, pz - I.pedestalWidth / 2, pz + I.pedestalWidth / 2, C.shell, 99, ['py', 'ny']);
         tube([
           new Vector3(bx, FLOOR + I.backY - I.seatHandleHeight, side * za),
           new Vector3(bx - fx * I.seatRadius, FLOOR + I.backY, side * (za - I.seatRadius)),
           new Vector3(bx, FLOOR + I.backY + I.seatHandleHeight, side * za),
-        ]);
+        ], I.poleRadius, C.yellow, 2, 4);
       }
     } else {
       const pitch = SEAT_LAYOUT.sidePitch;
-      box(b, x - pitch / 2, x + pitch / 2, FLOOR, FLOOR + I.plinthHeight, side * (inner - I.plinthDepth), side * inner, C.plinth);
-      box(b, x - I.sideWidth / 2, x + I.sideWidth / 2, FLOOR + I.plinthHeight, pan, side * (zw - I.sideDepth + 0.05), side * zw, C.shell);
+      const wallFace: BoxFace = side > 0 ? 'pz' : 'nz';
+      box(b, x - pitch / 2, x + pitch / 2, FLOOR, FLOOR + I.plinthHeight, side * (inner - I.plinthDepth), side * inner, C.plinth, 99, ['py', 'ny', wallFace]);
+      box(b, x - I.sideWidth / 2, x + I.sideWidth / 2, FLOOR + I.plinthHeight, pan, side * (zw - I.sideDepth + 0.05), side * zw, C.shell, 99, ['py', wallFace]);
       cushions.geometry(sideCushion, new Matrix4().setPosition(x, FLOOR + I.cushionY, z), seatColor);
       back.geometry(sideBack, new Matrix4().makeRotationX(side * I.sideBackLean).setPosition(x, FLOOR + I.sideBackY, side * (inner - I.sideBackZ)), fabric, true);
     }
@@ -935,7 +952,7 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   for (const bay of seatBays(style)) {
     if (bay.b - bay.a < 1) continue;
     const z = bay.side * bay.z;
-    tube([new Vector3(bay.a, I.railY, z), new Vector3((bay.a + bay.b) / 2, I.railY, z), new Vector3(bay.b, I.railY, z)]);
+    straightRail(new Vector3(bay.a, I.railY, z), new Vector3(bay.b, I.railY, z));
     if (bay.z > za && bay.b - bay.a > 2) pole((bay.a + bay.b) / 2, bay.side * (bay.z - 0.05), I.railY);
   }
   // Flex areas: a lean bar out from the wall with a lower bar below it, and a pictogram plate.
@@ -948,10 +965,10 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     tube([
       new Vector3(a + 0.05, y, wall), new Vector3(a + 0.18, y, out), new Vector3(mid, y, out),
       new Vector3(e - 0.18, y, out), new Vector3(e - 0.05, y, wall),
-    ]);
-    tube([new Vector3(a + 0.3, low, out), new Vector3(mid, low, out), new Vector3(e - 0.3, low, out)]);
-    for (const sx of [a + 0.3, e - 0.3]) tube([new Vector3(sx, low, out), new Vector3(sx, (low + y) / 2, out), new Vector3(sx, y, out)]);
-    tube([new Vector3(a, I.railY, side * 0.8), new Vector3(mid, I.railY, side * 0.8), new Vector3(e, I.railY, side * 0.8)]);
+    ], I.poleRadius, C.yellow, 4, 4);
+    straightRail(new Vector3(a + 0.3, low, out), new Vector3(e - 0.3, low, out));
+    for (const sx of [a + 0.3, e - 0.3]) straightRail(new Vector3(sx, low, out), new Vector3(sx, y, out));
+    straightRail(new Vector3(a, I.railY, side * 0.8), new Vector3(e, I.railY, side * 0.8));
     const u = side * 0.2;
     const sy = FLOOR + I.flexSignY;
     const face = side * (inner - 0.021);
@@ -963,10 +980,11 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     // Paired overhead U rails and full-height poles at the aisle ends of the glass screens.
     for (const dx of [-0.76, 0.76]) {
       for (const z of [-za, za]) pole(d + dx, z, I.railY);
-      tube([new Vector3(d + dx, I.railY + I.seatRadius, -za), new Vector3(d + dx, I.railY, 0), new Vector3(d + dx, I.railY + I.seatRadius, za)]);
+      tube([new Vector3(d + dx, I.railY + I.seatRadius, -za), new Vector3(d + dx, I.railY, 0), new Vector3(d + dx, I.railY + I.seatRadius, za)], I.poleRadius, C.yellow, 4, 4);
     }
     for (const side of [-1, 1]) {
-      box(b, d - DOOR_HALF_W, d + DOOR_HALF_W, FLOOR, FLOOR + I.thresholdHeight, side * (inner - I.thresholdDepth), side * inner, rgb(0x979fa4));
+      const wallFace: BoxFace = side > 0 ? 'pz' : 'nz';
+      box(b, d - DOOR_HALF_W, d + DOOR_HALF_W, FLOOR, FLOOR + I.thresholdHeight, side * (inner - I.thresholdDepth), side * inner, rgb(0x979fa4), 99, ['ny', wallFace]);
       // A grab handle standing off the aisle face of each door column.
       for (const jx of [-1, 1]) {
         const cx = d + jx * (DOOR_HALF_W + I.columnRadius);
@@ -974,7 +992,7 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
         const grip = side * (inner - 2 * I.columnRadius - I.gripOut);
         const lo = FLOOR + I.gripLow, hi = FLOOR + I.gripHigh;
         pole(cx, grip, hi, lo);
-        for (const y of [lo + 0.04, hi - 0.04]) box(b, cx - 0.025, cx + 0.025, y - 0.025, y + 0.025, face, grip, C.mullion);
+        for (const y of [lo + 0.04, hi - 0.04]) box(b, cx - 0.025, cx + 0.025, y - 0.025, y + 0.025, face, grip, C.mullion, 99, [wallFace]);
       }
       // The passenger-information poster, on the aisle side of the column beside the door, above the
       // seat backs, where nothing hides it from the doorway or the aisle. One column per side, alternating.
@@ -983,7 +1001,7 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
       const zf = side * (inner - 2 * I.columnRadius - 0.012);
       const [x0, x1] = side > 0 ? [xc + I.posterWidth / 2, xc - I.posterWidth / 2] : [xc - I.posterWidth / 2, xc + I.posterWidth / 2];
       const y0 = I.posterY - I.posterHeight / 2, y1 = I.posterY + I.posterHeight / 2;
-      box(b, xc - I.posterWidth / 2 - I.ceilingSeam, xc + I.posterWidth / 2 + I.ceilingSeam, y0 - I.ceilingSeam, y1 + I.ceilingSeam, Math.min(zf, zf + side * 0.02), Math.max(zf, zf + side * 0.02), C.mullion);
+      box(b, xc - I.posterWidth / 2 - I.ceilingSeam, xc + I.posterWidth / 2 + I.ceilingSeam, y0 - I.ceilingSeam, y1 + I.ceilingSeam, Math.min(zf, zf + side * 0.02), Math.max(zf, zf + side * 0.02), C.mullion, 99, [wallFace]);
       const face = zf - side * 0.003;
       picture(posters, [new Vector3(x0, y0, face), new Vector3(x1, y0, face), new Vector3(x1, y1, face), new Vector3(x0, y1, face)]);
     }
@@ -1029,10 +1047,11 @@ function glassPanels(glass: MeshBuilder, b: MeshBuilder, C: Palette, stock: Stoc
       const x0 = d + e * 0.74;
       const x1 = d + e * 0.78;
       for (const side of [-1, 1]) {
-        box(glass, x0, x1, FLOOR + 0.05, 2.85, Math.min(side * 0.78, side * inner), Math.max(side * 0.78, side * inner), C.body);
-        box(b, x0 - I.screenInset, x1 + I.screenInset, FLOOR, FLOOR + I.pedestalHeight, side * 0.78, side * inner, C.mullion);
-        const rail = new CylinderGeometry(I.poleRadius, I.poleRadius, I.railY - FLOOR, 10);
-        b.geometry(rail, new Matrix4().setPosition((x0 + x1) / 2, (FLOOR + I.railY) / 2, side * 0.78), C.yellow);
+        const gx = (x0 + x1) * 0.5;
+        glass.quad(new Vector3(gx, FLOOR + 0.05, side * 0.78), new Vector3(gx, FLOOR + 0.05, side * inner), new Vector3(gx, 2.85, side * inner), new Vector3(gx, 2.85, side * 0.78), C.body);
+        box(b, x0 - I.screenInset, x1 + I.screenInset, FLOOR, FLOOR + I.pedestalHeight, side * 0.78, side * inner, C.mullion, 99, ['ny']);
+        const rail = new CylinderGeometry(I.poleRadius, I.poleRadius, I.railY - FLOOR, 6, 1, true);
+        b.geometry(rail, new Matrix4().setPosition(gx, (FLOOR + I.railY) / 2, side * 0.78), C.yellow);
         rail.dispose();
       }
     }

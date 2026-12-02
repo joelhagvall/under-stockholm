@@ -74,7 +74,7 @@ class StaticBox implements StaticCollider {
  * boxes, the commuter trains' among them, cost more than all the rest of a frame on a slow phone. Only those within
  * `reach` of the player along x are on (`Physics.focus`); `bucket` is how coarsely they are listed by x.
  */
-export const FOCUS = { reach: 1500, bucket: 250 };
+export const FOCUS = { reach: 1050, bucket: 150 };
 
 /**
  * Thin wrapper over a Rapier world. No dynamic bodies: static geometry, hand-moved train colliders and a character.
@@ -142,14 +142,26 @@ export class Physics {
    * stays among the same buckets; a teleport switches the few thousand boxes it passes from one end to the other.
    */
   focus(x: number): void {
-    const range: [number, number] = [Math.floor((x - FOCUS.reach) / FOCUS.bucket), Math.floor((x + FOCUS.reach) / FOCUS.bucket)];
+    const r0 = Math.floor((x - FOCUS.reach) / FOCUS.bucket);
+    const r1 = Math.floor((x + FOCUS.reach) / FOCUS.bucket);
     const was = this.range;
-    if (was && was[0] === range[0] && was[1] === range[1]) return;
-    this.range = range;
-    const inRange = (k: number) => k >= range[0] && k <= range[1];
-    // The buckets whose boxes may change: all at the first focus, else those that left the range or came into it.
-    const keys = was ? [...new Set([...this.keysOf(was), ...this.keysOf(range)])].filter((k) => inRange(k) !== (k >= was[0] && k <= was[1])) : [...this.buckets.keys()];
-    for (const k of keys) for (const b of this.buckets.get(k) ?? []) this.place(b);
+    if (was && was[0] === r0 && was[1] === r1) return;
+    this.range = [r0, r1];
+    if (!was) {
+      for (const set of this.buckets.values()) for (const b of set) this.place(b);
+      return;
+    }
+    // Buckets that left the range, then buckets that entered it.
+    for (let k = was[0]; k <= was[1]; k++) {
+      if (k >= r0 && k <= r1) continue;
+      const set = this.buckets.get(k);
+      if (set) for (const b of set) this.place(b);
+    }
+    for (let k = r0; k <= r1; k++) {
+      if (k >= was[0] && k <= was[1]) continue;
+      const set = this.buckets.get(k);
+      if (set) for (const b of set) this.place(b);
+    }
   }
 
   /** Lists a moved box again under the buckets it reaches now. */
@@ -162,12 +174,6 @@ export class Physics {
   step(dt: number): void {
     this.world.timestep = dt;
     this.world.step();
-  }
-
-  private keysOf([a, b]: [number, number]): number[] {
-    const out: number[] = [];
-    for (let k = a; k <= b; k++) out.push(k);
-    return out;
   }
 
   /** On or off by whether any of its buckets is in range. */

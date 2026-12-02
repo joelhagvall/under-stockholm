@@ -1,17 +1,17 @@
 {
-  "at": "2026-12-01T05:23:42.971Z",
-  "commit": "45a4bf5",
+  "at": "2026-12-02T07:18:15.335Z",
+  "commit": "4fe9450",
   "fps": {
     "desktop": {
       "T-Centralen, platform": {
         "fps": 60,
-        "p95": 16.7,
+        "p95": 16.8,
         "slow": 0,
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 2,
-        "calls": 109,
-        "triangles": 314155
+        "calls": 77,
+        "triangles": 99267
       },
       "Slussen, open air": {
         "fps": 60,
@@ -20,18 +20,18 @@
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 2,
-        "calls": 159,
-        "triangles": 668430
+        "calls": 110,
+        "triangles": 178568
       },
       "Gamla stan, over the water": {
         "fps": 60,
-        "p95": 16.7,
+        "p95": 16.8,
         "slow": 0,
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 2,
-        "calls": 181,
-        "triangles": 841949
+        "calls": 120,
+        "triangles": 245947
       },
       "City passage, rush hour": {
         "fps": 60,
@@ -40,8 +40,8 @@
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 2,
-        "calls": 49,
-        "triangles": 483539
+        "calls": 43,
+        "triangles": 180269
       },
       "Kista": {
         "fps": 60,
@@ -50,18 +50,18 @@
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 2,
-        "calls": 78,
-        "triangles": 216977
+        "calls": 53,
+        "triangles": 85255
       },
       "Odenplan, the street": {
         "fps": 60,
-        "p95": 16.8,
+        "p95": 16.7,
         "slow": 0,
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 2,
-        "calls": 96,
-        "triangles": 342377
+        "calls": 50,
+        "triangles": 125035
       },
       "A minute aboard": {
         "fps": 60,
@@ -70,8 +70,8 @@
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 2,
-        "calls": 136,
-        "triangles": 848933
+        "calls": 101,
+        "triangles": 186981
       },
       "Riding out to Akalla": {
         "fps": 60,
@@ -80,18 +80,18 @@
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 2,
-        "calls": 21,
-        "triangles": 78232
+        "calls": 13,
+        "triangles": 21192
       },
       "Riding out to Hässelby": {
         "fps": 60,
-        "p95": 16.8,
+        "p95": 16.7,
         "slow": 0,
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 2,
-        "calls": 116,
-        "triangles": 390819
+        "calls": 72,
+        "triangles": 143103
       },
       "Sollentuna, commuter platform": {
         "fps": 60,
@@ -100,8 +100,8 @@
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 2,
-        "calls": 61,
-        "triangles": 238746
+        "calls": 40,
+        "triangles": 132510
       },
       "Riding the commuter train to Södertälje": {
         "fps": 60,
@@ -110,8 +110,8 @@
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 2,
-        "calls": 97,
-        "triangles": 121094
+        "calls": 61,
+        "triangles": 73408
       }
     },
     "phone": {
@@ -122,18 +122,18 @@
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 1.5,
-        "calls": 92,
-        "triangles": 314061
+        "calls": 72,
+        "triangles": 99253
       },
       "Slussen, open air": {
-        "fps": 57,
-        "p95": 16.8,
-        "slow": 5,
-        "worst": 50,
+        "fps": 60,
+        "p95": 16.7,
+        "slow": 0,
+        "worst": 17,
         "hitches": 0,
         "pixelRatio": 1.5,
-        "calls": 123,
-        "triangles": 668084
+        "calls": 103,
+        "triangles": 178444
       },
       "Gamla stan, over the water": {
         "fps": 60,
@@ -142,18 +142,18 @@
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 1.5,
-        "calls": 149,
-        "triangles": 840123
+        "calls": 117,
+        "triangles": 245615
       },
       "City passage, rush hour": {
         "fps": 60,
-        "p95": 16.8,
-        "slow": 1,
+        "p95": 16.7,
+        "slow": 0,
         "worst": 33,
         "hitches": 0,
         "pixelRatio": 1.5,
-        "calls": 45,
-        "triangles": 481669
+        "calls": 38,
+        "triangles": 179597
       },
       "Kista": {
         "fps": 60,
@@ -162,48 +162,48 @@
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 1.5,
-        "calls": 75,
-        "triangles": 216911
+        "calls": 53,
+        "triangles": 85255
       },
       "Odenplan, the street": {
-        "fps": 59,
-        "p95": 16.7,
-        "slow": 1,
-        "worst": 50,
+        "fps": 60,
+        "p95": 16.8,
+        "slow": 0,
+        "worst": 17,
         "hitches": 0,
         "pixelRatio": 1.5,
-        "calls": 94,
-        "triangles": 342373
+        "calls": 50,
+        "triangles": 125035
       },
       "A minute aboard": {
         "fps": 60,
         "p95": 16.7,
         "slow": 0,
-        "worst": 50,
-        "hitches": 0,
-        "pixelRatio": 1.5,
-        "calls": 132,
-        "triangles": 848903
-      },
-      "Riding out to Akalla": {
-        "fps": 60,
-        "p95": 16.8,
-        "slow": 0,
         "worst": 33,
         "hitches": 0,
         "pixelRatio": 1.5,
-        "calls": 20,
-        "triangles": 78230
+        "calls": 100,
+        "triangles": 186957
       },
-      "Riding out to Hässelby": {
+      "Riding out to Akalla": {
         "fps": 60,
         "p95": 16.7,
         "slow": 0,
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 1.5,
-        "calls": 115,
-        "triangles": 390817
+        "calls": 13,
+        "triangles": 21192
+      },
+      "Riding out to Hässelby": {
+        "fps": 60,
+        "p95": 16.8,
+        "slow": 0,
+        "worst": 17,
+        "hitches": 0,
+        "pixelRatio": 1.5,
+        "calls": 72,
+        "triangles": 143103
       },
       "Sollentuna, commuter platform": {
         "fps": 60,
@@ -212,38 +212,38 @@
         "worst": 17,
         "hitches": 0,
         "pixelRatio": 1.5,
-        "calls": 58,
-        "triangles": 238680
+        "calls": 40,
+        "triangles": 132510
       },
       "Riding the commuter train to Södertälje": {
         "fps": 60,
-        "p95": 16.8,
-        "slow": 1,
-        "worst": 33,
+        "p95": 16.7,
+        "slow": 0,
+        "worst": 17,
         "hitches": 0,
         "pixelRatio": 1.5,
-        "calls": 97,
-        "triangles": 121094
+        "calls": 61,
+        "triangles": 73408
       }
     }
   },
   "load": {
     "desktop": {
-      "downloadS": 0.15530000007152558,
-      "bytes": 1108255,
+      "downloadS": 0.1477999999523163,
+      "bytes": 1111189,
       "wasmBytes": 652517,
-      "wasmDoneS": 0.15530000007152558,
-      "compileS": 0.0895,
-      "readyS": 1.604,
+      "wasmDoneS": 0.1477999999523163,
+      "compileS": 0.17639999997615813,
+      "readyS": 1.0611000000238417,
       "stages": {
-        "loading screen": 1.5378000000715255,
-        "models": 0.285,
-        "world": 0.5081999999284744,
-        "physics attachment": 0.0008999999761581421,
-        "trains": 0.081,
-        "scene setup": 0.15069999992847444,
-        "nearby world": 0.3605999999046326,
-        "first render": 0.10829999995231629
+        "loading screen": 0.9828999999761582,
+        "models": 0.0955,
+        "world": 0.4316999999284744,
+        "physics attachment": 0.0065,
+        "trains": 0.012200000047683715,
+        "scene setup": 0.12620000004768372,
+        "nearby world": 0.17769999992847443,
+        "first render": 0.09929999995231628
       },
       "measurement": {
         "mode": "debug",
@@ -252,21 +252,21 @@
       }
     },
     "phone": {
-      "downloadS": 7.421200000047683,
-      "bytes": 1108255,
+      "downloadS": 7.972,
+      "bytes": 1111189,
       "wasmBytes": 652517,
-      "wasmDoneS": 7.421200000047683,
-      "compileS": 6.468700000047684,
-      "readyS": 9.929899999976158,
+      "wasmDoneS": 7.972,
+      "compileS": 6.977700000047684,
+      "readyS": 8.8545,
       "stages": {
-        "loading screen": 6.241899999976158,
-        "models": 1.1123999999761582,
-        "world": 2.0201999999284745,
-        "physics attachment": 0.1432999999523163,
-        "trains": 0.3117999999523163,
-        "scene setup": 0.5628999999761581,
-        "nearby world": 1.7360999999046325,
-        "first render": 0.38189999997615814
+        "loading screen": 5.231200000047684,
+        "models": 0.3916000000238419,
+        "world": 1.5126999999284745,
+        "physics attachment": 0.13839999997615815,
+        "trains": 0.05390000009536743,
+        "scene setup": 0.36279999995231627,
+        "nearby world": 1.0152999999523162,
+        "first render": 0.29169999992847445
       },
       "measurement": {
         "mode": "debug",

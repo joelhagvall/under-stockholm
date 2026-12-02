@@ -86,26 +86,32 @@ export function* extrudeRockSteps(b: MeshBuilder, profile: ProfilePoint[], x0: n
   const seed = opts.seed;
   const grid: Vector3[][] = [];
   const disp: number[][] = [];
-  const scallopOffsets = profile.map((p) => rounds > 0 ? fbm3(p.y * 0.2, p.z * 0.2, 0, 2, seed + 3) * 1.5 : 0);
+  const smooth = !!opts.smooth;
+  const scallopOffsets = !smooth && rounds > 0 ? profile.map((p) => fbm3(p.y * 0.2, p.z * 0.2, 0, 2, seed + 3) * 1.5) : null;
 
   for (let i = 0; i <= segs; i++) {
     if (i > 0 && i % ROCK_STAGE === 0) yield;
     const x = x0 + ((x1 - x0) * i) / segs;
-    const endFade = smoothstep(0, 4, Math.min(x - x0, x1 - x));
+    const endFade = smooth ? 0 : smoothstep(0, 4, Math.min(x - x0, x1 - x));
     const ring: Vector3[] = [];
     const dr: number[] = [];
     for (let j = 0; j < profile.length; j++) {
       const p = profile[j];
+      if (smooth) {
+        ring.push(new Vector3(x, p.y, p.z));
+        dr.push(0);
+        continue;
+      }
       const fade = endFade * smoothstep(0, 1.2, p.y - bottom);
       const broad = (fbm3(x * 0.045, p.y * 0.07, p.z * 0.045, 3, seed) - 0.5) * 2;
       const medium = (fbm3(x * 0.48, p.y * 0.48, p.z * 0.48, 3, seed + 1) - 0.5) * 2;
       const fine = noise3(x * 1.4, p.y * 1.4, p.z * 1.4, seed + 2) - 0.5;
       let scallop = 0;
-      if (rounds > 0) {
+      if (scallopOffsets) {
         const t = (((x + scallopOffsets[j]) / rounds) % 1 + 1) % 1;
         scallop = t * t * 0.45;
       }
-      const raw = opts.smooth ? 0 : A * (0.25 + broad * 0.85) + medium * A * 0.8 + fine * 0.24 + scallop;
+      const raw = A * (0.25 + broad * 0.85) + medium * A * 0.8 + fine * 0.24 + scallop;
       const d = Math.max(-inset, Math.min(A * 1.6, raw)) * fade;
       ring.push(new Vector3(x, p.y + p.ny * d, p.z + p.nz * d));
       dr.push(d);
@@ -117,35 +123,46 @@ export function* extrudeRockSteps(b: MeshBuilder, profile: ProfilePoint[], x0: n
 
   const cols = profile.length;
   const normals: Vector3[][] = [];
-  const across = new Vector3();
-  for (let i = 0; i <= segs; i++) {
-    if (i > 0 && i % ROCK_STAGE === 0) yield;
-    const ring: Vector3[] = [];
-    for (let j = 0; j < cols; j++) {
-      const ip = grid[Math.min(segs, i + 1)][j];
-      const im = grid[Math.max(0, i - 1)][j];
-      const jp = grid[i][Math.min(cols - 1, j + 1)];
-      const jm = grid[i][Math.max(0, j - 1)];
-      ring.push(new Vector3().subVectors(ip, im).cross(across.subVectors(jp, jm)).normalize());
+  if (smooth) {
+    // Smooth walls keep the profile's exact analytical normals (facing inward), identical across every ring.
+    const ring = profile.map((p) => new Vector3(0, -p.ny, -p.nz));
+    for (let i = 0; i <= segs; i++) normals.push(ring);
+  } else {
+    const across = new Vector3();
+    for (let i = 0; i <= segs; i++) {
+      if (i > 0 && i % ROCK_STAGE === 0) yield;
+      const ring: Vector3[] = [];
+      for (let j = 0; j < cols; j++) {
+        const ip = grid[Math.min(segs, i + 1)][j];
+        const im = grid[Math.max(0, i - 1)][j];
+        const jp = grid[i][Math.min(cols - 1, j + 1)];
+        const jm = grid[i][Math.max(0, j - 1)];
+        ring.push(new Vector3().subVectors(ip, im).cross(across.subVectors(jp, jm)).normalize());
+      }
+      normals.push(ring);
     }
-    normals.push(ring);
   }
 
   // Recessed spots (deeper than their neighbours, or near the floor) get darker.
   const occlusion: number[][] = [];
-  for (let i = 0; i <= segs; i++) {
-    if (i > 0 && i % ROCK_STAGE === 0) yield;
-    const ring: number[] = [];
-    for (let j = 0; j < cols; j++) {
-      const d = disp[i][j];
-      const around =
-        (disp[Math.min(segs, i + 1)][j] + disp[Math.max(0, i - 1)][j] + disp[i][Math.min(cols - 1, j + 1)] + disp[i][Math.max(0, j - 1)]) / 4;
-      const cavity = Math.max(0, d - around);
-      const depth = A > 0 ? Math.max(0, d / A) : 0;
-      const floor = 0.62 + 0.38 * smoothstep(0, 1.6, profile[j].y - bottom);
-      ring.push(Math.max(0.4, (1 - 0.22 * depth - 1.6 * cavity) * floor));
+  if (smooth) {
+    const ring = profile.map((p) => Math.max(0.4, 0.62 + 0.38 * smoothstep(0, 1.6, p.y - bottom)));
+    for (let i = 0; i <= segs; i++) occlusion.push(ring);
+  } else {
+    for (let i = 0; i <= segs; i++) {
+      if (i > 0 && i % ROCK_STAGE === 0) yield;
+      const ring: number[] = [];
+      for (let j = 0; j < cols; j++) {
+        const d = disp[i][j];
+        const around =
+          (disp[Math.min(segs, i + 1)][j] + disp[Math.max(0, i - 1)][j] + disp[i][Math.min(cols - 1, j + 1)] + disp[i][Math.max(0, j - 1)]) / 4;
+        const cavity = Math.max(0, d - around);
+        const depth = A > 0 ? Math.max(0, d / A) : 0;
+        const floor = 0.62 + 0.38 * smoothstep(0, 1.6, profile[j].y - bottom);
+        ring.push(Math.max(0.4, (1 - 0.22 * depth - 1.6 * cavity) * floor));
+      }
+      occlusion.push(ring);
     }
-    occlusion.push(ring);
   }
   // Each grid vertex is shared by up to six triangles: paint it once, ring by ring as the triangles need it.
   const painted: RGB[][] = [];

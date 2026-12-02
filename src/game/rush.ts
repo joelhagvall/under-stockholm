@@ -120,6 +120,8 @@ export class RushHour {
   private wMin = 0;
   private wMax = 0;
   private lookKey = '';
+  private paintedKey = '';
+  private pendingConditions: CrowdConditions = { busy: 0, season: 'autumn', wet: false };
   private out: AudioOut | null = null;
   private murmur: { gain: GainNode; filters: BiquadFilterNode[] } | null = null;
   private murmurAt = 0;
@@ -142,7 +144,7 @@ export class RushHour {
     scene.add(this.mesh);
 
     // Silhouettes further off: a body and a head each, one draw for all.
-    this.far = new InstancedMesh(new CapsuleGeometry(0.5, 1, 3, 8), new MeshLambertMaterial({ color: 0xffffff }), R.background * 2);
+    this.far = new InstancedMesh(new CapsuleGeometry(0.5, 1, 1, 5), new MeshLambertMaterial({ color: 0xffffff }), R.background * 2);
     this.far.instanceMatrix.setUsage(DynamicDrawUsage);
     this.far.frustumCulled = false;
     this.far.name = 'rush-hour-far';
@@ -167,6 +169,13 @@ export class RushHour {
     const key = `${c.season}|${c.wet}|${c.storm ?? false}|${c.occasion ?? ''}|${c.past ?? false}`;
     if (key === this.lookKey) return;
     this.lookKey = key;
+    this.pendingConditions = c;
+  }
+
+  private ensurePainted(): void {
+    if (this.paintedKey === this.lookKey) return;
+    this.paintedKey = this.lookKey;
+    const c = this.pendingConditions;
     for (let i = 0; i < R.count; i++) {
       paintFigure(this.mesh, i, passengerLook(i, 7, c));
       this.carries[i] = carryFor(i, c);
@@ -204,6 +213,7 @@ export class RushHour {
     const pz = clamp(feet.z, this.zMin, this.zMax);
     this.wMin = Math.max(this.zMin, pz - R.window);
     this.wMax = Math.min(this.zMax, pz + R.window);
+    this.ensurePainted();
     if (!this.shown) this.fill();
     const moved = dt > 0 ? Math.hypot(feet.x - this.last.x, feet.z - this.last.z) / dt : 0;
     this.last.copy(feet);
@@ -417,15 +427,15 @@ export class RushHour {
     }
   }
 
-  private cell(z: number): number {
-    return clamp(Math.floor((z - this.wMin + 3) / CELL), 0, MAX_CELLS - 1);
-  }
-
   private buildGrid(): void {
     this.head.fill(-1);
+    const base = this.wMin - 3;
+    const maxC = MAX_CELLS - 1;
     for (let i = 0; i < R.count; i++) {
       if (this.state[i] !== WALKING) continue;
-      const c = this.cell(this.z[i]);
+      let c = Math.floor((this.z[i] - base) / CELL);
+      if (c < 0) c = 0;
+      else if (c > maxC) c = maxC;
       this.next[i] = this.head[c];
       this.head[c] = i;
     }
@@ -434,21 +444,29 @@ export class RushHour {
   /** Where each commuter wants to go: forward, a little to the right, around whoever is in the way. */
   private steer(dt: number, feet: Vector3): void {
     const busker = this.passage.busker;
+    const base = this.wMin - 3;
+    const maxC = MAX_CELLS - 1;
     for (let i = 0; i < R.count; i++) {
       if (this.state[i] !== WALKING) continue;
-      const [xl, xr] = this.lanes(this.z[i]);
+      const zi = this.z[i];
+      const xi = this.x[i];
+      const [xl, xr] = this.lanes(zi);
       const mid = (xl + xr) / 2;
       const half = (xr - xl) / 2;
       const d = this.dir[i];
       // Facing +z your right hand is toward -x: keep right, loosely.
-      let side = (mid - d * 0.3 * half + this.lane[i] * 0.45 * half - this.x[i]) * 0.5;
+      let side = (mid - d * 0.3 * half + this.lane[i] * 0.45 * half - xi) * 0.5;
       let clear = 1;
-      const c = this.cell(this.z[i]);
-      for (let cc = Math.max(0, c - 1); cc <= Math.min(MAX_CELLS - 1, c + 2); cc++) {
+      let c = Math.floor((zi - base) / CELL);
+      if (c < 0) c = 0;
+      else if (c > maxC) c = maxC;
+      const cLo = c > 0 ? c - 1 : 0;
+      const cHi = c + 2 < maxC ? c + 2 : maxC;
+      for (let cc = cLo; cc <= cHi; cc++) {
         for (let j = this.head[cc]; j >= 0; j = this.next[j]) {
           if (j === i) continue;
-          const ahead = (this.z[j] - this.z[i]) * d;
-          const across = this.x[j] - this.x[i];
+          const ahead = (this.z[j] - zi) * d;
+          const across = this.x[j] - xi;
           if (ahead <= 0 || ahead > 1.3 || Math.abs(across) > 0.55) continue;
           if (this.dir[j] === d) clear = Math.min(clear, (ahead - 0.5) / 0.8);
           else {
@@ -458,14 +476,14 @@ export class RushHour {
         }
       }
       // The player is in the way too, and people behind you want past.
-      const ahead = (feet.z - this.z[i]) * d;
-      const across = feet.x - this.x[i];
+      const ahead = (feet.z - zi) * d;
+      const across = feet.x - xi;
       if (ahead > 0 && ahead < 1.6 && Math.abs(across) < 0.6) {
         clear = Math.min(clear, (ahead - 0.55) / 0.8);
         side += across > 0 ? -0.7 : 0.7;
         this.blocked[i] += dt;
       } else this.blocked[i] = Math.max(0, this.blocked[i] - dt * 2);
-      if (Math.abs(busker.z - this.z[i]) < 1.5) side += (this.x[i] - busker.x > 0 ? 1 : -1) * 0.8;
+      if (Math.abs(busker.z - zi) < 1.5) side += (xi - busker.x > 0 ? 1 : -1) * 0.8;
       clear = clamp(clear, 0.05, 1);
       this.clear[i] = clear;
       const lying = this.down[i] > 0;
@@ -474,27 +492,34 @@ export class RushHour {
       const k = Math.min(1, dt * (lying ? 5 : this.stun[i] > 0 ? 1.5 : 4));
       this.vx[i] += (clamp(side, -0.8, 0.8) - this.vx[i]) * k;
       this.vz[i] += (d * want - this.vz[i]) * k;
-      this.x[i] += this.vx[i] * dt;
-      this.z[i] += this.vz[i] * dt;
+      this.x[i] = xi + this.vx[i] * dt;
+      this.z[i] = zi + this.vz[i] * dt;
     }
   }
 
   /** Bodies do not overlap: the crowd presses apart, and presses on you. */
   private separate(feet: Vector3, playerSpeed: number, dt: number): void {
     const min = R.radius * 2;
-    const weight = (i: number) => (this.stun[i] > 0 ? 1.6 : this.muck[i] > 0 ? 0.3 : 1);
+    const min2 = min * min;
+    const base = this.wMin - 3;
+    const maxC = MAX_CELLS - 1;
     for (let i = 0; i < R.count; i++) {
       if (this.state[i] !== WALKING) continue;
-      const c = this.cell(this.z[i]);
-      for (let cc = Math.max(0, c - 1); cc <= Math.min(MAX_CELLS - 1, c + 1); cc++) {
+      let c = Math.floor((this.z[i] - base) / CELL);
+      if (c < 0) c = 0;
+      else if (c > maxC) c = maxC;
+      const cLo = c > 0 ? c - 1 : 0;
+      const cHi = c < maxC ? c + 1 : maxC;
+      const wi = this.stun[i] > 0 ? 1.6 : this.muck[i] > 0 ? 0.3 : 1;
+      for (let cc = cLo; cc <= cHi; cc++) {
         for (let j = this.head[cc]; j >= 0; j = this.next[j]) {
           if (j <= i) continue;
           const dx = this.x[j] - this.x[i], dz = this.z[j] - this.z[i];
           const d2 = dx * dx + dz * dz;
-          if (d2 >= min * min || d2 < 1e-8) continue;
+          if (d2 >= min2 || d2 < 1e-8) continue;
           const d = Math.sqrt(d2);
           const overlap = (min - d) / d;
-          const wi = weight(i), wj = weight(j);
+          const wj = this.stun[j] > 0 ? 1.6 : this.muck[j] > 0 ? 0.3 : 1;
           const si = wi / (wi + wj);
           this.x[i] -= dx * overlap * si;
           this.z[i] -= dz * overlap * si;

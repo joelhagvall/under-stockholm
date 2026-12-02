@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { Vector3 } from 'three';
+import { Group, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from 'three';
 import { MeshBuilder, type Paint } from '../src/game/gfx/builder';
+import { mergeStaticExtras } from '../src/game/world/section';
 
 test('subdivided geometry preserves positions, normals, paint and UVs', () => {
   const a = new Vector3(-3, 1, 2), b = new Vector3(4, 2, 2);
@@ -39,4 +40,28 @@ test('a build hands its vertices over: the builder starts empty, and the builds 
   expect(first.getAttribute('color').getX(0)).toBe(0.25);
   // No copy: the geometry's array is the builder's own buffer, sized to what was filled.
   expect(first.getAttribute('position').array.length).toBe(9);
+});
+
+test('merged static extras keep a finite boundingSphere after GPU upload drops vertex arrays', () => {
+  const extras = new Group();
+  const mat = new MeshBasicMaterial();
+  for (const x of [-20, 20]) {
+    const m = new Mesh(new PlaneGeometry(2, 1), mat);
+    m.position.set(x, 3, 0);
+    m.userData.mergeable = true;
+    extras.add(m);
+  }
+  mergeStaticExtras(extras, true);
+  const merged = extras.children.filter((c): c is Mesh => c instanceof Mesh);
+  expect(merged.length).toBe(1);
+  const geo = merged[0].geometry;
+  expect(geo.boundingSphere).not.toBeNull();
+  expect(Number.isFinite(geo.boundingSphere!.radius)).toBe(true);
+  expect(geo.boundingSphere!.radius).toBeGreaterThan(10);
+  // Simulate WebGL upload callback dropping CPU vertex arrays: bounds stay valid for frustum culling.
+  geo.getAttribute('position').onUploadCallback();
+  expect(geo.getAttribute('position').array.length).toBe(0);
+  expect(Number.isFinite(geo.boundingSphere!.radius)).toBe(true);
+  geo.dispose();
+  mat.dispose();
 });

@@ -1,4 +1,4 @@
-import { AdditiveBlending, CanvasTexture, DoubleSide, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, SRGBColorSpace, type Material } from 'three';
+import { AdditiveBlending, CanvasTexture, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, SRGBColorSpace, type Material } from 'three';
 import { drawFigure, figureMesh, paintFigure } from './figures';
 import { PLATFORM_Y, TRAIN_HALF_L } from './layout';
 import type { Train } from './train';
@@ -67,6 +67,7 @@ export class RideLight {
   private readonly patches: InstancedMesh;
   private readonly material: MeshBasicMaterial;
   private readonly dummy = new Object3D();
+  private readonly hidden = new Matrix4().makeScale(0, 0, 0);
   private host: Train | null = null;
   private readonly mirrors = new Map<Train, Mirror[]>();
   private level = 0;
@@ -142,10 +143,7 @@ export class RideLight {
       this.dummy.updateMatrix();
       this.patches.setMatrixAt(n * 2 + 1, this.dummy.matrix);
     }
-    const hidden = new Object3D();
-    hidden.scale.setScalar(0);
-    hidden.updateMatrix();
-    for (let k = n * 2; k < PATCHES * 2; k++) this.patches.setMatrixAt(k, hidden.matrix);
+    for (let k = n * 2; k < PATCHES * 2; k++) this.patches.setMatrixAt(k, this.hidden);
     this.patches.instanceMatrix.needsUpdate = true;
   }
 
@@ -164,9 +162,12 @@ export class RideLight {
     const turn = Math.atan2(Math.sin(rider.yaw - rider.seatYaw), Math.cos(rider.yaw - rider.seatYaw));
     const body = (rider.seated ? rider.seatYaw : rider.yaw) + Math.PI;
     const look = rider.seated ? Math.max(-HEAD_TURN, Math.min(HEAD_TURN, turn)) : 0;
+    const lookZ = -Math.cos(rider.yaw);
     for (const m of mirrors) {
-      m.group.visible = m.selfGroup.visible = show;
-      if (!show) continue;
+      // Skip a window's reflection when the camera faces well away from that side of the carriage.
+      const seen = show && lookZ * m.side > -0.55;
+      m.group.visible = m.selfGroup.visible = seen;
+      if (!seen) continue;
       m.selfGroup.position.z = m.side * W + m.side * Math.max(SELF_OUT, SQUEEZE * Math.abs(m.side * W - z));
       drawFigure(m.self, 0, { x, y: rider.feet.y, z: 0, yaw: body, look, walking: false, seated: rider.seated }, 0);
       m.self.instanceMatrix.needsUpdate = true;

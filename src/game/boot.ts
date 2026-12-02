@@ -114,8 +114,8 @@ const FRAME_SLACK_MS = 2.5;
 const CONTEXT_WAIT = 4000;
 /** A context lost this soon after the tab is shown again was lost while it was hidden (ms). */
 const CONTEXT_AWAY = 10_000;
-/** How far off a train's inside is still drawn (see `Train.setInteriorShown`): about as far as its passengers show. */
-const INTERIOR_REACH = 230;
+/** How far off a train's inside is still drawn (see `Train.setInteriorShown`): seats and displays only read near to. */
+const INTERIOR_REACH = 120;
 /** Beyond this along x from the player a train is worked out only every fourth frame (`updateTrains`). */
 const FAR_TRAIN = 1500;
 /** How far along x from the player the trains' ticket inspectors are worked out (`fares.ts`). */
@@ -364,7 +364,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   for (let index = 0; index < POOL; index++) {
     const offset = operations.offsets[index] ?? 0;
     const slot = services.filter((s) => s.line === slots[index].line).length;
-    const train = new Train(physics, index, lineStock(net.lines[slots[index].line].id, slot));
+    const train = new Train(physics, index, lineStock(net.lines[slots[index].line].id, slot), true, false);
     const tt = operations.timetableOf(index);
     const st = tt.stateAt(time + offset);
     train.place(st.x, st.z, st.y);
@@ -631,7 +631,8 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     hud.say(era.past ? text.era.to1975 : text.era.toNow, 5);
   });
   era.on(applyEra);
-  applyEra();
+  if (era.past) applyEra();
+  else hud.setEra(false);
   const signals = new Signals(scene, net, world.stationX);
   const tunnels = net.layout.links.filter((l) => !l.portal && !(world.kymlingeX > world.stationX[l.a] && world.kymlingeX < world.stationX[l.b])).map((l): [number, number] => [l.a, l.b]);
   await settle(0.94);
@@ -1295,14 +1296,18 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   let riding: Train | null = null;
   let respawning = false;
 
-  /** Every train that can carry the player right now. */
-  const carriers = (): Train[] => {
-    const list = services.filter((s) => s.train.isActive).map((s) => s.train);
-    if (silverTrain.isActive) list.push(silverTrain);
-    if (driving) list.push(driver.train);
-    return list;
+  /** The train carrying the player right now, or null (zero allocations per frame). */
+  const trainUnderFeet = (): Train | null => {
+    const feet = player.feet;
+    if (riding && riding.isActive && riding.containsFeet(feet)) return riding;
+    for (let i = 0; i < services.length; i++) {
+      const t = services[i].train;
+      if (t.isActive && t.containsFeet(feet)) return t;
+    }
+    if (silverTrain.isActive && silverTrain.containsFeet(feet)) return silverTrain;
+    if (driving && driver.train.containsFeet(feet)) return driver.train;
+    return null;
   };
-  const trainUnderFeet = () => carriers().find((t) => t.containsFeet(player.feet)) ?? null;
 
   // The emergency brake, on the panels by every door.
   let brakeReady = 0;
@@ -1779,6 +1784,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       // otherwise cost more than all the rest of the frame on a slow phone, for nothing anyone could see.
       if (svc.state && svc.train !== riding && Math.abs(svc.state.x - player.feet.x) > FAR_TRAIN && (trainFrame + svc.index) % 4 !== 0) continue;
       let active: boolean;
+      const prevJourney = svc.journey;
       if (lineLive[svc.line]) {
         // SL's trains stand through a power cut too: their journeys run on the cut's clock, as the timetable's do.
         const c = real.schedules[svc.line].slot(svc.slot, cutClock(time));
@@ -1804,21 +1810,24 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       const turning = svc.timetable.stops[st.stop].kind === 'turnback' && st.phase === 'waiting';
       if (svc.delay && !svc.brake && turning && Math.abs(st.x - player.feet.x) > 300 && riding !== svc.train) svc.delay = 0;
       const prev = svc.state?.phase ?? null;
-      const changed = !svc.state || svc.state.phase !== st.phase || svc.state.stop !== st.stop;
+      const changed = !svc.state || svc.state.phase !== st.phase || svc.state.stop !== st.stop || svc.journey !== prevJourney;
       svc.state = st;
       svc.active = active;
       const tr = svc.train;
       tr.setActive(active);
       if (!active) { tr.place(st.x, st.z, st.y); continue; }
-      tr.setNear(tr === riding || Math.abs(st.x - player.feet.x) < 400);
+      const dx = Math.abs(st.x - player.feet.x);
+      tr.setNear(tr === riding || dx < 400);
       tr.setInView(tr === riding || Math.abs(st.x - player.camera.position.x) < player.camera.far + TRAIN_VIEW_MARGIN);
-      tr.setInteriorShown(tr === riding || Math.abs(st.x - player.feet.x) < INTERIOR_REACH);
+      tr.setInteriorShown(tr === riding || dx < INTERIOR_REACH);
       tr.setPose(st.x, st.z, st.y);
       const stop = svc.timetable.stops[st.phase === 'moving' ? st.next : st.stop];
       tr.setHeading(stop.track === 1 ? 1 : -1);
       tr.setDoors(st.doors, doorSide(svc.timetable.stops[st.stop], st.z));
-      tr.setDestination(...trainSigns(st, svc));
-      tr.setInfo(infoText(st, svc));
+      if (changed) {
+        tr.setDestination(...trainSigns(st, svc));
+        tr.setInfo(infoText(st, svc));
+      }
       if (allowChime && changed && prev !== null && st.phase === 'closing' && listening && !document.hidden) {
         const location = world.locate(player.feet);
         const stoppedAt = svc.timetable.stops[st.stop];
@@ -1933,6 +1942,19 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   let telemetry: Telemetry | null = null;
   const escVel = new Vector3();
   let nightCaption = '';
+  // Pre-allocated frame buffers so the main loop does not allocate a dozen arrays and wrapper objects every frame.
+  const stationEscalators = world.stations.map((s) => s.escalator);
+  const regular: Service[] = [];
+  const crowdInput: Array<{ time: number; state: TrainState; timetable: Timetable } | null> = new Array(services.length).fill(null);
+  const cabinInput: Array<number | null> = new Array(services.length).fill(null);
+  const announceInput: Array<{ id: number; time: number; state: TrainState; timetable: Timetable }> = [];
+  const windTrains: WindTrain[] = [];
+  const critterTrains: Array<{ x: number; z: number; speed: number }> = [];
+  const signalTrains: Array<{ x: number; z: number }> = [];
+  const shuntServices: Array<{ id: number; state: TrainState; timetable: Timetable }> = [];
+  const platformServices: Array<{ index: number; train: Train; timetable: Timetable; clock: number; state: TrainState; active: boolean }> = [];
+  const movingTrains: Array<EffectTrain & AmbientTrain> = [];
+  const fareServices: FareService[] = [];
 
   /** Debug: a fixed step for frames run by hand (`__us.step`), which also run while the page is hidden. */
   let manualDt: number | null = null;
@@ -2053,18 +2075,24 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     // Whatever lies close by must be built now, even after a teleport; a little further off, a few ms at a time.
     world.keepUp(player.feet.x, 6, !riding && !driving ? world.walkwayAhead(player.feet) : null);
     lap('build');
-    crowd.update(dt, player.feet.x, services.map((s) => (s.active && s.state ? { time: s.clock, state: s.state, timetable: s.timetable } : null)));
-    escalatorLife.update(dt, world.stations.map((s) => s.escalator), player.feet, people, world.escalatorsRunning, escalatorBusy, listening ? audio.output : null, era.past);
+    for (let i = 0; i < services.length; i++) {
+      const s = services[i];
+      crowdInput[i] = s.active && s.state ? { time: s.clock, state: s.state, timetable: s.timetable } : null;
+      if (!s.active || !s.state || !s.train.inView) cabinInput[i] = null;
+      else {
+        const heading = s.timetable.stops[s.state.phase === 'moving' ? s.state.next : s.state.stop].track === 1 ? 1 : -1;
+        cabinInput[i] = (stateOf(s, 0.1).speed - s.state.speed) / 0.1 * heading;
+      }
+    }
+    crowd.update(dt, player.feet.x, crowdInput);
+    escalatorLife.update(dt, stationEscalators, player.feet, people, world.escalatorsRunning, escalatorBusy, listening ? audio.output : null, era.past);
     // The cans roll only in trains in sight: one look ahead in the timetable per train is a frame's worth on a phone.
-    cabin.update(dt, services.map((s) => {
-      if (!s.active || !s.state || !s.train.inView) return null;
-      const heading = s.timetable.stops[s.state.phase === 'moving' ? s.state.next : s.state.stop].track === 1 ? 1 : -1;
-      return (stateOf(s, 0.1).speed - s.state.speed) / 0.1 * heading;
-    }));
+    cabin.update(dt, cabinInput);
     lap('crowd');
     // Re-evaluate the listener after movement, so boarding or leaving cancels the old voice.
     riding = trainUnderFeet();
-    const listenerLocation = world.locate(player.feet);
+    const here = world.locate(player.feet);
+    const listenerLocation = here;
     const availableSeat = !driving && riding && Math.abs(player.feet.y - PLATFORM_Y) < 0.2 && nearestSeat(player.feet.x - riding.position.x, player.feet.z - riding.position.z, occupiedSeatPoses(riding.seating), riding.seating);
     brakeHandle.pos.copy(player.feet).y += 1;
     // The driver's messages while the train stands.
@@ -2095,12 +2123,24 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       playedFor += dt;
       if (playedFor > 25 && !tips.has('pause')) tips.offer('pause', pads.active ? text.hints.padPause : touchMode ? text.hints.touchPause : format(text.hints.pause, { key: 'Esc' }));
     }
-    const regular = services.filter((s) => s.active && s.state);
-    const candidate = listening && !document.hidden && !respawning && !driving ? announcementAt(net,
-      regular.map((service) => ({ id: service.train.id, time: service.clock, state: service.state!, timetable: service.timetable })),
-      { trainId: riding?.id ?? null, station: listenerLocation.station, onPlatform: listenerLocation.area === 'platform' || listenerLocation.area === 'track' },
-      disruptions.traffic(listenerLines(listenerLocation.station))[0] ?? warnings.notices[0] ?? null,
-    ) : null;
+    regular.length = 0;
+    for (let i = 0; i < services.length; i++) {
+      const s = services[i];
+      if (s.active && s.state) regular.push(s);
+    }
+    let candidate = null;
+    if (listening && !document.hidden && !respawning && !driving) {
+      announceInput.length = 0;
+      for (let i = 0; i < regular.length; i++) {
+        const service = regular[i];
+        announceInput.push({ id: service.train.id, time: service.clock, state: service.state!, timetable: service.timetable });
+      }
+      candidate = announcementAt(net,
+        announceInput,
+        { trainId: riding?.id ?? null, station: listenerLocation.station, onPlatform: listenerLocation.area === 'platform' || listenerLocation.area === 'track' },
+        disruptions.traffic(listenerLines(listenerLocation.station))[0] ?? warnings.notices[0] ?? null,
+      );
+    }
     const notice = announcements.update(candidate);
     if (notice.changed) {
       if (notice.event) {
@@ -2123,7 +2163,6 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     // Silverpilen: a sighting, a whisper aboard, and what happens at the end of the line.
     if (silverState && listening) {
       const run = String(silverState.run);
-      const here = world.locate(player.feet);
       if (riding !== silverTrain && here.station !== null && (here.area === 'platform' || here.area === 'track') && Math.abs(silverState.x - player.feet.x) < 90 && !silverSeen.has(`seen:${run}`)) {
         silverSeen.add(`seen:${run}`);
         hud.say(silverState.phase === 'moving' ? text.silverpilen.sighted : text.silverpilen.standing, 6);
@@ -2142,7 +2181,6 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     }
 
     // Hazards.
-    const here = world.locate(player.feet);
     if (player.feet.y < FALL_Y) respawn('Du föll. Tillbaka på perrongen.');
     if (services.some((s) => s.active && s.train.hits(player.feet)) || (expressState && expressTrain.hits(player.feet))) {
       respawn('Du blev påkörd. Håll dig borta från spåret.');
@@ -2177,14 +2215,17 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     // Sound: the loudest train decides the rumble. Silverpilen makes none.
     let loud = 0;
     let speed = 0;
-    let dominant: { id: number; distance: number; speed: number; braking: () => number } | null = null;
+    let dominantId: number | null = null;
+    let dominantDistance = 0;
+    let dominantSpeed = 0;
+    let dominantSvc: Service | null = null;
+    let dominantDriving = false;
     // How hard a train brakes is a look ahead in its timetable: only the loudest one's is asked for.
-    const sounding = regular.map((s) => ({ train: s.train, speed: s.state!.speed, distance: s.state!.u, braking: () => (s.state!.speed - stateOf(s, 0.1).speed) / 0.1 }));
-    if (driving) sounding.push({ train: driver.train, speed: driver.state.speed, distance: driver.state.distance, braking: () => Math.max(0, -driver.state.acceleration) });
-    if (expressState) sounding.push({ train: expressTrain, speed: expressState.speed, distance: expressState.x * expressState.dir, braking: () => 0 });
-    for (const s of sounding) {
+    for (let i = 0; i < regular.length; i++) {
+      const s = regular[i];
       const tr = s.train;
-      const v = s.speed / 22;
+      const st = s.state!;
+      const v = st.speed / 22;
       let l: number;
       if (tr === riding) l = 0.3 + 0.55 * v;
       else {
@@ -2194,26 +2235,43 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         l = (0.08 + 0.9 * v) / (1 + d / 14);
       }
       if (l > loud) {
-        loud = l;
-        speed = v;
-        dominant = { id: tr.id, distance: s.distance, speed: s.speed, braking: s.braking };
+        loud = l; speed = v; dominantId = tr.id; dominantDistance = st.u; dominantSpeed = st.speed; dominantSvc = s; dominantDriving = false;
       }
     }
+    if (driving) {
+      const tr = driver.train;
+      const v = driver.state.speed / 22;
+      const l = tr === riding ? 0.3 + 0.55 * v : (0.08 + 0.9 * v) / (1 + Math.hypot(Math.max(0, Math.abs(player.feet.x - tr.position.x) - TRAIN_HALF_L), Math.abs(player.feet.z - tr.position.z), player.feet.y - PLATFORM_Y) / 14);
+      if (l > loud) {
+        loud = l; speed = v; dominantId = tr.id; dominantDistance = driver.state.distance; dominantSpeed = driver.state.speed; dominantSvc = null; dominantDriving = true;
+      }
+    }
+    if (expressState) {
+      const tr = expressTrain;
+      const v = expressState.speed / 22;
+      const l = (0.08 + 0.9 * v) / (1 + Math.hypot(Math.max(0, Math.abs(player.feet.x - tr.position.x) - TRAIN_HALF_L), Math.abs(player.feet.z - tr.position.z), player.feet.y - PLATFORM_Y) / 14);
+      if (l > loud) {
+        loud = l; speed = v; dominantId = tr.id; dominantDistance = expressState.x * expressState.dir; dominantSpeed = expressState.speed; dominantSvc = null; dominantDriving = false;
+      }
+    }
+    const dominantBraking = dominantSvc ? (dominantSvc.state!.speed - stateOf(dominantSvc, 0.1).speed) / 0.1 : dominantDriving ? Math.max(0, -driver.state.acceleration) : 0;
     const aboardSound = riding !== null && riding !== silverTrain;
     // Inside a train the platform's sound only comes in through open doors.
     audio.setMuffle(riding ? 1 - Math.min(1, Math.max(0, riding.doorsOpen) * 1.4) : 0);
     audio.setTrainNoise(Math.min(1, loud), speed, aboardSound);
-    audio.updateJourney({ trainId: dominant?.id ?? null, distance: dominant?.distance ?? 0, speed: dominant?.speed ?? 0,
-      braking: dominant?.braking() ?? 0, loudness: Math.min(1, loud), aboard: aboardSound });
+    audio.updateJourney({ trainId: dominantId, distance: dominantDistance, speed: dominantSpeed,
+      braking: dominantBraking, loudness: Math.min(1, loud), aboard: aboardSound });
 
     // The world around the platforms.
     const out = listening ? audio.output : null;
     if (out) placeListener(out, player.camera.position, player.yaw);
-    const windTrains: WindTrain[] = regular.map((s) => {
+    windTrains.length = 0;
+    for (let i = 0; i < regular.length; i++) {
+      const s = regular[i];
       const st = s.state!;
       const stop = s.timetable.stops[st.phase === 'moving' ? st.next : st.stop];
-      return { x: st.x, speed: st.speed, dir: stop.track === 1 ? 1 : -1 };
-    });
+      windTrains.push({ x: st.x, speed: st.speed, dir: stop.track === 1 ? 1 : -1 });
+    }
     if (driving) windTrains.push({ x: driver.train.position.x, speed: driver.state.speed, dir: driver.heading });
     if (expressState) windTrains.push({ x: expressState.x, speed: expressState.speed, dir: expressState.dir });
     // The empty train: said once, as it bursts out of the tunnel.
@@ -2262,7 +2320,29 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     lap('sky');
     const rider = services.find((s) => s.train === riding && s.active);
     const hour = stockholm(time).hours;
-    critters.update(dt, here, world.stations, player.feet, regular.map((s) => ({ x: s.state!.x, z: s.state!.z, speed: s.state!.speed })), hour > 6 && hour < 21.5 && serviceOpen(time), out);
+    critterTrains.length = 0;
+    signalTrains.length = 0;
+    shuntServices.length = 0;
+    platformServices.length = 0;
+    movingTrains.length = 0;
+    for (let i = 0; i < regular.length; i++) {
+      const s = regular[i];
+      const st = s.state!;
+      const stop = s.timetable.stops[st.phase === 'moving' ? st.next : st.stop];
+      const dir: 1 | -1 = stop.track === 1 ? 1 : -1;
+      critterTrains.push({ x: st.x, z: st.z, speed: st.speed });
+      signalTrains.push({ x: s.train.position.x, z: s.train.position.z });
+      shuntServices.push({ id: s.train.id, state: st, timetable: s.timetable });
+      platformServices.push({ index: s.index, train: s.train, timetable: s.timetable, clock: s.clock, state: st, active: s.active });
+      movingTrains.push({ train: s.train, id: s.train.id, x: st.x, z: st.z, speed: st.speed, dir });
+    }
+    if (driving) signalTrains.push({ x: driver.train.position.x, z: driver.train.position.z });
+    if (silverTrain.isActive) signalTrains.push({ x: silverTrain.position.x, z: silverTrain.position.z });
+    if (expressState) {
+      signalTrains.push({ x: expressTrain.position.x, z: expressTrain.position.z });
+      movingTrains.push({ train: expressTrain, id: expressTrain.id, x: expressState.x, z: expressState.z, speed: expressState.speed, dir: expressState.dir });
+    }
+    critters.update(dt, here, world.stations, player.feet, critterTrains, hour > 6 && hour < 21.5 && serviceOpen(time), out);
     lost.update(dt, player.feet, out, player.camera);
     ghostWalker.update(dt, player.feet.x);
     if (guard.active) {
@@ -2273,8 +2353,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         hud.setGuard(guard.readout(player.feet, post, inStation(here)));
       }
     }
-    signals.update(dt, [...carriers(), ...(expressState ? [expressTrain] : [])].map((t) => ({ x: t.position.x, z: t.position.z })), player.feet.x,
-      regular.map((s) => ({ id: s.train.id, state: s.state!, timetable: s.timetable })), out, player.feet);
+    signals.update(dt, signalTrains, player.feet.x, shuntServices, out, player.feet);
     trackWork.update(dt, time, player.feet, out);
     const found = riding ? null : exploration.visit(here, player.feet.x);
     if (found) hud.notice(text.explore.found, inLanguage(found), 3);
@@ -2288,7 +2367,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     } else footsteps.rest();
     coffee.update(dt, time, out);
     const onPlatform = here.station !== null && !here.label && (here.area === 'platform' || here.area === 'track') ? world.stations[here.station] : null;
-    platformLife.update(dt, time, onPlatform, player.feet, regular.map((s) => ({ index: s.index, train: s.train, timetable: s.timetable, clock: s.clock, state: s.state!, active: s.active })), people, out, era.past);
+    platformLife.update(dt, time, onPlatform, player.feet, platformServices, people, out, era.past);
     const near = here.station !== null && (here.area === 'platform' || here.area === 'track' || here.area === 'hall' || here.area === 'escalator') ? world.stations[here.station] : null;
     regulars.update(dt, time, near, player.feet, services, riding, people && !era.past, realOn);
     festivities.update(dt, time, here, player.feet, services, rider ? { index: rider.index, train: rider.train } : null, occasion(time), people, out);
@@ -2308,21 +2387,23 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       player.push.add(rush.push);
       player.pace = Math.min(player.pace, rush.pace);
     }
-    const moving: Array<EffectTrain & AmbientTrain> = regular.map((s) => {
-      const st = s.state!;
-      const stop = s.timetable.stops[st.phase === 'moving' ? st.next : st.stop];
-      return { train: s.train, id: s.train.id, x: st.x, z: st.z, speed: st.speed, dir: stop.track === 1 ? 1 : -1 };
-    });
-    if (expressState) moving.push({ train: expressTrain, id: expressTrain.id, x: expressState.x, z: expressState.z, speed: expressState.speed, dir: expressState.dir });
-    effects.update(time, player.feet, moving, riding, weather.state.temperature, out);
+    effects.update(time, player.feet, movingTrains, riding, weather.state.temperature, out);
     ambience.update({
-      time, dt, listener: player.feet, location: here, trains: moving, riding: moving.find((m) => m.train === riding) ?? null,
+      time, dt, listener: player.feet, location: here, trains: movingTrains, riding: movingTrains.find((m) => m.train === riding) ?? null,
       people, busy: busyness(time), occasion: occasion(time), escalatorsRunning: world.escalatorsRunning, tourists: summerTimetable(time), past: era.past,
     }, out);
     hallLife.update(dt, time, here.area === 'hall' ? here.station : null, player.feet, player.camera, isCold(weather.state.temperature));
     // Only the trains in sight carry inspectors anyone could meet (their figures ride in the train's group, hidden with it).
-    const fareServices: FareService[] = services.filter((s) => s.state && (s.train === riding || Math.abs(s.state.x - player.feet.x) < INSPECTOR_REACH)).map((s) => ({ index: s.index, train: s.train, time: s.clock, state: s.state!, active: s.active, timetable: s.timetable }));
-    fares.update(dt, time, player.feet, fareServices.find((s) => s.train === riding) ?? null, fareServices, out);
+    fareServices.length = 0;
+    let ridingFare: FareService | null = null;
+    for (let i = 0; i < services.length; i++) {
+      const s = services[i];
+      if (!s.state || (s.train !== riding && Math.abs(s.state.x - player.feet.x) >= INSPECTOR_REACH)) continue;
+      const fs: FareService = { index: s.index, train: s.train, time: s.clock, state: s.state, active: s.active, timetable: s.timetable };
+      fareServices.push(fs);
+      if (s.train === riding) ridingFare = fs;
+    }
+    fares.update(dt, time, player.feet, ridingFare, fareServices, out);
     lap('effects');
     const me: GhostPose = { x: player.feet.x, y: player.feet.y, z: player.feet.z, yaw: player.yaw, ride: -1, lx: 0, lz: 0 };
     // Other players see you inside the train you ride: a timetable train by its index, which every client shares, and
@@ -2374,7 +2455,11 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       cabin.setDay(time, fogged, summerHeat(today), era.past);
       lost.setDay(time);
       wind.setDay(time, era.past);
-      hud.drawMap(carriers().map((t) => ({ x: t.position.x, z: t.position.z })), player.feet, exploration.explored());
+      const mapTrains: Array<{ x: number; z: number }> = [];
+      for (const s of services) if (s.train.isActive) mapTrains.push({ x: s.train.position.x, z: s.train.position.z });
+      if (silverTrain.isActive) mapTrains.push({ x: silverTrain.position.x, z: silverTrain.position.z });
+      if (driving) mapTrains.push({ x: driver.train.position.x, z: driver.train.position.z });
+      hud.drawMap(mapTrains, player.feet, exploration.explored());
       if (++placeTimer % 5 === 0) rememberPlace();
       // After the last train: say so, once a night, when you reach a platform.
       if (!realOn && !serviceOpen(time) && here.area === 'platform' && here.station !== null) {

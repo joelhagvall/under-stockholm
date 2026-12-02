@@ -68,11 +68,20 @@ function legAt(l: Leg, t: number): { s: number; v: number } {
 
 const mod = (a: number, n: number) => ((a % n) + n) % n;
 
+interface RunPlan {
+  station: number;
+  legs: Leg[];
+  holds: number[];
+  duration: number;
+}
+
 export class Silverpilen {
   readonly xEast: number;
   /** Stations it may stop at: every station of its route before Kymlinge. */
   readonly stations: number[];
   private extra: number | null = null;
+  private readonly cachedPace: number;
+  private readonly planCache = new Map<number, RunPlan>();
 
   /**
    * @param timetable the route it runs along, which must not be shifted
@@ -82,6 +91,7 @@ export class Silverpilen {
     const xs = timetable.stationX;
     this.xEast = xs[timetable.route[0]] - TURNBACK_REACH;
     this.stations = timetable.route.filter((i) => xs[i] < kymlingeX);
+    this.cachedPace = this.pace(this.kymlingeX - this.xEast, OPEN + STATION_HOLD + CLOSE);
   }
 
   /** Debug: add one run that starts shortly after `time`. */
@@ -103,16 +113,21 @@ export class Silverpilen {
     return this.stations[Math.floor(hash01(run, 43) * this.stations.length)];
   }
 
-  private plan(run: number) {
+  private plan(run: number): RunPlan {
+    let cached = this.planCache.get(run);
+    if (cached) return cached;
     const station = this.stopStation(run);
     const us = this.timetable.stationX[station] - this.xEast;
     const uk = this.kymlingeX - this.xEast;
     const uv = uk + SILVER_VANISH;
     const holds = [OPEN + STATION_HOLD + CLOSE, OPEN + KYMLINGE_HOLD + CLOSE];
-    const speed = this.pace(uk, holds[0]);
+    const speed = this.cachedPace;
     const legs = [leg(0, us, speed), leg(us, uk, speed), leg(uk, uv, speed)];
     const duration = legs[0].duration + holds[0] + legs[1].duration + holds[1] + legs[2].duration;
-    return { station, legs, holds, duration };
+    cached = { station, legs, holds, duration };
+    if (this.planCache.size > 16) this.planCache.clear();
+    this.planCache.set(run, cached);
+    return cached;
   }
 
   /**

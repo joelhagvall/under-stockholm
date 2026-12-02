@@ -21,6 +21,7 @@ export function place(section: Section, sign: CanvasSign, w: number, h: number, 
   const mesh = signMesh(sign.material, w, h);
   mesh.position.copy(pos).addScaledVector(facing, SIGN_LAYOUT.faceGap);
   mesh.rotation.y = Math.atan2(facing.x, facing.z);
+  mesh.userData.mergeable = true;
   section.extras.add(mesh);
   return mesh;
 }

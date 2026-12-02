@@ -43,6 +43,7 @@ interface GateState {
   station: StationInfo;
   /** Which gate line: the station's index twice over, plus one for its second hall's. */
   key: number;
+  mid: number;
   line: GateLine;
   mesh: InstancedMesh;
   colliders: StaticCollider[];
@@ -50,6 +51,8 @@ interface GateState {
   openness: number[];
   /** A tap opened this passage for the player, rather than the exit sensor. */
   paid: boolean[];
+  /** Whether any flap is currently open or animating. */
+  active: boolean;
 }
 
 /** Whether inspectors ride a given train between a station stop and the next. Everyone agrees on this. */
@@ -113,17 +116,19 @@ export class Fares {
   private out: AudioOut | null = null;
   private now = 0;
 
-  constructor(scene: Scene, physics: Physics, stations: StationInfo[], trains: Train[], start: number, private readonly events: FareEvents) {
+  constructor(scene: Scene, physics: Physics, stations: StationInfo[], _trains: Train[], start: number, private readonly events: FareEvents) {
     // You arrived by metro before the game began, with a fresh ticket.
     this.validUntil = start + TICKET_MINUTES * 60;
     const material = new MeshBasicMaterial({ map: flapTexture(), transparent: true, side: DoubleSide, forceSinglePass: true, depthWrite: false });
+    const flapGeo = new PlaneGeometry(1, 1);
     for (const station of stations) for (const [k, hall] of station.halls.entries()) {
       const line = hall.gates;
-      const mesh = new InstancedMesh(new PlaneGeometry(1, 1), material, line.passages.length * 2);
+      const mesh = new InstancedMesh(flapGeo, material, line.passages.length * 2);
+      mesh.visible = false;
       scene.add(mesh);
       const mid = (line.paidX + line.unpaidX) / 2;
       const colliders = line.passages.map((z) => physics.box({ x: mid - 0.04, y: line.y, z: z - line.halfWidth }, { x: mid + 0.04, y: line.y + line.flapHeight, z: z + line.halfWidth }));
-      const state: GateState = { station, key: station.index * 2 + k, line, mesh, colliders, open: line.passages.map(() => 0), openness: line.passages.map(() => 0), paid: line.passages.map(() => false) };
+      const state: GateState = { station, key: station.index * 2 + k, mid, line, mesh, colliders, open: line.passages.map(() => 0), openness: line.passages.map(() => 0), paid: line.passages.map(() => false), active: false };
       this.gates.push(state);
       line.passages.forEach((z, i) => {
         const dir = Math.sign(line.paidX - line.unpaidX);
@@ -138,16 +143,21 @@ export class Fares {
       const booth = new Vector3(line.unpaidX - Math.sign(line.paidX - line.unpaidX) * 1.5, line.y + 1, 8.3);
       this.interactables.push({ pos: booth, radius: 1.3, prompt: () => text.fares.topUpPrompt, act: () => this.topUp() });
     }
-    for (const train of trains) {
-      const mesh = figureMesh(2);
+    // Holding out the card when asked: E, or the touch Use button.
+    this.interactables.push({ pos: this.askPos, radius: 3.2, prompt: () => text.fares.showPrompt, urgent: true, enabled: () => this.asking !== null, act: () => this.show() });
+  }
+
+  private ensureInspectors(train: Train): InstancedMesh {
+    let mesh = this.inspectors.get(train);
+    if (!mesh) {
+      mesh = figureMesh(2);
       for (let i = 0; i < 2; i++) paintFigure(mesh, i, { coat: 0x1e2a3a, torso: 0xd8e53a, skin: i ? 0xe0b28e : 0x8d6346, hair: i ? 0x6b4a2e : 0x1b1b1b, bag: 0x1e2a3a, trousers: 0x1c2331, shoes: 0x111214, prop: 0x2b2b2b });
       mesh.name = 'inspectors';
       mesh.visible = false;
       train.group.add(mesh);
       this.inspectors.set(train, mesh);
     }
-    // Holding out the card when asked: E, or the touch Use button.
-    this.interactables.push({ pos: this.askPos, radius: 3.2, prompt: () => text.fares.showPrompt, urgent: true, enabled: () => this.asking !== null, act: () => this.show() });
+    return mesh;
   }
 
   get valid(): boolean {
@@ -184,6 +194,7 @@ export class Fares {
   private openPassage(state: GateState, i: number, paid: boolean): void {
     state.open[i] = OPEN_SECONDS;
     state.paid[i] = paid || state.paid[i];
+    state.active = true;
     state.colliders[i].setEnabled(false);
   }
 
@@ -211,13 +222,23 @@ export class Fares {
   update(dt: number, time: number, feet: Vector3, riding: FareService | null, services: FareService[], out: AudioOut | null): void {
     this.now = time;
     this.out = out;
-    for (const state of this.gates) {
+    for (let g = 0; g < this.gates.length; g++) {
+      const state = this.gates[g];
+      const dx = Math.abs(feet.x - state.mid);
+      const visible = dx < 220;
+      if (state.mesh.visible !== visible) state.mesh.visible = visible;
       const { line } = state;
+      const inHall = dx < 12 && Math.abs(feet.y - line.y) < 2.5 && Math.abs(feet.z) < 9;
+      if (!inHall && !state.active) {
+        if (this.side.has(state.key)) this.side.delete(state.key);
+        continue;
+      }
       const dir = Math.sign(line.paidX - line.unpaidX);
-      const mid = (line.paidX + line.unpaidX) / 2;
-      const inHall = Math.abs(feet.y - line.y) < 2.5 && Math.abs(feet.x - mid) < 12 && Math.abs(feet.z) < 9;
+      const mid = state.mid;
       let changed = false;
-      line.passages.forEach((z, i) => {
+      let anyActive = false;
+      for (let i = 0; i < line.passages.length; i++) {
+        const z = line.passages[i];
         // Exit sensor: the flaps open for anyone leaving the paid side.
         const approach = (feet.x - mid) * dir;
         if (inHall && approach > 0.2 && approach < 1.6 && Math.abs(feet.z - z) < line.halfWidth && state.open[i] <= 0) this.openPassage(state, i, false);
@@ -230,7 +251,9 @@ export class Fares {
         const before = state.openness[i];
         state.openness[i] += Math.sign(target - before) * Math.min(Math.abs(target - before), dt * 4);
         if (state.openness[i] !== before) changed = true;
-      });
+        if (state.open[i] > 0 || state.openness[i] > 0) anyActive = true;
+      }
+      state.active = anyActive;
       if (changed) this.drawFlaps(state);
 
       // Crossing from the street side into the paid area.
@@ -264,11 +287,15 @@ export class Fares {
   private updateInspectors(dt: number, feet: Vector3, riding: FareService | null, services: FareService[]): void {
     let asked = false;
     for (const s of services) {
-      const mesh = this.inspectors.get(s.train)!;
       // Inspectors aboard a train out of sight are neither drawn nor walked: the network's trains lie far apart.
       const seg = s.active && (riding?.train === s.train || Math.abs(s.train.position.x - feet.x) < INSPECTORS_SEEN) ? this.segment(s) : null;
-      mesh.visible = seg !== null;
-      if (!seg) continue;
+      if (!seg) {
+        const existing = this.inspectors.get(s.train);
+        if (existing) existing.visible = false;
+        continue;
+      }
+      const mesh = this.ensureInspectors(s.train);
+      mesh.visible = true;
       const side = s.state.z > 0 ? -1 : 1;
       const mine = riding?.train === s.train;
       const localPlayer = feet.x - s.train.position.x;

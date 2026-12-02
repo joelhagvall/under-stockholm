@@ -101,8 +101,10 @@ const INCLINE_REACH = 250;
 const ESCALATOR_CLEARANCE = 10;
 /** Lazily built stretches this far from the player are taken down and their memory freed, to be built again on the way back. */
 const EVICT_REACH = 2600;
-/** Sections further than this from the player are hidden. The camera sees 185 m, so nothing visible is ever hidden. */
+/** Sections further than this from the player are hidden in the open air (fog far is 410 m). */
 const SHOW_REACH = 400;
+/** Underground, fog far is 175 m and camera far is 185 m; 230 m covers that plus SHOW_STEP while hiding adjacent stations. */
+const UNDERGROUND_SHOW_REACH = 230;
 /**
  * How long, and how far the player may move, before `buildNear` looks through the waiting builds again after finding none
  * within reach: a build whose map data has come in (`Lazy.ready`) waits at most this long.
@@ -168,6 +170,11 @@ export class World {
   private readonly extents = new Map<Object3D, [number, number]>();
   private shownAt = Number.NaN;
   private shownCount = 0;
+  private lastStreetHall: HallInfo | null | undefined = undefined;
+  private lastStreetCities = -1;
+  private lastStreetChildren = -1;
+  private readonly underGroups = new Set<Object3D>();
+  private stationOrder: StationInfo[] | null = null;
 
   private constructor(readonly net: Network) {
     this.stationX = net.x;
@@ -696,21 +703,26 @@ export class World {
    * platform's end one lies in plain view along the tracks, and nothing hides what is under the ground.
    */
   underSight(p: Vector3): void {
+    if (!this.underGroups.size) return;
     // Down in the ground, not on the trackbed.
     const below = p.y < -2;
     const beside = Math.abs(p.z) > OPEN.fenceZ;
-    for (const child of this.group.children) {
-      const under = child.userData.under as { top: number } | undefined;
-      if (under) child.visible = !!child.userData.shown && (below || beside || Math.abs(p.x - under.top) < UNDER_NEAR);
+    for (const child of this.underGroups) {
+      const under = child.userData.under as { top: number };
+      child.visible = !!child.userData.shown && (below || beside || Math.abs(p.x - under.top) < UNDER_NEAR);
     }
   }
 
   /** Shows the street over `station` (null for none) nearest `x` and hides the rest: only the one you are at is ever in view. */
   showStreet(station: number | null, x: number): void {
     const near = station === null ? null : this.hallNear(station, x);
-    // Every frame, as a street built on the way comes in hidden.
+    if (near === this.lastStreetHall && this.streetCity.size === this.lastStreetCities && this.group.children.length === this.lastStreetChildren) return;
+    this.lastStreetHall = near;
+    this.lastStreetCities = this.streetCity.size;
+    this.lastStreetChildren = this.group.children.length;
     for (const s of this.stations) {
-      for (const [k, hall] of s.halls.entries()) {
+      for (let k = 0; k < s.halls.length; k++) {
+        const hall = s.halls[k];
         const group = hall.exit.street?.group;
         if (group) group.visible = hall === near;
         const city = this.streetCity.get(`${s.index}:${k}`);
@@ -923,6 +935,7 @@ export class World {
       for (const group of entry.groups) {
         this.group.remove(group);
         this.extents.delete(group);
+        this.underGroups?.delete(group);
         freeMemory(group);
       }
       entry.groups = [];
@@ -1062,6 +1075,7 @@ export class World {
     this.shownAt = x;
     this.shownCount = this.group.children.length;
     const open = this.openRanges.some(([x0, x1]) => x > x0 - OPEN_FADE && x < x1 + OPEN_FADE);
+    const reach = open ? SHOW_REACH : UNDERGROUND_SHOW_REACH;
     for (const child of this.group.children) {
       let extent = this.extents.get(child);
       if (!extent) {
@@ -1069,10 +1083,11 @@ export class World {
         const box = new Box3().setFromObject(child);
         extent = box.isEmpty() ? [-Infinity, Infinity] : [box.min.x, box.max.x];
         this.extents.set(child, extent);
+        if (child.userData.under) this.underGroups?.add(child);
       }
       // An underground station's second hall stands high over the tunnels: from the open air it would show over the
       // hill at the tunnel mouth, where nothing of it could really be seen.
-      const shown = x > extent[0] - SHOW_REACH && x < extent[1] + SHOW_REACH && !(child.userData.underground && open);
+      const shown = x > extent[0] - reach && x < extent[1] + reach && !(child.userData.underground && open);
       // A hall under the tracks also needs to be in sight (`underSight`).
       if (child.userData.under) child.userData.shown = shown;
       else child.visible = shown;
@@ -1083,10 +1098,17 @@ export class World {
   interactableNear(p: Vector3): Interactable | null {
     let best: Interactable | null = null;
     let distance = Infinity;
-    for (const it of this.interactables) {
-      // The distance first: asking whether a thing is usable can cost more, and most are far away.
-      const d = Math.hypot(it.pos.x - p.x, (it.pos.y - p.y - 1) * 0.6, it.pos.z - p.z);
-      if (d >= it.radius || d >= distance) continue;
+    const px = p.x, py = p.y, pz = p.z;
+    for (let i = 0, n = this.interactables.length; i < n; i++) {
+      const it = this.interactables[i];
+      // Cheap x rejection first: almost every interactable lies at another station.
+      const dx = it.pos.x - px;
+      const r = it.radius;
+      if (dx >= r || dx <= -r) continue;
+      const dy = (it.pos.y - py - 1) * 0.6;
+      const dz = it.pos.z - pz;
+      const d = Math.hypot(dx, dy, dz);
+      if (d >= r || d >= distance) continue;
       if (it.enabled && !it.enabled()) continue;
       best = it;
       distance = d;
@@ -1095,31 +1117,37 @@ export class World {
   }
 
   locate(p: Vector3): Location {
-    for (const z of this.zones) if (inZone(z, p)) return { station: z.station, area: z.area, label: z.label };
-    for (const s of this.stations) {
+    for (let i = 0, n = this.zones.length; i < n; i++) {
+      const z = this.zones[i];
+      if (inZone(z, p)) return { station: z.station, area: z.area, label: z.label };
+    }
+    const px = p.x, py = p.y, pz = p.z;
+    for (let i = 0, n = this.stations.length; i < n; i++) {
+      const s = this.stations[i];
+      if (Math.abs(px - s.cx) > 350) continue;
       for (const { wallX, dir, z, run, base } of s.escalators) {
-        const along = (p.x - wallX) * dir;
-        if (along > 0 && along < run && Math.abs(p.z - z) < ESC_HALF_W && p.y > base - 0.2) {
+        const along = (px - wallX) * dir;
+        if (along > 0 && along < run && Math.abs(pz - z) < ESC_HALF_W && py > base - 0.2) {
           return { station: s.index, area: 'escalator' };
         }
       }
       for (const lift of s.inclines) if (lift.contains(p)) return { station: s.index, area: 'escalator' };
       // Beyond an open-air station's fences, up the stairs from a hall under the tracks: the street.
       const fenceZ = s.platforms.length > 1 ? CAVE_HALF_W + LANE : OPEN.fenceZ;
-      if (s.outdoor && Math.abs(p.x - s.cx) <= CAVE_HALF_L + UNDER_BEYOND && Math.abs(p.z) > fenceZ + 0.2 && p.y > s.ground - 1 && p.y < 9) return { station: s.index, area: 'street' };
+      if (s.outdoor && Math.abs(px - s.cx) <= CAVE_HALF_L + UNDER_BEYOND && Math.abs(pz) > fenceZ + 0.2 && py > s.ground - 1 && py < 9) return { station: s.index, area: 'street' };
       for (const { exit, bounds, corridor } of s.halls) {
         // Up on the street, or on the flight up to it out beyond the hall's end wall. Among the real city the streets reach
         // far along x, so another station's up at a height of its own is not this one's.
         const street = exit.street;
-        if (street && p.x >= street.x0 && p.x <= street.x1 && p.y > bounds.y + 2 && p.y < street.y + 25 && (p.y > street.y - 1 || p.x < bounds.x0 || p.x > bounds.x1)) return { station: s.index, area: 'street' };
+        if (street && px >= street.x0 && px <= street.x1 && py > bounds.y + 2 && py < street.y + 25 && (py > street.y - 1 || px < bounds.x0 || px > bounds.x1)) return { station: s.index, area: 'street' };
         // A hall under the tracks ends at its ceiling: the platform over it is not in it.
-        const under = bounds.y < PLATFORM_Y - 1 && p.y > bounds.y + HALL_H;
-        if (p.x >= bounds.x0 && p.x <= bounds.x1 && p.y > bounds.y - 1 && !under) return { station: s.index, area: 'hall' };
-        if (corridor && p.x >= corridor.x0 && p.x <= corridor.x1 && Math.abs(p.z) < corridor.halfWidth + 0.5 && p.y > bounds.y - 1) return { station: s.index, area: 'hall' };
+        const under = bounds.y < PLATFORM_Y - 1 && py > bounds.y + HALL_H;
+        if (px >= bounds.x0 && px <= bounds.x1 && py > bounds.y - 1 && !under) return { station: s.index, area: 'hall' };
+        if (corridor && px >= corridor.x0 && px <= corridor.x1 && Math.abs(pz) < corridor.halfWidth + 0.5 && py > bounds.y - 1) return { station: s.index, area: 'hall' };
       }
-      if (Math.abs(p.x - s.cx) <= CAVE_HALF_L && p.y < 9) {
+      if (Math.abs(px - s.cx) <= CAVE_HALF_L && py < 9) {
         // Each island at its own level (a two-level station's lower one under the other, `STACK`).
-        const onPlatform = s.platforms.some((zc, k) => Math.abs(p.z - zc) <= PLATFORM_HALF_W + 0.05 && p.y > PLATFORM_Y + s.levels[k] - 0.3);
+        const onPlatform = s.platforms.some((zc, k) => Math.abs(pz - zc) <= PLATFORM_HALF_W + 0.05 && py > PLATFORM_Y + s.levels[k] - 0.3);
         return { station: s.index, area: onPlatform ? 'platform' : 'track' };
       }
     }
@@ -1235,9 +1263,20 @@ export class World {
   }
 
   nearestStation(x: number): StationInfo {
-    let best = this.stations[0];
-    for (const s of this.stations) if (Math.abs(s.cx - x) < Math.abs(best.cx - x)) best = s;
-    return best;
+    const order = this.stationOrder ?? (this.stations.length > 8 ? (this.stationOrder = [...this.stations].sort((a, b) => a.cx - b.cx)) : null);
+    if (!order) {
+      let best = this.stations[0];
+      for (const s of this.stations) if (Math.abs(s.cx - x) < Math.abs(best.cx - x)) best = s;
+      return best;
+    }
+    let lo = 0, hi = order.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (order[mid].cx < x) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0 && Math.abs(order[lo - 1].cx - x) < Math.abs(order[lo].cx - x)) return order[lo - 1];
+    return order[lo];
   }
 }
 
@@ -1254,7 +1293,7 @@ function freeMemory(group: Object3D): void {
     // An instanced mesh keeps its instances' matrices in buffers of its own (an escalator's treads).
     if ((o as InstancedMesh).isInstancedMesh) (o as InstancedMesh).dispose();
     const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
-    for (const m of materials) if (!shared.has(m)) (m as MeshBasicMaterial).map?.dispose();
+    for (const m of materials) if (!shared.has(m) && !m.userData?.shared) (m as MeshBasicMaterial).map?.dispose();
   });
 }
 

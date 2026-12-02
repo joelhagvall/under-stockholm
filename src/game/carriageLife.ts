@@ -66,12 +66,22 @@ export class CarriageLife {
   private nextCount = 0;
   private count = 0;
   private told = '';
+  /** Cached school-hours check for the current minute, avoiding per-train Intl calls. */
+  private schoolAt = -Infinity;
+  private schoolHours = false;
   /** The seat rule: how full the player's carriage has become since they sat down. */
   private seated: { train: Train; stops: number; seat: Seat; last: number } | null = null;
   private neighbour = false;
 
-  constructor(trains: Train[], private readonly events: { say(message: string, seconds: number): void; speak(message: string, pitch: number, rate: number): void }) {
-    for (const train of trains) {
+  constructor(_trains: Train[], private readonly events: { say(message: string, seconds: number): void; speak(message: string, pitch: number, rate: number): void }) {
+    this.fillers.name = 'seat-rule';
+    this.fillers.visible = false;
+    for (let i = 0; i < FILLERS; i++) paintFigure(this.fillers, i, passengerLook(i, 77));
+  }
+
+  private ensureClass(train: Train): Class {
+    let c = this.classes.get(train);
+    if (!c) {
       const children = figureMesh(CHILDREN + 1);
       children.name = 'school-trip';
       for (let i = 0; i < CHILDREN; i++) {
@@ -81,29 +91,39 @@ export class CarriageLife {
       paintFigure(children, CHILDREN, { coat: 0x2f5a44, torso: 0xd8e53a, skin: 0xdba987, hair: 0x6b4a2e, bag: 0x293338, trousers: 0x303a48, shoes: 0x242629 });
       children.visible = false;
       train.group.add(children);
-      this.classes.set(train, { children });
+      c = { children };
+      this.classes.set(train, c);
     }
-    this.fillers.name = 'seat-rule';
-    this.fillers.visible = false;
-    for (let i = 0; i < FILLERS; i++) paintFigure(this.fillers, i, passengerLook(i, 77));
+    return c;
   }
 
   /** @param people passengers are shown (the same toggle as the platform crowds) */
   update(dt: number, time: number, services: CarriageService[], riding: Train | null, busy: number, seat: Seat | null, feet: Vector3, people: boolean, out: AudioOut | null): void {
     this.clock += dt;
-    for (const svc of services) {
-      if (people) this.drawClass(svc, time, riding, feet, out);
-      else this.classes.get(svc.train)!.children.visible = false;
+    if (Math.abs(time - this.schoolAt) > 30) {
+      this.schoolAt = time;
+      const c = stockholm(time);
+      this.schoolHours = !(c.weekday === 0 || c.weekday === 6 || c.hours < 9 || c.hours >= 14 || summerTimetable(time) || c.month === 7);
+    }
+    if (!people || !this.schoolHours) {
+      for (const c of this.classes.values()) c.children.visible = false;
+    } else {
+      const bucket = Math.floor(time / 900);
+      for (const svc of services) this.drawClass(svc, time, bucket, riding, feet, out);
     }
     this.seatRule(services, riding, busy, people ? seat : null);
   }
 
-  private drawClass(svc: CarriageService, time: number, riding: Train | null, feet: Vector3, out: AudioOut | null): void {
-    const c = this.classes.get(svc.train);
-    if (!c) return;
-    const on = svc.active && schoolTrip(svc.index, time) && Math.abs(svc.train.position.x - feet.x) < 250;
-    c.children.visible = on;
-    if (!on) return;
+  private drawClass(svc: CarriageService, time: number, bucket: number, riding: Train | null, feet: Vector3, out: AudioOut | null): void {
+    const near = svc.active && Math.abs(svc.train.position.x - feet.x) < 130;
+    const on = near && hash01(svc.index * 17 + bucket, 101) < 0.25;
+    if (!on) {
+      const existing = this.classes.get(svc.train);
+      if (existing) existing.children.visible = false;
+      return;
+    }
+    const c = this.ensureClass(svc.train);
+    c.children.visible = true;
     for (let i = 0; i < CHILDREN; i++) {
       const seats = seatsForClass(svc.train.seating);
       const s = seats[i % seats.length];

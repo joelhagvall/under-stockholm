@@ -35,8 +35,8 @@ const everything = !flags.has('--perf') && !flags.has('--web') && !flags.has('--
 const PERF = everything || flags.has('--perf');
 /** A little of the performance gates, fast enough for every push: the rest runs at night. */
 const SMOKE = !PERF && flags.has('--smoke');
-/** The scenes and leak scenario the smoke level runs: the ones that have broken before. */
-const SMOKE_SCENES = 'Gamla stan,Akalla';
+/** The scenes and leak scenario the smoke level runs: open water, riding aboard (interior + reflections + crowd) and branch streaming. */
+const SMOKE_SCENES = 'Gamla stan,A minute aboard,Akalla';
 const SMOKE_LEAKS = 'Travelling';
 const WEB = everything || flags.has('--web');
 const DEVICE = flags.has('--device');
@@ -54,20 +54,20 @@ const SCRATCH = join(root, 'perf/.run');
 const LIMITS = {
   fps: {
     desktop: { fps: 57, slow: 2, hitches: 0, worst: 40, pixelRatio: 2 },
-    // The CPU six times slower: the heaviest scenes miss a frame now and then, which is the point of the test.
-    phone: { fps: 54, slow: 10, hitches: 1, worst: 60, pixelRatio: 1.5 },
+    // The CPU six times slower: tight floor locked in after geometry, batching and frame-loop optimizations.
+    phone: { fps: 57, slow: 5, hitches: 1, worst: 50, pixelRatio: 1.5 },
     // A real phone draws slower than the emulated one, and its GPU is the unknown: a floor, not a target.
     device: { fps: 45, slow: 25, hitches: 2, worst: 120, pixelRatio: 1 },
   } as Record<string, { fps: number; slow: number; hitches: number; worst: number; pixelRatio: number }>,
   /** Seconds from the click until physics, the starting view and its first GPU render are ready. */
-  load: { desktop: 3, phone: 12 } as Record<string, number>,
+  load: { desktop: 2, phone: 11 } as Record<string, number>,
   web: { performance: 100, accessibility: 100, seo: 100, 'best-practices': 90, pa11yErrors: 0 },
 };
 
 /** How much a number may drift from the baseline before it counts as a regression: the noise between runs, and a little. */
 const DRIFT = {
-  fps: 4, slow: (b: number) => b + 6, calls: (b: number) => b * 1.15 + 8, triangles: (b: number) => b * 1.2,
-  readyS: (b: number) => b * 1.25 + 0.5, bytes: (b: number) => b * 1.05 + 20_000,
+  fps: 3, slow: (b: number) => b + 4, calls: (b: number) => b * 1.1 + 5, triangles: (b: number) => b * 1.12 + 2_000,
+  readyS: (b: number) => b * 1.2 + 0.3, loadingS: (b: number) => b * 1.25 + 0.25, bytes: (b: number) => b * 1.05 + 20_000,
 };
 
 interface Baseline { at: string; commit: string; fps?: FpsReport; load?: LoadReport }
@@ -232,6 +232,11 @@ if ((PERF || WEB) && !failures.length) {
           const b = baseline?.load?.[profile];
           if (!b || ACCEPT) continue;
           if (r.readyS > DRIFT.readyS(b.readyS)) fail(`${profile}: playable after ${r.readyS.toFixed(1)} s, was ${b.readyS.toFixed(1)}`);
+          const loadNow = r.stages?.['loading screen'];
+          const loadWas = b.stages?.['loading screen'];
+          if (loadNow !== undefined && loadWas !== undefined && loadNow > DRIFT.loadingS(loadWas)) {
+            fail(`${profile}: loading screen ${loadNow.toFixed(2)} s, was ${loadWas.toFixed(2)} s`);
+          }
           if (r.bytes > DRIFT.bytes(b.bytes)) fail(`${profile}: ${Math.round(r.bytes / 1000)} kB downloaded, was ${Math.round(b.bytes / 1000)}`);
         }
       }

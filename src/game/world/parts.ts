@@ -85,22 +85,22 @@ export function addTrack(s: Section, x0: number, x1: number, zc: number, sleeper
   if (s.dry) return;
   const outer = Math.sign(zc) || 1;
   if (sleepers) {
-    for (let x = x0 + 0.4; x < x1; x += 0.75) {
-      s.lit.box({ x: x - 0.12, y: 0, z: zc - 1.25 }, { x: x + 0.12, y: 0.12, z: zc + 1.25 }, PAINT.sleeper, ['ny']);
+    for (let x = x0 + 0.4; x < x1; x += 0.9) {
+      s.lit.box({ x: x - 0.12, y: 0, z: zc - 1.25 }, { x: x + 0.12, y: 0.12, z: zc + 1.25 }, PAINT.sleeper, ['ny'], 99);
     }
   } else {
-    s.lit.box({ x: x0, y: 0, z: zc - 1.1 }, { x: x1, y: 0.12, z: zc + 1.1 }, PAINT.concrete, ['ny', 'px', 'nx']);
+    s.lit.box({ x: x0, y: 0, z: zc - 1.1 }, { x: x1, y: 0.12, z: zc + 1.1 }, PAINT.concrete, ['ny', 'px', 'nx'], 5);
   }
   for (const side of [-1, 1]) {
     const rz = zc + side * 0.72;
-    s.lit.box({ x: x0, y: 0.12, z: rz - 0.035 }, { x: x1, y: 0.28, z: rz + 0.035 }, (_p, n) => (n.y > 0.5 ? PAINT.railTop : PAINT.steel), ['ny', 'px', 'nx']);
+    s.lit.box({ x: x0, y: 0.12, z: rz - 0.035 }, { x: x1, y: 0.28, z: rz + 0.035 }, (_p, n) => (n.y > 0.5 ? PAINT.railTop : PAINT.steel), ['ny', 'px', 'nx'], 5);
   }
   if (s.overhead) {
     overheadLine(s, x0, x1, zc);
     return;
   }
   const tz = zc + outer * 1.6;
-  s.lit.box({ x: x0, y: 0.22, z: tz - 0.06 }, { x: x1, y: 0.4, z: tz + 0.06 }, PAINT.thirdRail, ['ny', 'px', 'nx']);
+  s.lit.box({ x: x0, y: 0.22, z: tz - 0.06 }, { x: x1, y: 0.4, z: tz + 0.06 }, PAINT.thirdRail, ['ny', 'px', 'nx'], 5);
 }
 
 /** A cross passage between the tubes halfway along a tunnel, with a stair up to an emergency exit. */
@@ -142,8 +142,8 @@ export function* tubeSteps(s: Section, physics: Physics, x0: number, x1: number,
   const xm = escape && !lane && sides.length === 2 ? Math.round((x0 + x1) / 2) : null;
   const gap = ESCAPE.halfWidth;
   for (const zc of sides.map((side) => side * (TRACK_Z + lane))) {
-    const profile = archProfile(zc, TUBE_HALF_W, TUBE_WALL_H, TUBE_TOP, TUBE_BOTTOM, 10);
-    const rock = { step: 2.5, amplitude: 0.35, seed: seed + (zc > 0 ? 1 : 0) };
+    const profile = archProfile(zc, TUBE_HALF_W, TUBE_WALL_H, TUBE_TOP, TUBE_BOTTOM, 8, 1.5);
+    const rock = { step: 3.5, amplitude: 0.35, seed: seed + (zc > 0 ? 1 : 0) };
     if (xm === null) yield* extrudeRockSteps(s.lit, profile, x0, x1, rock, PAINT.tunnelRock);
     else {
       // The inner wall opens onto the cross passage.
@@ -153,12 +153,12 @@ export function* tubeSteps(s: Section, physics: Physics, x0: number, x1: number,
       yield* extrudeRockSteps(s.lit, profile, xm + gap, x1, rock, PAINT.tunnelRock);
     }
     yield;
-    s.lit.box({ x: x0, y: -0.4, z: zc - TUBE_HALF_W }, { x: x1, y: 0, z: zc + TUBE_HALF_W }, PAINT.ballast, ['ny', 'px', 'nx']);
+    s.lit.box({ x: x0, y: -0.4, z: zc - TUBE_HALF_W }, { x: x1, y: 0, z: zc + TUBE_HALF_W }, PAINT.ballast, ['ny', 'px', 'nx'], 5);
     addTrack(s, x0, x1, zc, false);
 
     const wallZ = zc + Math.sign(zc) * (TUBE_HALF_W - 0.12);
     for (const y of [2.0, 2.3]) {
-      s.lit.box({ x: x0, y, z: wallZ - 0.05 }, { x: x1, y: y + 0.08, z: wallZ + 0.05 }, PAINT.cable, ['px', 'nx']);
+      s.lit.box({ x: x0, y, z: wallZ - 0.05 }, { x: x1, y: y + 0.08, z: wallZ + 0.05 }, PAINT.cable, ['px', 'nx'], 6);
     }
     const first = Math.ceil(x0 / 25) * 25;
     for (let x = first; x < x1 && !place.dark; x += 25) {

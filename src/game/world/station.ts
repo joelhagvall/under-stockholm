@@ -739,12 +739,12 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
   const inner = TRACK_Z - TRAIN_HALF_W - 1.5;
   const outer = halfW - STATION_ROCK_INSET;
   const profiles = vaulted
-    ? (twin ? [-1, 1].map((side) => archProfile(side * (inner + outer) / 2, (outer - inner) / 2, VAULT_WALL_H, VAULT_TOP, CAVE_BOTTOM, 44, 0.3)) : [archProfile(0, outer, VAULT_WALL_H, VAULT_TOP, CAVE_BOTTOM, 44, 0.3)])
-    : [tiled ? archProfile(0, outer, TILED_WALL_H, TILED_TOP, CAVE_BOTTOM, 44, 0.3) : archProfile(0, halfW, CAVE_WALL_H, CAVE_TOP, CAVE_BOTTOM, 44, 0.6)];
+    ? (twin ? [-1, 1].map((side) => archProfile(side * (inner + outer) / 2, (outer - inner) / 2, VAULT_WALL_H, VAULT_TOP, CAVE_BOTTOM, 16, 1.2)) : [archProfile(0, outer, VAULT_WALL_H, VAULT_TOP, CAVE_BOTTOM, 16, 1.2)])
+    : [tiled ? archProfile(0, outer, TILED_WALL_H, TILED_TOP, CAVE_BOTTOM, 16, 1.2) : archProfile(0, halfW, CAVE_WALL_H, CAVE_TOP, CAVE_BOTTOM, 24, 1.0)];
   const wallTop = vaulted ? VAULT_WALL_H : tiled ? TILED_WALL_H : CAVE_WALL_H;
   const rock = tiled
-    ? { step: 0.3, amplitude: 0, smooth: true, seed: index * 13 + 3 }
-    : { step: 0.48, amplitude: 1.55, inset: STATION_ROCK_INSET, rounds: 4.8, seed: index * 13 + 3 };
+    ? { step: 2.0, amplitude: 0, smooth: true, seed: index * 13 + 3 }
+    : { step: 0.9, amplitude: 1.55, inset: STATION_ROCK_INSET, rounds: 4.8, seed: index * 13 + 3 };
   // The rock round the cave stops under the lowest hall: one reached from along the platform stands over it.
   const rockTop = Math.min(14, ...ways.map((w) => w.hallY)) - 0.05;
   if (tiled && !outdoor) for (const side of [-1, 1]) physics.box({ x: xa, y: -1, z: Math.min(side * outer, side * halfW) }, { x: xb, y: rockTop, z: Math.max(side * outer, side * halfW) });
@@ -972,10 +972,10 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
   // One tube flickers and hums: it has its own material instead of the baked layer.
   let broken = brokenTube(index, tubeXs.length);
   while (!lit(tubeXs[broken], 1, 2)) broken = (broken + 1) % tubeXs.length;
-  const tube = new Mesh(new BoxGeometry(3.9, 0.045, 0.19), new MeshBasicMaterial({ color: 0xf2f5ee }));
+  const tube = s.dry ? new Mesh() : new Mesh(new BoxGeometry(3.9, 0.045, 0.19), new MeshBasicMaterial({ color: 0xf2f5ee }));
   tube.name = 'flickering-tube';
   tube.position.set(tubeXs[broken], RAIL - 0.0225, islands[islands.length - 1] + STATION_DESIGN.lightingZ);
-  s.extras.add(tube);
+  if (!s.dry) s.extras.add(tube);
   for (const [k0, zi] of islands.entries()) {
     for (const side of [-1, 1]) {
       const z = zi + side * STATION_DESIGN.lightingZ;
@@ -1016,18 +1016,22 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
       for (let x = p0 + 6; x < p1 - 4; x += 6) s.lit.box({ x: x - 0.2, y: roofY - 0.1, z: -halfW + 1 }, { x: x + 0.2, y: roofY + 0.4, z: halfW - 1 }, rgb(0x8a867c));
       for (const zc of [-halfW + 1.5, halfW - 1.5]) {
         for (const dx of STATION_DESIGN.pierXs) {
-          const geo = new CylinderGeometry(0.18, 0.18, roofY + 0.4, 10);
-          s.lit.geometry(geo, new Matrix4().setPosition(cx + dx, (roofY + 0.4) / 2, zc), rgb(0x8a9098));
-          geo.dispose();
+          if (!s.dry) {
+            const geo = new CylinderGeometry(0.18, 0.18, roofY + 0.4, 10);
+            s.lit.geometry(geo, new Matrix4().setPosition(cx + dx, (roofY + 0.4) / 2, zc), rgb(0x8a9098));
+            geo.dispose();
+          }
           physics.box({ x: cx + dx - 0.2, y: 0, z: zc - 0.2 }, { x: cx + dx + 0.2, y: roofY, z: zc + 0.2 });
         }
       }
     }
     if (sharedSlab) for (const zi of islands) {
       for (const dx of STATION_DESIGN.pierXs.filter((d) => free(cx + d, 0.3))) {
-        const geo = new CylinderGeometry(0.12, 0.12, roofY - PLATFORM_Y, 10);
-        s.lit.geometry(geo, new Matrix4().setPosition(cx + dx, (roofY + PLATFORM_Y) / 2, zi), post);
-        geo.dispose();
+        if (!s.dry) {
+          const geo = new CylinderGeometry(0.12, 0.12, roofY - PLATFORM_Y, 10);
+          s.lit.geometry(geo, new Matrix4().setPosition(cx + dx, (roofY + PLATFORM_Y) / 2, zi), post);
+          geo.dispose();
+        }
         physics.box({ x: cx + dx - 0.15, y: PLATFORM_Y, z: zi - 0.15 }, { x: cx + dx + 0.15, y: roofY, z: zi + 0.15 });
       }
     }
@@ -1049,9 +1053,11 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
         const x = cx + dx;
         if (!free(x, 0.5)) continue;
         if (kind === 'round') {
-          const geo = new CylinderGeometry(0.22, 0.22, top - PLATFORM_Y, 16);
-          s.lit.geometry(geo, new Matrix4().setPosition(x, (top + PLATFORM_Y) / 2, zi), paint);
-          geo.dispose();
+          if (!s.dry) {
+            const geo = new CylinderGeometry(0.22, 0.22, top - PLATFORM_Y, 12);
+            s.lit.geometry(geo, new Matrix4().setPosition(x, (top + PLATFORM_Y) / 2, zi), paint);
+            geo.dispose();
+          }
         } else s.lit.box({ x: x - 0.35, y: PLATFORM_Y, z: zi - 0.35 }, { x: x + 0.35, y: top, z: zi + 0.35 }, paint);
         physics.box({ x: x - 0.4, y: PLATFORM_Y, z: zi - 0.4 }, { x: x + 0.4, y: top, z: zi + 0.4 });
       }
@@ -1093,18 +1099,18 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
   // Benches along each platform's center.
   for (const zi of islands) {
     for (const bx of benches) {
-      for (let slat = -4; slat <= 4; slat++) {
-        s.lit.box({ x: bx - 1.1, y: PLATFORM_Y + 0.42, z: zi + slat * 0.12 - 0.045 }, { x: bx + 1.1, y: PLATFORM_Y + 0.5, z: zi + slat * 0.12 + 0.045 }, BENCH_WOOD);
+      for (let slat = -2; slat <= 2; slat++) {
+        s.lit.box({ x: bx - 1.1, y: PLATFORM_Y + 0.42, z: zi + slat * 0.2 - 0.075 }, { x: bx + 1.1, y: PLATFORM_Y + 0.5, z: zi + slat * 0.2 + 0.075 }, BENCH_WOOD, ['ny'], 99);
       }
-      s.lit.box({ x: bx - 1.1, y: PLATFORM_Y + 0.5, z: zi - 0.06 }, { x: bx + 1.1, y: PLATFORM_Y + 1.0, z: zi + 0.06 }, BENCH_WOOD);
+      s.lit.box({ x: bx - 1.1, y: PLATFORM_Y + 0.5, z: zi - 0.06 }, { x: bx + 1.1, y: PLATFORM_Y + 1.0, z: zi + 0.06 }, BENCH_WOOD, ['ny'], 99);
       for (const lx of [-0.9, 0.9]) {
-        s.lit.box({ x: bx + lx - 0.05, y: PLATFORM_Y, z: zi - 0.4 }, { x: bx + lx + 0.05, y: PLATFORM_Y + 0.42, z: zi + 0.4 }, BENCH_METAL);
+        s.lit.box({ x: bx + lx - 0.05, y: PLATFORM_Y, z: zi - 0.4 }, { x: bx + lx + 0.05, y: PLATFORM_Y + 0.42, z: zi + 0.4 }, BENCH_METAL, ['py', 'ny'], 99);
       }
       physics.box({ x: bx - 1.1, y: PLATFORM_Y, z: zi - 0.55 }, { x: bx + 1.1, y: PLATFORM_Y + 1.0, z: zi + 0.55 });
       // Litter bin at the bench end.
       const lx = bx + 1.6;
-      s.lit.box({ x: lx - 0.22, y: PLATFORM_Y, z: zi - 0.22 }, { x: lx + 0.22, y: PLATFORM_Y + 0.85, z: zi + 0.22 }, rgb(0x3b4a44));
-      s.lit.box({ x: lx - 0.25, y: PLATFORM_Y + 0.85, z: zi - 0.25 }, { x: lx + 0.25, y: PLATFORM_Y + 0.92, z: zi + 0.25 }, rgb(0x6f7a75));
+      s.lit.box({ x: lx - 0.22, y: PLATFORM_Y, z: zi - 0.22 }, { x: lx + 0.22, y: PLATFORM_Y + 0.85, z: zi + 0.22 }, rgb(0x3b4a44), ['ny', 'py'], 99);
+      s.lit.box({ x: lx - 0.25, y: PLATFORM_Y + 0.85, z: zi - 0.25 }, { x: lx + 0.25, y: PLATFORM_Y + 0.92, z: zi + 0.25 }, rgb(0x6f7a75), ['ny'], 99);
       physics.box({ x: lx - 0.25, y: PLATFORM_Y, z: zi - 0.25 }, { x: lx + 0.25, y: PLATFORM_Y + 0.92, z: zi + 0.25 });
     }
   }
@@ -1146,20 +1152,27 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
 
   // Hanging clocks showing the real time.
   const clocks: CanvasSign[] = [];
+  let sharedClock: CanvasSign | null = null;
+  let clockSlot = 0;
   for (const zi of islands) {
     for (const dx of [-18, 18].filter((d) => clear(cx + d, 0.5))) {
-      const face = createCanvasSign(256, 256);
-      clocks.push(face);
+      const fast = index === FAST_CLOCK.station && clockSlot === FAST_CLOCK.clock;
+      const face = fast ? createCanvasSign(256, 256) : (sharedClock ??= createCanvasSign(256, 256));
+      if (fast || clocks.indexOf(face) < 0) clocks.push(face);
+      clockSlot++;
       const x = cx + dx;
-      for (const f of [-1, 1]) {
-        const m = new Mesh(new CircleGeometry(0.34, 32), face.material);
-        m.position.set(x + f * 0.07, 3.85, zi);
-        m.rotation.y = (f * Math.PI) / 2;
-        s.extras.add(m);
+      if (!s.dry) {
+        for (const f of [-1, 1]) {
+          const m = new Mesh(new CircleGeometry(0.34, 20), face.material);
+          m.position.set(x + f * 0.07, 3.85, zi);
+          m.rotation.y = (f * Math.PI) / 2;
+          m.userData.mergeable = true;
+          s.extras.add(m);
+        }
+        const ring = new CylinderGeometry(0.37, 0.37, 0.12, 20);
+        s.lit.geometry(ring, new Matrix4().makeRotationZ(Math.PI / 2).setPosition(x, 3.85, zi), rgb(0x2a2c30));
+        ring.dispose();
       }
-      const ring = new CylinderGeometry(0.37, 0.37, 0.12, 32);
-      s.lit.geometry(ring, new Matrix4().makeRotationZ(Math.PI / 2).setPosition(x, 3.85, zi), rgb(0x2a2c30));
-      ring.dispose();
       // Under a roof it hangs from it; beyond the roof it mounts straight into the lamp post at `±18`, or stands on a pole if a roof edge skipped that post.
       if (roofed(x, 0.5)) s.lit.box({ x: x - 0.02, y: 4.2, z: zi - 0.02 }, { x: x + 0.02, y: ownRoof ? CANOPY.y : RAIL, z: zi + 0.02 }, PAINT.fixture);
       else if (!(ownRoof && !covered(roofSpans, x, 1) && free(x, 0.3))) {
@@ -1270,17 +1283,19 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
   for (const zi of islands) {
     // Matched as built, before the fold: the extras placed here fold with the island.
     const tracks = platformTracks.filter((t) => islandOf(t.raw) === zi);
-    for (const dx of [-48, 48].filter((d) => free(cx + d, 1.4))) {
-      for (const t of tracks) {
-        const dz = zi + Math.sign(t.raw - zi) * DISPLAY.offset;
-        // Tall enough for a track's two trains and a line of notices under them.
-        const disp = createCanvasSign(1024, 320);
-        displays.push({ sign: disp, tracks: [t.number] });
+    const dxs = [-48, 48].filter((d) => free(cx + d, 1.4));
+    if (!dxs.length) continue;
+    // Share one canvas per track across both platform ends: halves textures, redraws and draw calls.
+    for (const t of tracks) {
+      const dz = zi + Math.sign(t.raw - zi) * DISPLAY.offset;
+      const disp = createCanvasSign(1024, 320);
+      displays.push({ sign: disp, tracks: [t.number] });
+      const half = DISPLAY.width / 2 + 0.05;
+      const top = 3.6 + DISPLAY.width * 160 / 1024 + 0.04;
+      for (const dx of dxs) {
         for (const f of [-1, 1]) {
           place(s, disp, DISPLAY.width, DISPLAY.width * 320 / 1024, new Vector3(cx + dx + f * SIGN_LAYOUT.displayHalfDepth, 3.6, dz), new Vector3(f, 0, 0));
         }
-        const half = DISPLAY.width / 2 + 0.05;
-        const top = 3.6 + DISPLAY.width * 160 / 1024 + 0.04;
         s.lit.box({ x: cx + dx - SIGN_LAYOUT.displayHalfDepth, y: 3.6 - (top - 3.6), z: dz - half }, { x: cx + dx + SIGN_LAYOUT.displayHalfDepth, y: top, z: dz + half }, PAINT.fixture);
         for (const rz of [-half + 0.25, half - 0.25]) {
           s.lit.box({ x: cx + dx - 0.03, y: top, z: dz + rz - 0.03 }, { x: cx + dx + 0.03, y: RAIL, z: dz + rz + 0.03 }, PAINT.fixture);
@@ -1943,9 +1958,11 @@ function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['st
   s.unlit.box({ x: Math.min(X(12.28), X(12.72)), y: Y + 1.03, z: 8.095 }, { x: Math.max(X(12.28), X(12.72)), y: Y + 1.33, z: 8.1 }, rgb(0x6f9fd8));
   s.light(X(12), Y + 2.2, 8.4, rgb(0xf4f6ff), 0.6, 4);
   physics.box({ x: Math.min(X(ga - 1), X(gb + 1)), y: Y, z: 7.675 }, { x: Math.max(X(ga - 1), X(gb + 1)), y: Y + 2.6, z: W });
-  const glass = new Mesh(new PlaneGeometry(gb - ga + 1.8, 1.15), new MeshBasicMaterial({ color: 0xbfd6e6, transparent: true, opacity: 0.22, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
-  glass.position.set(X((ga + gb) / 2), Y + 1.725, 7.8);
-  s.extras.add(glass);
+  if (!s.dry) {
+    const glass = new Mesh(new PlaneGeometry(gb - ga + 1.8, 1.15), new MeshBasicMaterial({ color: 0xbfd6e6, transparent: true, opacity: 0.22, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
+    glass.position.set(X((ga + gb) / 2), Y + 1.725, 7.8);
+    s.extras.add(glass);
+  }
 
   if (opts.main) buildKiosk(s, physics, (a) => X(a + kioskShift(across)), Y);
 

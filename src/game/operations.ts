@@ -41,6 +41,8 @@ export interface ServiceSlot {
 
 export class Operations {
   private readonly open = new Map<number, boolean>();
+  /** Services indexed by `(station * 2 + (track - 1))`, with precomputed stop index `k`. */
+  private readonly byStop = new Map<number, Array<{ service: number; slot: ServiceSlot; k: number }>>();
   readonly slots: ServiceSlot[];
   readonly offsets: number[];
   /** Every route's timetable, by route index. */
@@ -51,6 +53,19 @@ export class Operations {
     this.slots = service.slots;
     this.timetables = service.timetables;
     this.offsets = this.slots.map((s) => s.offset);
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i];
+      if (slot.spare) continue;
+      const stops = slot.timetable.stops;
+      for (let k = 0; k < stops.length; k++) {
+        const stop = stops[k];
+        if (stop.kind !== 'station') continue;
+        const key = stop.station * 2 + (stop.track - 1);
+        let list = this.byStop.get(key);
+        if (!list) { list = []; this.byStop.set(key, list); }
+        list.push({ service: i, slot, k });
+      }
+    }
   }
 
   /** Route index of a service. */
@@ -120,13 +135,13 @@ export class Operations {
   }
 
   private soonest(time: number, station: number, track: 1 | 2, horizon: number, after: number, line?: number): { eta: number; service: number } | null {
+    const entries = this.byStop.get(station * 2 + (track - 1));
+    if (!entries) return null;
     let best: { eta: number; service: number } | null = null;
-    for (let service = 0; service < this.slots.length; service++) {
-      const slot = this.slots[service];
-      if (slot.spare || (line !== undefined && slot.line !== line)) continue;
+    for (let i = 0; i < entries.length; i++) {
+      const { service, slot, k } = entries[i];
+      if (line !== undefined && slot.line !== line) continue;
       const tt = slot.timetable;
-      const k = tt.stopIndex(station, track);
-      if (k < 0) continue;
       const first = tt.secondsUntil(time + slot.offset, k);
       for (let eta = first; eta < horizon; eta += tt.cycle) {
         if (eta <= after) continue;
