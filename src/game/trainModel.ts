@@ -6,6 +6,7 @@ import { cabinPosterTexture, columnTexture, flexSignTexture, routeMapTexture, se
 import type { LineDef } from './line';
 import { CABIN_DESIGN as I, C20 as C20_STOCK, C30 as C30_STOCK, X60 as X60_STOCK, CONTACT_WIRE_Y, CAB_DEPTH, SEAT_LAYOUT, TRAIN_JOINT_HALF_W, TRAIN_END_TRIM, DOOR_HALF_W, DOOR_TOP, PLATFORM_Y, TRAIN_HALF_L, TRAIN_HALF_W, TRAIN_NOSE, TRAIN_ROOF, type Stock } from './layout';
 import { Section } from './world/section';
+import { X60_BAND, X60_DEST, X60_NOSE_START, x60CabFrom, x60CabSide, x60FrontX, x60Inside, x60Nose } from './x60Front';
 
 /**
  * Geometry for a train of Stockholm's C20 stock (or the red line's C30, see `C30_LOOK`): rounded
@@ -88,8 +89,8 @@ const C20 = {
   nose: rgb(0x3177b9),
   /** A light around the windscreen, as the C30's front has, or none. */
   frame: null as RGB | null,
-  /** Stripes low along the sides and round the front, as on the X60: the broad one under the narrow one, or none. */
-  stripes: null as readonly [RGB, RGB] | null,
+  /** The X60's blue band along the cantrail and down round its front, and the pale line along it, or none. */
+  cantrail: null as readonly [RGB, RGB] | null,
   /** A pantograph on the roof, for the overhead line. */
   pantograph: false,
 };
@@ -112,16 +113,17 @@ const C30_LOOK: Palette = {
 };
 
 /**
- * The X60, from photographs: a smooth white body, a window to each bay, blue doors, a broad blue stripe low along the
- * sides with a pale blue one over it, sweeping up round a front of black glass, and a pantograph. Inside, pale walls,
- * steel poles, and groups of four in blue and grey.
+ * The X60, from photographs of SL's units: a smooth silver body with a dark skirt, a window to each bay, blue doors,
+ * a blue band with a pale blue line along the cantrail that turns down round the black shield of a nearly upright
+ * front (`x60Front.ts`), and a pantograph. Inside, pale grey walls, yellow poles
+ * and handles, and groups of four in a strong blue.
  */
 const X60_LOOK: Palette = {
   ...C30_LOOK,
-  body: rgb(0xeef0f1), rib: rgb(0xeef0f1), roof: rgb(0xb9bec2), mask: rgb(0x0c0e11), blue: rgb(0x2f5fa6), skirt: rgb(0x2e3237),
-  nose: rgb(0xeef0f1), frame: null, yellow: rgb(0xb4b9bd), seat: rgb(0x3e5a86), cushion: rgb(0x2c3e5e), priority: rgb(0x3e5a86),
-  patterned: false, cab: rgb(0xd7dadb), cabDoor: rgb(0xc7cbcd), lining: rgb(0xeceeee), floor: rgb(0x8c9094),
-  stripes: [rgb(0x1f4f9a), rgb(0x6fa8dc)], pantograph: true,
+  body: rgb(0xd7dbde), rib: rgb(0xd7dbde), roof: rgb(0xa9aeb3), mask: rgb(0x0b0d10), blue: rgb(0x2a6cc0), skirt: rgb(0x3a3f45),
+  nose: rgb(0xd7dbde), frame: null, yellow: C20.yellow, seat: rgb(0x2a3fae), cushion: rgb(0x233697), priority: rgb(0x2a3fae),
+  patterned: false, cab: rgb(0xd7dadb), cabDoor: rgb(0xc7cbcd), lining: rgb(0xe4e6e7), ceiling: rgb(0xd9dcdd), floor: rgb(0x8f969c),
+  cantrail: [rgb(0x2a6cc0), rgb(0x8cc4ee)], pantograph: true,
 };
 
 /**
@@ -486,6 +488,9 @@ const C30_RING = {
   outer: [1.06, 1.1, 3.38, 0.3] as const,
   inner: [0.98, 1.18, 3.3, 0.26] as const,
 };
+/** How far apart the windows of the smooth-sided stock are, the C30's and the X60's. */
+const SMOOTH_PITCH = 1.9;
+
 /** Where the C30's lamps sit on the white cheeks beside the ring. */
 export const C30_LAMP = { y: 1.7, z: 1.17 };
 
@@ -509,9 +514,6 @@ export function c30LightRing(end: 1 | -1): BufferGeometry {
   lightRings.set(end, geo);
   return geo;
 }
-
-/** Where the X60's stripes run up the sides: [bottom, top]. */
-const STRIPES = { broad: [1.04, 1.3] as const, narrow: [1.34, 1.42] as const };
 
 /** A single-arm pantograph raised to the contact wire, on the roof over `x`. */
 function pantograph(b: MeshBuilder, x: number): void {
@@ -539,15 +541,19 @@ function pantograph(b: MeshBuilder, x: number): void {
 }
 
 function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stock): Generator<void, void> {
+  const x60 = stock.id === 'x60';
+  // How far the full-size body runs: to the ends, or on the X60 to where its nose starts to narrow.
+  const reach = x60 ? X60_NOSE_START : L;
   // Underframe.
-  box(ext, -L, L, 0.45, 1.02, -W + 0.05, W - 0.05, C.skirt);
+  box(ext, -reach, reach, 0.45, 1.02, -W + 0.05, W - 0.05, C.skirt);
   // The C30's panels hang down over the bogies as well.
-  if (C.smooth) for (const side of [-1, 1]) box(ext, -L, L, 0.16, 0.5, side * (W - 0.09), side * (W - 0.05), C.skirt);
+  if (C.smooth) for (const side of [-1, 1]) box(ext, -reach, reach, 0.16, 0.5, side * (W - 0.09), side * (W - 0.05), C.skirt);
 
   for (const { center: cx, halfLength } of stock.sections) {
     // Arched roof, from shoulder to shoulder.
     const r = 2.725;
-    roofArc(ext, cx, 3.8 - r, r, 0.585, halfLength * 2 - TRAIN_JOINT_HALF_W * 2, C.roof);
+    const a = Math.max(-reach, cx - halfLength + TRAIN_JOINT_HALF_W), b = Math.min(reach, cx + halfLength - TRAIN_JOINT_HALF_W);
+    roofArc(ext, (a + b) / 2, 3.8 - r, r, 0.585, b - a, C.roof);
     // Roof-mounted air conditioning pods.
     for (const ax of [cx]) {
       box(ext, ax - 1.5, ax + 1.5, 3.68, 3.86, -0.6, 0.6, rgb(0x9a9fa5), 99, ['ny']);
@@ -589,15 +595,19 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
   }
 
   // Side walls: ribbed stainless below, dark window band, blue above; or the C30's smooth sides, a window to each bay.
-  const pitch = C.smooth ? 1.9 : 3.2;
+  const pitch = C.smooth ? SMOOTH_PITCH : 3.2;
   const post = C.smooth ? 0.2 : 0.08;
+  // On the X60 the cab side behind the nose is plain body, so window openings, glass and seals stop at `cabPlain`.
+  const cabPlain = x60 ? x60Cab(stock, 1).plain : reach;
   for (const side of [-1, 1] as const) {
     const zo = side * W;
     const zi = side * (W - 0.05);
     const inner: BoxFace = side > 0 ? 'nz' : 'pz';
     const outerOnly: BoxFace[] = ['px', 'nx', 'py', 'ny', inner];
     const sideSkip: BoxFace[] = ['py', 'ny', inner];
-    for (const { a, b, blue } of bodyPanels(stock)) {
+    for (const panel of bodyPanels(stock)) {
+      const a = Math.max(-reach, panel.a), b = Math.min(reach, panel.b), blue = panel.blue;
+      if (b <= a) continue;
       if (C.smooth) box(ext, a, b, 1.0, WIN_LO, zi, zo, C.body, 99, sideSkip);
       else {
         // Corrugation: alternating strips, every other one slightly proud.
@@ -618,28 +628,33 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
       }
       box(ext, a, b, WIN_HI, 3.08, zi, zo, C.smooth ? C.body : C.band, 99, outerOnly);
       box(ext, a, b, 3.08, SHOULDER, zi, zo, blue && !C.smooth ? C.blue : C.body, 99, outerOnly);
+      const wa = Math.max(a, -cabPlain), wb = Math.min(b, cabPlain);
+      if (a < wa) box(ext, a, wa, WIN_LO, WIN_HI, zi, zo, C.body, 99, sideSkip);
+      if (wb < b) box(ext, wb, b, WIN_LO, WIN_HI, zi, zo, C.body, 99, sideSkip);
+      if (wb <= wa) continue;
       const pillar = C.smooth ? C.body : C.band;
-      for (let m = a; m <= b; m += pitch) box(ext, m - post, m + post, WIN_LO, WIN_HI, zi, zo, pillar, 99, sideSkip);
-      box(ext, b - post, b + post, WIN_LO, WIN_HI, zi, zo, pillar, 99, sideSkip);
+      for (let m = wa; m <= wb; m += pitch) box(ext, m - post, m + post, WIN_LO, WIN_HI, zi, zo, pillar, 99, sideSkip);
+      box(ext, wb - post, wb + post, WIN_LO, WIN_HI, zi, zo, pillar, 99, sideSkip);
       // One double-sided pane per window span instead of a 6-faced box: avoids 6x transparent overdraw.
       const gz = side * (W - 0.03);
-      glass.quad(new Vector3(a, WIN_LO, gz), new Vector3(b, WIN_LO, gz), new Vector3(b, WIN_HI, gz), new Vector3(a, WIN_HI, gz), C.body);
+      glass.quad(new Vector3(wa, WIN_LO, gz), new Vector3(wb, WIN_LO, gz), new Vector3(wb, WIN_HI, gz), new Vector3(wa, WIN_HI, gz), C.body);
       // Black rubber seals around every pane, standing a little proud of the glass.
       const seal0 = side * (W - 0.035);
       const seal1 = side * (W + 0.004);
       const seal = (x0: number, x1: number, y0: number, y1: number) => box(ext, x0, x1, y0, y1, Math.min(seal0, seal1), Math.max(seal0, seal1), C.mask, 99, outerOnly);
-      seal(a, b, WIN_LO, WIN_LO + 0.04);
-      seal(a, b, WIN_HI - 0.04, WIN_HI);
+      seal(wa, wb, WIN_LO, WIN_LO + 0.04);
+      seal(wa, wb, WIN_HI - 0.04, WIN_HI);
       const posts: number[] = [];
-      for (let m = a; m <= b; m += pitch) posts.push(m);
-      if (posts[posts.length - 1] !== b) posts.push(b);
+      for (let m = wa; m <= wb; m += pitch) posts.push(m);
+      if (posts[posts.length - 1] !== wb) posts.push(wb);
       for (const m of posts) {
-        if (m > a) seal(m - post - 0.04, m - post, WIN_LO, WIN_HI);
-        if (m < b) seal(m + post, m + post + 0.04, WIN_LO, WIN_HI);
+        if (m > wa) seal(m - post - 0.04, m - post, WIN_LO, WIN_HI);
+        if (m < wb) seal(m + post, m + post + 0.04, WIN_LO, WIN_HI);
       }
     }
     for (const d of stock.doors) {
-      box(ext, d - DOOR_HALF_W, d + DOOR_HALF_W, DOOR_TOP, SHOULDER, zi, zo, C.blue, 99, outerOnly);
+      // Blue over the doors, but the X60's band runs on over them along a silver cantrail.
+      box(ext, d - DOOR_HALF_W, d + DOOR_HALF_W, DOOR_TOP, SHOULDER, zi, zo, C.cantrail ? C.body : C.blue, 99, outerOnly);
       // Dark door frame.
       for (const e of [-1, 1]) box(ext, d + e * DOOR_HALF_W - 0.05, d + e * DOOR_HALF_W + 0.05, 1.0, DOOR_TOP, zo - side * 0.06, zo + side * 0.02, C.band, 99, ['py', 'ny', inner]);
     }
@@ -657,21 +672,32 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
       pane(0.25, 0.95, 1.72, 3.0);
       pane(1.6, 2.15, 2.1, 2.95);
     };
-    for (const end of [-1, 1]) cabSide(end * L, end * (L - 2.6));
+    if (x60) for (const end of [-1, 1] as const) x60CabSide(ext, end, side, x60Cab(stock, end), x60Colors(C));
+    else for (const end of [-1, 1]) cabSide(end * L, end * (L - 2.6));
     for (const gx of stock.couplings) for (const end of [-1, 1]) cabSide(gx + end * TRAIN_JOINT_HALF_W, gx + end * 2.6);
-    // The X60's stripes, low along the body between the doors, a hair proud of the panels.
-    if (C.stripes) {
+    // The X60's band along the cantrail, over windows and doors alike, from where it leaves one cab side to the other.
+    if (C.cantrail) {
       const z0 = Math.min(zo, zo + side * 0.016);
       const z1 = Math.max(zo, zo + side * 0.016);
-      for (const { a, b } of bodyPanels(stock)) {
-        box(ext, a, b, STRIPES.broad[0], STRIPES.broad[1], z0, z1, C.stripes[0], 99, outerOnly);
-        box(ext, a, b, STRIPES.narrow[0], STRIPES.narrow[1], z0, z1, C.stripes[1], 99, outerOnly);
+      const run = x60Cab(stock, 1).band;
+      for (const { center, halfLength } of stock.sections) {
+        const a = Math.max(-run, center - halfLength + TRAIN_JOINT_HALF_W), b = Math.min(run, center + halfLength - TRAIN_JOINT_HALF_W);
+        box(ext, a, b, X60_BAND.broad[0], X60_BAND.broad[1], z0, z1, C.cantrail[0], 99, outerOnly);
+        box(ext, a, b, X60_BAND.pale[0], X60_BAND.pale[1], z0, z1, C.cantrail[1], 99, outerOnly);
       }
     }
   }
   if (C.pantograph) pantograph(ext, stock.sections[1].center);
 
   yield;
+  if (x60) {
+    for (const end of [-1, 1] as const) {
+      x60Nose(ext, glass, end, x60Cab(stock, end).band, x60Colors(C));
+      box(ext, end * (L + NOSE - 0.05), end * (L + NOSE + 0.35), 0.6, 0.85, -0.18, 0.18, C.bogie);
+      yield;
+    }
+    return;
+  }
   // Cab ends: a swept rounded nose, blue with a dark skirt.
   for (const end of [-1, 1] as const) {
     const at = (dx: number, halfW: number, y0: number, y1: number, r: number) => roundedRing(end * (L + dx), halfW, y0, y1, r);
@@ -734,17 +760,20 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
       }
     }
     box(ext, fx - 0.025, fx + 0.025, 0.65, 1.06, -1.14, 1.14, C.skirt);
-    // The X60's stripes sweep up round the front, under the windscreen.
-    if (C.stripes) {
-      box(ext, fx - 0.03, fx + end * 0.03, STRIPES.broad[0] + 0.1, STRIPES.broad[1] + 0.2, -1.22, 1.22, C.stripes[0]);
-      box(ext, fx - 0.03, fx + end * 0.035, STRIPES.narrow[0] + 0.2, STRIPES.narrow[1] + 0.2, -1.2, 1.2, C.stripes[1]);
-      // Yellow and black warning stripes over the coupler.
-      for (let z = -1.0; z < 1.0; z += 0.25) box(ext, fx - 0.03, fx + end * 0.03, 0.66, 0.84, z, z + 0.125, rgb(0xe8c22a));
-    }
     yield;
     // Coupler.
     box(ext, end * (L + NOSE - 0.05), end * (L + NOSE + 0.35), 0.6, 0.85, -0.18, 0.18, C.bogie);
   }
+}
+
+/** Where the X60's cab side begins at `end`, measured toward that end: the window after the last door is kept. */
+function x60Cab(stock: Stock, end: 1 | -1) {
+  return x60CabFrom(Math.max(...stock.doors.map((d) => end * d)), SMOOTH_PITCH);
+}
+
+/** The colours the X60's front is painted in. */
+function x60Colors(C: Palette) {
+  return { body: C.body, skirt: C.skirt, mask: C.mask, band: C.cantrail ?? [C.blue, C.blue], glass: C.body };
 }
 
 function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle, stock: Stock): Generator<void, void> {
@@ -785,7 +814,8 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
 
   box(floor, -cabX, cabX, FLOOR - 0.05, FLOOR, -inner, inner, C.floor, 4, ['ny']);
 
-  // Wall lining with window reveals.
+  // Wall lining with window reveals. On the X60, windows stop at `cabPlain` and the rest to the bulkhead is solid wall.
+  const cabPlain = stock.id === 'x60' ? x60Cab(stock, 1).plain : cabX;
   for (const side of [-1, 1]) {
     const z0 = side * (inner - 0.02);
     const z1 = side * inner;
@@ -794,13 +824,17 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
       const a = Math.max(a0, -cabX);
       const bb = Math.min(b0, cabX);
       if (bb <= a) continue;
-      box(b, a, bb, FLOOR, WIN_LO, z0, z1, C.lining, 4, [outFace, 'ny']);
-      box(b, a, bb, WIN_HI, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace]);
-      // Line map strip above the windows.
+      // Line map strip above the windows and cab-side walls alike.
       box(maps, a, bb, WALL_TOP - 0.09, WALL_TOP, z0, z1, rgb(0xffffff), 4, [outFace, 'py', 'ny']);
-      for (let m = a; m <= bb; m += 3.2) box(b, m - 0.1, m + 0.1, WIN_LO, WIN_HI, side * (inner - 0.08), z1, C.mullion, 99, [outFace]);
+      const wa = Math.max(a, -cabPlain), wb = Math.min(bb, cabPlain);
+      if (a < wa) box(b, a, wa, FLOOR, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace, 'ny']);
+      if (wb < bb) box(b, wb, bb, FLOOR, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace, 'ny']);
+      if (wb <= wa) continue;
+      box(b, wa, wb, FLOOR, WIN_LO, z0, z1, C.lining, 4, [outFace, 'ny']);
+      box(b, wa, wb, WIN_HI, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace]);
+      for (let m = wa; m <= wb; m += 3.2) box(b, m - 0.1, m + 0.1, WIN_LO, WIN_HI, side * (inner - 0.08), z1, C.mullion, 99, [outFace]);
       // A slim window sill, clear of the side seats' backs.
-      box(b, a, bb, WIN_LO - 0.03, WIN_LO, side * (inner - 0.08), z1, C.mullion, 99, [outFace, 'ny']);
+      box(b, wa, wb, WIN_LO - 0.03, WIN_LO, side * (inner - 0.08), z1, C.mullion, 99, [outFace, 'ny']);
     }
     for (const d of stock.doors) {
       box(b, d - DOOR_HALF_W, d + DOOR_HALF_W, DOOR_TOP, WALL_TOP, z0, z1, C.lining, 99, [outFace]);
@@ -821,9 +855,12 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
 
   yield;
   // Separate luminous diffusers, ceiling seams and ventilation channels from the C20 reference.
+  // The X60's roof falls away over its cabs, so its ceiling stops at their bulkheads.
+  const ceilingReach = stock.id === 'x60' ? cabX : L;
   for (const { center: cx, halfLength } of stock.sections) {
     const r = 2.83;
-    roofArc(b, cx, 3.42 - r, r, 0.515, halfLength * 2 - 0.2, C.ceiling);
+    const ca = Math.max(-ceilingReach, cx - halfLength + 0.1), cb = Math.min(ceilingReach, cx + halfLength - 0.1);
+    roofArc(b, (ca + cb) / 2, 3.42 - r, r, 0.515, cb - ca, C.ceiling);
     const x0 = Math.max(cx - halfLength + 0.3, -cabX);
     const x1 = Math.min(cx + halfLength - 0.3, cabX);
     if (x0 < x1) {
@@ -892,7 +929,8 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   };
   for (const end of [-1, 1] as const) {
     bulkhead(end * cabX, -end as 1 | -1, true);
-    driverCab(s, end, cabX, C);
+    if (stock.id === 'x60') x60DriverCab(s, end, cabX, C);
+    else driverCab(s, end, cabX, C);
   }
   for (const gx of stock.couplings) for (const end of [-1, 1] as const) bulkhead(gx + end * CAB_DEPTH, end, false);
 
@@ -1037,6 +1075,77 @@ function driverCab(s: Section, end: number, cabX: number, C: Palette): void {
   box(b, fx0, fx1, 3.13, 3.3, -0.97, 0.97, trim);
   box(b, fx0, fx1, FLOOR + 0.7, 1.87, -0.97, 0.97, trim);
   s.light(X(L - 0.6), 3.1, 0, rgb(0xd9e2ff), 0.35, 3);
+}
+
+/**
+ * The X60's cab, behind its windscreen: a floor, a desk across under the glass, the driver's seat, and smooth dark
+ * wall and ceiling lining kept strictly inside the narrowing nose and behind the destination display so the cab looks
+ * dark through the windscreen without showing the silver shell's inside.
+ */
+function x60DriverCab(s: Section, end: number, cabX: number, C: Palette): void {
+  const b = s.lit;
+  const X = (a: number) => end * a;
+  box(b, X(cabX + 0.08), X(L + 0.3), FLOOR - 0.02, FLOOR, -1.1, 1.1, rgb(0x3b3f44));
+  const deskEnd = Math.min(L + 0.55, x60FrontX(0, FLOOR + 0.8) - 0.1);
+  box(b, X(L - 0.35), X(deskEnd), FLOOR + 0.02, FLOOR + 0.78, -1.02, 1.02, rgb(0x2a2e33));
+  const panel = new BoxGeometry(0.62, 0.05, 1.9);
+  b.geometry(panel, new Matrix4().makeRotationZ(end * -0.32).setPosition(X(L + 0.05), FLOOR + 0.86, 0), rgb(0x1d2126));
+  panel.dispose();
+  box(b, X(L - 1.25), X(L - 0.75), FLOOR, FLOOR + 0.45, -0.28, 0.28, rgb(0x2b2d31));
+  box(b, X(L - 1.3), X(L - 0.7), FLOOR + 0.45, FLOOR + 0.58, -0.3, 0.3, C.seat);
+  box(b, X(L - 1.34), X(L - 1.22), FLOOR + 0.58, FLOOR + 1.45, -0.28, 0.28, C.seat);
+  // The bulkhead's cab side is dark round its door, as is the cab seen through the windscreen.
+  const dark = rgb(0x2c3035);
+  const bx = X(cabX + 0.085), bx1 = X(cabX + 0.1);
+  for (const side of [-1, 1]) box(b, bx, bx1, FLOOR, TRAIN_ROOF - 0.12, side * 0.4, side * (W - 0.12), dark);
+  box(b, bx, bx1, DOOR_TOP, TRAIN_ROOF - 0.12, -0.4, 0.4, dark);
+  // Smooth dark lining following the nose's inside: inward-facing quads instead of stepped boxes, and the ceiling
+  // stops behind the destination display so it never clips or hides it.
+  const lining = rgb(0x24282d);
+  const stop = x60FrontX(0, 2.0) - 0.2;
+  const roofStop = X60_DEST.x - 0.05;
+  const wallXs = [cabX + 0.1, X60_NOSE_START, X60_NOSE_START + 0.8, X60_NOSE_START + 1.5, roofStop, stop];
+  const wallRing = (x: number) => {
+    const ins = x60Inside(x);
+    const z = ins.hw - 0.07;
+    return { z, lo: FLOOR + 0.8, hi: Math.min(3.3, ins.ys - 0.06) };
+  };
+  for (let i = 0; i < wallXs.length - 1; i++) {
+    const x0 = wallXs[i], x1 = wallXs[i + 1];
+    const r0 = wallRing(x0), r1 = wallRing(x1);
+    for (const side of [-1, 1]) {
+      const a = new Vector3(X(x0), r0.lo, side * r0.z);
+      const b0 = new Vector3(X(x1), r1.lo, side * r1.z);
+      const c = new Vector3(X(x1), r1.hi, side * r1.z);
+      const d = new Vector3(X(x0), r0.hi, side * r0.z);
+      if (end * side > 0) b.quad(a, d, c, b0, lining);
+      else b.quad(a, b0, c, d, lining);
+    }
+  }
+  const roofXs = [cabX + 0.1, X60_NOSE_START, X60_NOSE_START + 0.9, X60_NOSE_START + 1.5, roofStop];
+  const roofProfile = (x: number) => {
+    const ins = x60Inside(x);
+    const z = ins.hw - 0.07;
+    const mid = Math.min(0.85, z - 0.1);
+    const top = (u: number) => Math.min(3.38, ins.top(u) - 0.06);
+    return [
+      new Vector3(X(x), Math.min(3.3, ins.ys - 0.06), -z),
+      new Vector3(X(x), top(mid), -mid),
+      new Vector3(X(x), top(mid), mid),
+      new Vector3(X(x), Math.min(3.3, ins.ys - 0.06), z),
+    ];
+  };
+  for (let i = 0; i < roofXs.length - 1; i++) {
+    const p0 = roofProfile(roofXs[i]), p1 = roofProfile(roofXs[i + 1]);
+    for (let k = 0; k < p0.length - 1; k++) {
+      if (end > 0) b.quad(p0[k], p1[k], p1[k + 1], p0[k + 1], lining);
+      else b.quad(p0[k], p0[k + 1], p1[k + 1], p1[k], lining);
+    }
+  }
+  // Slim dark housing directly behind the destination display so it sits framed inside the windscreen.
+  const dh = X60_DEST.width / 2 + 0.03;
+  box(b, X(X60_DEST.x - 0.12), X(X60_DEST.x - 0.015), X60_DEST.y - 0.11, X60_DEST.y + 0.11, -dh, dh, rgb(0x16191d));
+  s.light(X(L - 0.9), 3.0, 0, rgb(0xd9e2ff), 0.35, 3);
 }
 
 /** Glass draught screens beside each door, with a yellow grab pole at the aisle edge. */

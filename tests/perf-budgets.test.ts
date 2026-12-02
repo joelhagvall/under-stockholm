@@ -121,9 +121,9 @@ test('train models stay within exterior, interior and glass triangle budgets', (
         const mesh = o as Mesh;
         if (mesh.isMesh && mesh.geometry) interiorTris += triCount(mesh);
       });
-      expect(extTris).toBeLessThanOrEqual(10_500);
-      expect(interiorTris).toBeLessThanOrEqual(32_000);
-      expect(glassTris).toBeLessThanOrEqual(600);
+      expect(extTris, `${variant} exterior triangles`).toBeLessThanOrEqual(10_500);
+      expect(interiorTris, `${variant} interior triangles`).toBeLessThanOrEqual(32_000);
+      expect(glassTris, `${variant} glass triangles`).toBeLessThanOrEqual(600);
     }
   } finally {
     if (prev === undefined) delete (globalThis as { document?: unknown }).document;

@@ -2656,6 +2656,32 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
           resize();
           return renderer.getPixelRatio();
         },
+        /**
+         * Stands by a train of `stock` waiting at the platform here, to look at it: three quarters ahead of its `front`
+         * or its `rear` from the track bed outside, its `side` from the platform, or in the `cab` end of the carriage
+         * facing the bulkhead. Runs frames until one stands at this platform. Returns its service index, or null.
+         */
+        trainView(stock: 'c20' | 'c30' | 'x60' = 'x60', view: 'front' | 'rear' | 'side' | 'cab' = 'front') {
+          const here = player.feet.x;
+          for (let k = 0; k < 300; k++) {
+            const svc = services.find((v) => v.active && v.train.stock.id === stock && v.train.heading !== 0 && Math.abs(v.train.position.x - here) < TRAIN_HALF_L + 20
+              && v.state?.speed === 0 && v.state.phase !== 'closing');
+            if (svc) {
+              const t = svc.train.position;
+              const d = view === 'rear' ? -svc.train.heading : svc.train.heading;
+              const out = Math.sign(t.z) || 1;
+              const [cx, cy, cz, aim] = view === 'side' ? [t.x + d * (TRAIN_HALF_L - 19), t.y + PLATFORM_Y + 0.05, t.z - out * 5, TRAIN_HALF_L - 3]
+                : view === 'cab' ? [t.x + d * (TRAIN_HALF_L - 5.5), t.y + PLATFORM_Y + 0.02, t.z, TRAIN_HALF_L + 1]
+                : [t.x + d * (TRAIN_HALF_L + 7), t.y + 0.25, t.z + out * 2.4, TRAIN_HALF_L - 7];
+              const tx = t.x + d * aim;
+              player.teleport(new Vector3(cx, cy, cz), Math.atan2(-(tx - cx), -(t.z - cz)));
+              player.pitch = 0.03;
+              return svc.index;
+            }
+            this.step(2, 15);
+          }
+          return null;
+        },
         /** Seats the player on the next train pulling into a blue line station, as the first minute does. */
         ride() {
           staged = false;

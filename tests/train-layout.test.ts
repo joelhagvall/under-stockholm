@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { C20, C30, CAB_DEPTH, CABIN_DESIGN, DOOR_HALF_W, PLATFORM_HALF_L, SEAT_LAYOUT, TRAIN_HALF_L, TRAIN_JOINT_HALF_W, type Stock } from '../src/game/layout';
+import { C20, C30, CAB_DEPTH, CABIN_DESIGN, DOOR_HALF_W, PLATFORM_HALF_L, SEAT_LAYOUT, TRAIN_HALF_L, TRAIN_JOINT_HALF_W, TRAIN_NOSE, X60, type Stock } from '../src/game/layout';
+import { MeshBuilder } from '../src/game/gfx/builder';
+import { rgb } from '../src/game/gfx/color';
 import { bodyPanels, cabinSeatLayout, flexAreas, seatBays, unitAisle, wallSegments, type SeatStyle } from '../src/game/trainModel';
+import { X60_BAND, X60_DEST, X60_LAMP, X60_NOSE_START, x60CabFrom, x60CabSide, x60FrontX, x60Inside, x60Nose } from '../src/game/x60Front';
 
 const STOCKS: Array<[SeatStyle, Stock]> = [['c20', C20], ['c30', C30]];
 
@@ -171,4 +174,73 @@ test('the older stock keeps its groups of four all along, with no side seats or 
       for (const { a, b } of seatBays(style)) expect(Math.min(b, door + DOOR_HALF_W) - Math.max(a, door - DOOR_HALF_W)).toBeLessThanOrEqual(1e-6);
     }
   }
+});
+
+describe('the X60 front', () => {
+  const TIP = TRAIN_HALF_L + TRAIN_NOSE;
+
+  test('the tip stays where every train stops, and the front stands nearly upright', () => {
+    expect(x60FrontX(0, 1.4)).toBeCloseTo(TIP, 6);
+    // Nearly upright, as SL's units: the windscreen leans back only a little, and the roof rounds over into it.
+    expect(x60FrontX(0, 2.4)).toBeGreaterThan(TIP - 0.15);
+    expect(x60FrontX(0, 3.45)).toBeGreaterThan(TIP - 0.6);
+    expect(x60FrontX(0, 3.75)).toBeLessThan(TIP - 0.8);
+    // Going up the centre line, the front never comes forward again.
+    for (let y = 0.6; y < 3.7; y += 0.05) expect(x60FrontX(0, y + 0.05)).toBeLessThanOrEqual(x60FrontX(0, y) + 1e-6);
+    for (let z = 0; z < 1.5; z += 0.05) expect(x60FrontX(z, 2.5)).toBeLessThanOrEqual(TIP);
+    expect(X60_NOSE_START).toBeLessThan(TRAIN_HALF_L);
+  });
+
+  test('the lamps sit flush on the nose, and the destination behind the windscreen', () => {
+    expect(X60_LAMP.topX).toBeGreaterThan(x60FrontX(0, X60_LAMP.topY));
+    expect(X60_LAMP.topX - x60FrontX(0, X60_LAMP.topY)).toBeLessThan(0.05);
+    expect(X60_LAMP.topTilt).toBeGreaterThan(0.5);
+    // Upper edge of the tilted top lamp stays within the curved brow rather than sticking out above the roof.
+    const topEdgeX = X60_LAMP.topX - Math.sin(X60_LAMP.topTilt) * 0.078;
+    const topEdgeY = X60_LAMP.topY + Math.cos(X60_LAMP.topTilt) * 0.078;
+    expect(topEdgeY - x60Inside(topEdgeX).top(0)).toBeLessThan(0.03);
+    expect(x60FrontX(X60_LAMP.z, X60_LAMP.y)).toBeCloseTo(TIP, 6);
+    for (const z of [-X60_DEST.width / 2, 0, X60_DEST.width / 2]) {
+      for (const y of [X60_DEST.y - 0.1, X60_DEST.y + 0.1]) expect(X60_DEST.x).toBeLessThan(x60FrontX(z, y));
+    }
+    expect(x60Inside(X60_DEST.x).top(X60_DEST.width / 2)).toBeGreaterThan(X60_DEST.y + 0.05);
+  });
+
+  test('both ends keep outward winding aligned with their normals and hug the blue band to the shell', () => {
+    const cab = x60CabFrom(Math.max(...X60.doors), 1.9);
+    const colors = { body: rgb(0xd7dbde), skirt: rgb(0x3a3f45), mask: rgb(0x0b0d10), band: [rgb(0x2a6cc0), rgb(0x8cc4ee)] as const, glass: rgb(0xd7dbde) };
+    // Pale line runs below the broad blue band along the side so it wraps continuously outside the front shield.
+    expect(X60_BAND.pale[1]).toBeLessThan(X60_BAND.broad[0]);
+    for (const end of [1, -1] as const) {
+      const ext = new MeshBuilder(), glass = new MeshBuilder();
+      x60Nose(ext, glass, end, cab.band, colors);
+      for (const side of [-1, 1] as const) x60CabSide(ext, end, side, cab, colors);
+      const geo = ext.build();
+      const pos = geo.attributes.position, nor = geo.attributes.normal, col = geo.attributes.color;
+      for (let i = 0; i < pos.count; i += 3) {
+        const ax = pos.getX(i), ay = pos.getY(i), az = pos.getZ(i);
+        const bx = pos.getX(i + 1), by = pos.getY(i + 1), bz = pos.getZ(i + 1);
+        const cx = pos.getX(i + 2), cy = pos.getY(i + 2), cz = pos.getZ(i + 2);
+        const abx = bx - ax, aby = by - ay, abz = bz - az;
+        const acx = cx - ax, acy = cy - ay, acz = cz - az;
+        const gx = aby * acz - abz * acy, gy = abz * acx - abx * acz, gz = abx * acy - aby * acx;
+        const nx = nor.getX(i) + nor.getX(i + 1) + nor.getX(i + 2);
+        const ny = nor.getY(i) + nor.getY(i + 1) + nor.getY(i + 2);
+        const nz = nor.getZ(i) + nor.getZ(i + 1) + nor.getZ(i + 2);
+        expect(gx * nx + gy * ny + gz * nz, `end ${end} triangle ${i / 3} winding`).toBeGreaterThanOrEqual(0);
+        // Every blue/pale band vertex over the nose hugs the shell surface without floating off the shoulder.
+        if (col.getZ(i) > 0.7 && col.getX(i) < 0.6) {
+          for (const k of [i, i + 1, i + 2]) {
+            const vx = Math.abs(pos.getX(k)), vy = pos.getY(k), vz = Math.abs(pos.getZ(k));
+            if (vx < X60_NOSE_START) continue;
+            const ins = x60Inside(vx);
+            const dFront = Math.abs(vx - x60FrontX(vz, vy));
+            const dSide = vy <= ins.ys ? Math.abs(vz - ins.hw) : Math.hypot(Math.max(0, vz - ins.hw), Math.max(0, vy - ins.top(Math.min(vz, ins.hw))));
+            expect(Math.min(dFront, dSide)).toBeLessThan(0.035);
+          }
+        }
+      }
+      geo.dispose();
+    }
+  });
 });

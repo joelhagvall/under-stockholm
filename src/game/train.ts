@@ -20,6 +20,7 @@ import { detailTexture, doorLeafTexture } from './gfx/textures';
 import { CAB_DEPTH, CABIN_DESIGN as I, DOOR_HALF_W, DOOR_TOP, TRAIN_ROOF, type Stock } from './layout';
 import { C30_LAMP, c30LightRing, CAB_X, FLOOR, L, NOSE, seatBays, seatStyle, stockOf, trainModel, W, wallSegments, type SeatStyle, type TrainVariant } from './trainModel';
 import { headlightBeam } from './headlights';
+import { X60_DEST, X60_LAMP, X60_NUMBER } from './x60Front';
 import type { Physics } from './physics';
 
 // Double-sided: the hand-built nose quads do not share one winding order.
@@ -133,23 +134,41 @@ function zSignQuad(cx: number, y: number, z: number, w: number, h: number, facin
   };
 }
 
+/**
+ * How a train's front is laid out: the round lamps under the C20's windscreen (and the old stock's), the C30's lamp
+ * strips and ring of light, or the X60's nearly upright front (`x60Front.ts`).
+ */
+type Front = 'round' | 'c30' | 'x60';
+
+function frontOf(variant: TrainVariant): Front {
+  return variant === 'c30' ? 'c30' : variant === 'x60' ? 'x60' : 'round';
+}
+
 /** Merged sign geometries for a train: 3 draw calls per train instead of 22, owned and disposed with its signs. */
-function buildTrainSignGeometry(stock: Stock, c30Front: boolean): { dest: BufferGeometry; logo: BufferGeometry; info: BufferGeometry } {
+function buildTrainSignGeometry(stock: Stock, front: Front): { dest: BufferGeometry; logo: BufferGeometry; info: BufferGeometry } {
   const destQuads: Array<(add: (x: number, y: number, z: number, u: number, v: number) => void) => void> = [];
   const logoQuads: Array<(add: (x: number, y: number, z: number, u: number, v: number) => void) => void> = [];
   const infoQuads: Array<(add: (x: number, y: number, z: number, u: number, v: number) => void) => void> = [];
-  const destY = c30Front ? 3.08 : 3.19;
-  const logoY = c30Front ? 1.2 : 1.4;
-  const logoScale = c30Front ? 0.7 : 1;
   for (const end of [-1, 1] as const) {
     const fx = end * (L + NOSE + 0.03);
-    destQuads.push(xSignQuad(fx, destY, 0, 1.5, 0.24, end));
-    logoQuads.push(xSignQuad(fx, logoY, c30Front ? -end * C30_LAMP.z : 0, 0.8 * logoScale, 0.3 * logoScale, end));
+    if (front === 'x60') {
+      // The destination inside the top of the windscreen, and the unit number either side of the coupler.
+      destQuads.push(xSignQuad(end * X60_DEST.x, X60_DEST.y, 0, X60_DEST.width, 0.2, end));
+      for (const z of [-1, 1]) logoQuads.push(xSignQuad(fx, X60_NUMBER.y, z * X60_NUMBER.z, 0.5, 0.19, end));
+    } else if (front === 'c30') {
+      destQuads.push(xSignQuad(fx, 3.08, 0, 1.5, 0.24, end));
+      logoQuads.push(xSignQuad(fx, 1.2, -end * C30_LAMP.z, 0.56, 0.21, end));
+    } else {
+      destQuads.push(xSignQuad(fx, 3.19, 0, 1.5, 0.24, end));
+      logoQuads.push(xSignQuad(fx, 1.4, 0, 0.8, 0.3, end));
+    }
   }
   for (const cx of stock.units) {
     for (const side of [-1, 1] as const) {
       logoQuads.push(zSignQuad(cx + 8.8, 1.68, side * (W + 0.025), 0.65, 0.24, side));
-      destQuads.push(zSignQuad(cx + 2.6, 3.2, side * (W + 0.025), 1.55, 0.24, side));
+      // On the X60 the side destination sits inside the top of a window pane, clear of the blue cantrail band.
+      if (front === 'x60') destQuads.push(zSignQuad(cx + 1.96, 2.81, side * (W + 0.025), 1.35, 0.2, side));
+      else destQuads.push(zSignQuad(cx + 2.6, 3.2, side * (W + 0.025), 1.55, 0.24, side));
     }
     for (const f of [-1, 1] as const) {
       infoQuads.push(xSignQuad(cx + f * 0.02, 3.12, 0, 1.1, 0.21, f));
@@ -229,7 +248,7 @@ export class Train {
   private destText = '';
   private insideText = '';
   private infoText = '';
-  private c30Front = false;
+  private front: Front = 'round';
   private doorOpen = -1;
   private doorSide: -1 | 1 = -1;
   private headDir = 0;
@@ -266,13 +285,14 @@ export class Train {
     this.doorLook = mats.door;
     this.group.add(this.leaves);
     for (const end of [-1, 1]) {
-      const lampZ = this.stock.id === 'c30' ? C30_LAMP.z : 0.83;
-      const beam = headlightBeam(L + NOSE, 1.73, lampZ);
+      const lampZ = this.stock.id === 'c30' ? C30_LAMP.z : this.stock.id === 'x60' ? X60_LAMP.z : 0.83;
+      const lampY = this.stock.id === 'x60' ? X60_LAMP.y : 1.73;
+      const beam = headlightBeam(L + NOSE, lampY, lampZ);
       beam.scale.x = end;
       beam.visible = false;
       this.beams.push(beam);
       this.group.add(beam);
-      const tail = headlightBeam(L + NOSE, 1.73, lampZ, true);
+      const tail = headlightBeam(L + NOSE, lampY, lampZ, true);
       tail.scale.x = end;
       tail.visible = false;
       this.tails.push(tail);
@@ -291,12 +311,20 @@ export class Train {
         ring.userData.ring = true;
         g.add(ring);
       }
+      if (this.stock.id === 'x60') {
+        // The X60's lamp top centre over the windscreen, tilted to lie flush on the curved brow, lit only ahead.
+        const top = new Mesh(roundLamp, headMaterial);
+        top.position.set(end * X60_LAMP.topX, X60_LAMP.topY, 0);
+        top.rotation.z = end * X60_LAMP.topTilt;
+        top.userData.top = true;
+        g.add(top);
+      }
       this.heads.push(g);
       this.group.add(g);
     }
-    this.placeLamps(variant === 'c30');
+    this.placeLamps(frontOf(variant));
 
-    this.c30Front = variant === 'c30';
+    this.front = frontOf(variant);
     this.interiorShown = startNear;
     this.interior.visible = startNear;
     this.signs.visible = startNear;
@@ -316,7 +344,7 @@ export class Train {
     // The car number, on a transparent plate for the nose and the sides. No operator's logo: the game is not SL's.
     this.logoSign = createCanvasSign(256, 96);
     this.logoSign.material.transparent = true;
-    const geoms = buildTrainSignGeometry(this.stock, this.c30Front);
+    const geoms = buildTrainSignGeometry(this.stock, this.front);
     this.destMesh = new Mesh(geoms.dest, this.destSign.material);
     this.logoMesh = new Mesh(geoms.logo, this.logoSign.material);
     this.infoMesh = new Mesh(geoms.info, this.infoSign.material);
@@ -409,8 +437,8 @@ export class Train {
     const variant: TrainVariant = this.stock.id === 'x60' ? 'x60' : era === 'retro' ? (c30 ? 'retro30' : 'retro') : c30 ? 'c30' : 'c20';
     if (variant === this.look) return;
     this.look = variant;
-    this.placeLamps(variant === 'c30');
-    this.dressFront(variant === 'c30');
+    this.placeLamps(frontOf(variant));
+    this.dressFront(frontOf(variant));
     const model = trainModel(variant);
     this.exteriorMesh.geometry = model.exterior;
     this.glassMesh.geometry = model.glass;
@@ -576,12 +604,12 @@ export class Train {
     return this.doorSide;
   }
 
-  /** The car number and the destination on the nose: the C30's, or those of every other look. */
-  private dressFront(c30Front: boolean): void {
-    this.c30Front = c30Front;
+  /** The car number and the destination on the nose, laid out for its front. */
+  private dressFront(front: Front): void {
+    this.front = front;
     if (!this.logoSign) return;
     this.paintLogo();
-    const geoms = buildTrainSignGeometry(this.stock, c30Front);
+    const geoms = buildTrainSignGeometry(this.stock, front);
     if (this.destMesh) { this.destMesh.geometry.dispose(); this.destMesh.geometry = geoms.dest; } else geoms.dest.dispose();
     if (this.logoMesh) { this.logoMesh.geometry.dispose(); this.logoMesh.geometry = geoms.logo; } else geoms.logo.dispose();
     geoms.info.dispose();
@@ -589,31 +617,38 @@ export class Train {
 
   private paintLogo(): void {
     if (!this.logoSign) return;
-    const c30Front = this.c30Front;
+    const front = this.front;
     redraw(this.logoSign, (ctx, w, h) => {
       ctx.clearRect(0, 0, w, h);
-      // The C30's body is white and its numbers run from 2301, in dark paint.
-      ctx.fillStyle = c30Front ? '#2b2f35' : '#ffffff';
+      // The C30's and the X60's bodies are pale and their numbers in dark paint; the C30's run from 2301.
+      ctx.fillStyle = front === 'round' ? '#ffffff' : '#2b2f35';
       ctx.font = `700 40px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      // The commuter trains' X60 and X60B units run from 6001 to 6129, white on their blue stripe.
-      ctx.fillText(`${this.stock.id === 'x60' ? 6001 + (this.id % 129) : c30Front ? 2301 + (this.id % 116) : 2100 + this.id}`, w / 2, h / 2 + 1);
+      // The commuter trains' X60 and X60B units run from 6001 to 6129.
+      ctx.fillText(`${front === 'x60' ? 6001 + (this.id % 129) : front === 'c30' ? 2301 + (this.id % 116) : 2100 + this.id}`, w / 2, h / 2 + 1);
     });
   }
 
-  /** The C30's narrow lamps on the cheeks and its ring of light, or the round lamps under the windscreen. */
-  private placeLamps(c30Front: boolean): void {
+  /** The C30's narrow lamps on the cheeks and its ring of light, the X60's in its pods, or the round lamps under the windscreen. */
+  private placeLamps(front: Front): void {
+    const c30Front = front === 'c30';
     // The time machine's old stock on the C30's layout has its lamps closer together.
     if (this.stock.id === 'c30') for (const beam of [...this.beams, ...this.tails]) beam.scale.z = c30Front ? 1 : 0.83 / C30_LAMP.z;
     for (const g of this.heads) {
       for (const child of g.children as Mesh[]) {
         if (child.userData.ring) { child.visible = c30Front; continue; }
+        if (child.userData.top) continue;
         child.geometry = c30Front ? stripLamp : roundLamp;
-        child.position.y = c30Front ? C30_LAMP.y : 1.73;
-        child.position.z = Math.sign(child.position.z) * (c30Front ? C30_LAMP.z : 0.83);
+        child.position.y = c30Front ? C30_LAMP.y : front === 'x60' ? X60_LAMP.y : 1.73;
+        child.position.z = Math.sign(child.position.z) * (c30Front ? C30_LAMP.z : front === 'x60' ? X60_LAMP.z : 0.83);
       }
     }
+  }
+
+  /** +1 when heading toward +x, -1 toward -x, 0 before it has been set. */
+  get heading(): number {
+    return this.headDir;
   }
 
   /** +1 when heading toward +x. Swaps head and tail lights. */
@@ -621,6 +656,8 @@ export class Train {
     if (dir === this.headDir) return;
     this.headDir = dir;
     const light = (g: Group, ahead: boolean) => g.children.forEach((c) => {
+      // The X60's top lamp is a headlamp only, dark at the rear.
+      if (c.userData.top) { c.visible = ahead; return; }
       (c as Mesh).material = c.userData.ring ? (ahead ? ringHeadMaterial : ringTailMaterial) : ahead ? headMaterial : tailMaterial;
     });
     light(this.heads[1], dir > 0);
