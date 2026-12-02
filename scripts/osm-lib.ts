@@ -223,13 +223,15 @@ const ROOF = { flat: 0, pitched: 1 };
 const HOUSES = new Set(['house', 'detached', 'semidetached_house', 'semi', 'terrace', 'bungalow', 'cabin', 'villa']);
 const PITCHED = new Set(['gabled', 'hipped', 'pitched', 'half-hipped', 'gambrel', 'mansard', 'saltbox', 'side_hipped']);
 
-export function roofOf(t: Record<string, string>): number {
+export function roofOf(t: Record<string, string>, area?: number): number {
   const shape = t['roof:shape'];
   if (shape) return PITCHED.has(shape) ? ROOF.pitched : ROOF.flat;
-  return HOUSES.has(t.building) ? ROOF.pitched : ROOF.flat;
+  if (HOUSES.has(t.building)) return ROOF.pitched;
+  if (t.building === 'yes' && area !== undefined && area < 180) return ROOF.pitched;
+  return ROOF.flat;
 }
 
-export function heightOf(t: Record<string, string>): number {
+export function heightOf(t: Record<string, string>, area?: number): number {
   const num = (v: string | undefined) => {
     const n = v === undefined ? NaN : parseFloat(v.replace(',', '.'));
     return Number.isFinite(n) && n > 0 ? n : null;
@@ -244,8 +246,18 @@ export function heightOf(t: Record<string, string>): number {
     case 'retail': case 'commercial': case 'industrial': case 'warehouse': case 'supermarket': return 7;
     case 'church': return 16;
     case 'office': case 'hotel': return 18;
-    default: return 12;
+    default: return t.building === 'yes' && area !== undefined && area < 180 ? (area < 45 ? 3.5 : 6.5) : 12;
   }
+}
+
+/** Footprint area of a closed polygon ring, in square meters. */
+export function ringArea(ring: readonly Pt[]): number {
+  let sum = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % ring.length];
+    sum += x0 * z1 - x1 * z0;
+  }
+  return Math.abs(sum) / 2;
 }
 
 const NAMED: Record<string, number> = {

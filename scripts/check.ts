@@ -241,7 +241,7 @@ if ((PERF || WEB) && !failures.length) {
       // Both use the installed Chrome rather than one they download: on Ubuntu's runners only the installed one is let
       // through AppArmor to its sandbox, and the one Puppeteer fetches dies with "No usable sandbox".
       const browserEnv = { ...process.env, CHROME_PATH: CHROME, PUPPETEER_EXECUTABLE_PATH: CHROME };
-      for (const page of ['', 'en/', 'stationer/', 'en/stations/']) {
+      for (const page of ['', 'en/', 'stationer/', 'en/stations/', 'kymlinge/', 'en/kymlinge/', 'natet/', 'en/network/', 'forarlage/', 'en/driver-mode/', 'konst/', 'en/art-walk/', 'pendeltag/', 'en/commuter-trains/']) {
         const url = prodUrl + page;
         const slug = page ? page.replace(/\/$/, '').replaceAll('/', '-') : 'sv';
         const out = join(SCRATCH, `lighthouse-${slug}.json`);

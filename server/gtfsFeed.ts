@@ -11,7 +11,7 @@
 // `alert`, and so are the one that leaves the timetable WARN_DAYS or fewer and the download that ends the row.
 
 import { source } from './feedCore';
-import { daysLeft, departures, GTFS_REALTIME, GTFS_STATIC, parseTripUpdates, readTimetable, runsToday, type Timetable } from './gtfs';
+import { coversRoutes, daysLeft, departures, GTFS_REALTIME, GTFS_STATIC, parseTripUpdates, readTimetable, runsToday, type Timetable } from './gtfs';
 
 /** Download a new timetable when this one is older (SL exports one a night)... */
 export const STATIC_EVERY = 20 * 60 * 60 * 1000;
@@ -84,8 +84,8 @@ export function gtfsDepartures(keys: GtfsKeys, store: TimetableStore, log: (mess
   /** The timetable if one is usable, starting a download in the background when it is due. */
   function current(): Timetable | null {
     const now = Date.now();
-    const age = timetable ? now - timetable.fetched : Infinity;
-    if (age > every && !loading && now - tried.at > staticPause(tried.failures)) {
+    const stale = !timetable || !coversRoutes(timetable) || now - timetable.fetched > every;
+    if (stale && !loading && now - tried.at > staticPause(tried.failures)) {
       // Written before it starts, so a download that takes the object down with it still counts.
       const before = tried.at;
       tried = { at: now, failures: tried.failures + 1 };

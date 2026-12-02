@@ -29,7 +29,7 @@ Phones work without a keyboard: thumbstick to walk, drag to look. Gamepads work 
 
 Locally every line keeps to the game's own timetable. For trains that follow SL's live metro, put a GTFS Regional Realtime and Static key from [Trafiklab](https://www.trafiklab.se/) in `.env.local` as `TRAFIKLAB_RT_KEY` and `TRAFIKLAB_STATIC_KEY`: the relay reads them, the browser never sees them. How it is hosted is in [DRIFT.md](docs/DRIFT.md).
 
-## Nine things that matter
+## Ten things that matter
 
 - **The whole metro.** All 100 stations on three lines and seven routes, the suburbs in the open air, plus Kymlinge, the station that never opened.
 - **The commuter trains.** All 54 pendeltåg stations from Uppsala, Bålsta and Märsta to Södertälje, Gnesta and Nynäshamn, X60 trains under the overhead line, Citybanan's Stockholm City and Odenplan, and walkways to the metro.
@@ -96,7 +96,7 @@ Live data reaches the game only through the relay (a Cloudflare Worker in produc
 | Source | Used for | Licence |
 | --- | --- | --- |
 | [SL](https://www.trafiklab.se/api/our-apis/sl/) via Trafiklab: Transport and Deviations | Live departures, disruptions, broken escalators | SL's open data terms |
-| [Trafiklab GTFS Regional](https://www.trafiklab.se/api/gtfs-datasets/gtfs-regional/), Samtrafiken | Live trains on all three lines | CC0 1.0 |
+| [Trafiklab GTFS Regional](https://www.trafiklab.se/api/gtfs-datasets/gtfs-regional/), Samtrafiken | Live trains on the metro and commuter trains | CC0 1.0 |
 | [Open-Meteo](https://open-meteo.com/) | The weather at the exits | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [SMHI](https://www.smhi.se/) | Weather warnings for Stockholm County | SMHI's open data terms, source named in the game |
 | [Sveriges Radio](https://www.sverigesradio.se/), P4 Stockholm | Headlines in the game's newspapers | [SR's API terms](https://www.sverigesradio.se/artikel/api-villkor) |

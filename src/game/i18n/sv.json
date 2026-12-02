@@ -45,7 +45,6 @@
   "sit": "sätt dig / res dig",
   "seatHint": "F · Sätt dig på en ledig plats",
   "standHint": "F · Res dig",
-  "seated": "Du sitter ner. Tryck F för att resa dig.",
   "trackWarning": "Spårområde! Tryck E för att klättra upp.",
   "area": {
     "track": "Spårområde",
@@ -75,11 +74,8 @@
     "map": "Karta",
     "sound": "Ljud",
     "pixels": "Pixelläge",
-    "help": "Styr med vänster tumspak. Dra över vyn för att titta runt. Använd knapparna för att springa, hoppa och sätta dig. Du kan gå och titta samtidigt.",
-    "seatHint": "Tryck på Sitt för att sätta dig.",
-    "standHint": "Tryck på Res dig för att stå upp.",
-    "seated": "Du sitter ner. Tryck på Res dig för att stå upp.",
-    "trackWarning": "Spårområde! Tryck på Klättra upp för att komma upp på perrongen.",
+    "help": "Styr med vänster tumspak. Dra över vyn för att titta runt.",
+    "trackWarning": "Spårområde! Tryck på Klättra upp.",
     "use": "Använd",
     "driverHelp": "Kör: + och − styr körkontrollen."
   },
@@ -295,7 +291,7 @@
     "start": "Förarläge",
     "exit": "Avsluta förarläget",
     "intro": "Övningståg på eget spår. W/S styr körkontrollen, E öppnar och stänger dörrarna, Q avslutar. Stanna med fronten vid stoppskylten.",
-    "introTouch": "Övningståg på eget spår. Använd + och − för körkontrollen och Dörrar för att öppna och stänga. Stanna med fronten vid stoppskylten.",
+    "introTouch": "Övningståg på eget spår. + och − styr körkontrollen. Stanna med fronten vid stoppskylten.",
     "notHere": "Förarläget startar från en perrong.",
     "speed": "km/h",
     "limit": "ATC",
@@ -377,7 +373,7 @@
   },
   "voices": {
     "toggle": "Röster omkring dig",
-    "hint": "Folk omkring dig säger sina repliker högt med webbläsarens svenska röst. Texten syns ändå."
+    "hint": "Folk omkring dig säger sina repliker högt med webbläsarens svenska röst."
   },
   "real": {
     "moved": "Tågtrafiken byter. Du står på perrongen.",
@@ -670,7 +666,7 @@
     "send": "Sätt upp",
     "cancel": "Avbryt",
     "posted": "Du nålar upp lappen. Alla som kommer hit kan läsa den.",
-    "local": "Du nålar upp lappen. Utan relay syns den bara för dig.",
+    "local": "Du nålar upp lappen. Den syns bara för dig.",
     "refused": "Lappen får inte sitta uppe.",
     "slow": "Vänta en stund innan du sätter upp nästa lapp.",
     "offline": "Tavlan går inte att nå just nu. Försök igen senare."
@@ -763,7 +759,7 @@
     "title": "Upptäckter",
     "button": "Upptäckter",
     "progress": "{count} av {total}",
-    "intro": "Allt som kan hända här nere. Det du inte har sett än står som en ledtråd. Mycket beror på klockan, dagen och vädret, så kom tillbaka en annan gång.",
+    "intro": "Mycket beror på klockan, dagen och vädret.",
     "found": "Upptäckt",
     "toast": "{title} · {count} av {total}",
     "unknown": "Inte upptäckt än",
@@ -849,7 +845,7 @@
   },
   "intro": {
     "aboard": "Du sitter på blå linjen, på väg in mot {station}. Tryck F för att resa dig och E för att använda saker.",
-    "aboardTouch": "Du sitter på blå linjen, på väg in mot {station}. Tryck på Res dig för att stå upp.",
+    "aboardTouch": "Du sitter på blå linjen, på väg in mot {station}.",
     "platform": "Du står på {station}.",
     "platformLook": "Du står på {station}. Klicka för att se dig omkring."
   },
@@ -864,7 +860,7 @@
   },
   "battery": {
     "toggle": "Batteriläge",
-    "hint": "Sparar på datorn: 30 bilder i sekunden och färre pixlar. Fläktar och batteri tackar.",
+    "hint": "30 bilder i sekunden och färre pixlar.",
     "tip": "Datorn verkar ha det kämpigt. Batteriläge i inställningarna gör spelet lättare."
   },
   "crash": {
@@ -961,8 +957,8 @@
     }
   },
   "hints": {
-    "use": "{key} · använd det du står vid. Leta efter tipset under siktet.",
-    "sit": "{key} · sätt dig på en ledig plats när du är ombord.",
+    "use": "{key} · använd det du står vid.",
+    "sit": "{key} · sätt dig.",
     "pause": "{key} · meny, inställningar och upptäcktsboken.",
     "padPause": "Start · meny, inställningar och upptäcktsboken.",
     "touchPause": "Paus · meny, inställningar och upptäcktsboken."
@@ -1012,7 +1008,7 @@
   },
   "trip": {
     "button": "Planera resa",
-    "intro": "Välj var du vill åka från och till. Du sätts på tåget och får veta var du ska byta och kliva av.",
+    "intro": "Du sätts på tåget och får veta var du ska byta och kliva av.",
     "from": "Från",
     "to": "Till",
     "go": "Res",

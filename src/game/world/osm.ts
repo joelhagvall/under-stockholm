@@ -108,9 +108,17 @@ export class OsmData {
         for (let i = ring.length - 2; i >= 0; i -= 2) flipped.push(ring[i], ring[i + 1]);
         ring.splice(0, ring.length, ...flipped);
       }
+      const footprint = Math.abs(area) / 2;
       const xs = ring.filter((_, i) => i % 2 === 0);
       const zs = ring.filter((_, i) => i % 2 === 1);
-      return { height: (b[0] as number) / 10, colour: b[1], pitched: b[2] === 1, ring, min: [Math.min(...xs), Math.min(...zs)], max: [Math.max(...xs), Math.max(...zs)] };
+      // Untagged rural `building=yes` entries default to 12 m flat in OSM; small footprints are villas or outbuildings, not four-storey flats.
+      let height = (b[0] as number) / 10;
+      let pitched = b[2] === 1;
+      if (b[0] === 120 && b[1] === null && b[2] === 0 && footprint < 180) {
+        height = footprint < 45 ? 3.5 : 6.5;
+        pitched = ring.length === 8;
+      }
+      return { height, colour: b[1], pitched, ring, min: [Math.min(...xs), Math.min(...zs)], max: [Math.max(...xs), Math.max(...zs)] };
     });
     return { x0: cx - OSM_HALF_X, x1: cx + OSM_HALF_X, buildings };
   }

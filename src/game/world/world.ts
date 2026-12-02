@@ -441,9 +441,9 @@ export class World {
         const mouths: Array<[number, 1 | -1]> = [];
         if (k > 0) mouths.push([st.from, 1]);
         if (k < stretches.length - 1) mouths.push([st.to, -1]);
-        // The second line's tracks on a wide bridge: only the rails, the rest is the first line's.
+        // The second line's tracks on a wide bridge or four-track corridor: only the rails, the rest is the first line's.
         if (link.lane) this.laneTracks(st.from, st.to, link.lane);
-        else this.openStretch(physics, st.from, st.to, mouths, seed + k, 0, city ? { wide } : null, this.viaductRamp(a, b, x0, x1, stretches));
+        else this.openStretch(physics, st.from, st.to, mouths, seed + k, 0, city ? { wide } : null, this.viaductRamp(a, b, x0, x1, stretches), wide);
         yield;
       }
       // Where the track to another line leaves this tunnel, a cavern with its switch.
@@ -507,11 +507,14 @@ export class World {
         const far = wall + dir * (TAIL_TUBE + CAVERN_LEN);
         const [t0, t1] = [Math.min(wall, far), Math.max(wall, far)];
         const clear = this.underIn(t0, t1);
+        const twin = net.stations[i].lines.length > 1;
+        const fenceZ = twin ? CAVE_HALF_W + LANE : OPEN.fenceZ;
+        const tracks = twin ? [-TRACK_Z - LANE, -TRACK_Z, TRACK_Z, TRACK_Z + LANE] : [-TRACK_Z, TRACK_Z];
         const make = function* (dry: boolean, osm: OsmPatch[] = []): Generator<void, Group> {
           const s = new Section(`turnback-${i}`, OPEN_AMBIENT, dry, true);
           s.overhead = !!net.lines[net.stations[i].line].overhead;
           // Beyond a station up on a viaduct the tracks run on to their buffers in mid-air.
-          buildOpenTurnback(s, dry ? physics : NO_PHYSICS, wall, dir, TAIL_TUBE + CAVERN_LEN, 200 + i * 11, osm, viaductAt(net, i) ? () => -VIADUCT.drop : FLAT, clear.map((u) => u.square), clear.map((u) => u.hall));
+          buildOpenTurnback(s, dry ? physics : NO_PHYSICS, wall, dir, TAIL_TUBE + CAVERN_LEN, 200 + i * 11, osm, viaductAt(net, i) ? () => -VIADUCT.drop : FLAT, clear.map((u) => u.square), clear.map((u) => u.hall), fenceZ, tracks);
           yield;
           return yield* s.finishSteps();
         };
@@ -613,9 +616,10 @@ export class World {
     return (x) => Math.min(fall(x - x0, reachA, flatA), fall(x1 - x, reachB, flatB));
   }
 
-  private openStretch(physics: Physics, x0: number, x1: number, mouths: Array<[number, 1 | -1]>, seed: number, dx = 0, city: { wide: boolean } | null = null, ground: Ground = FLAT): void {
-    const tracks = city?.wide ? [-TRACK_Z - LANE, -TRACK_Z, TRACK_Z, TRACK_Z + LANE] : [-TRACK_Z, TRACK_Z];
-    const halfW = city?.wide ? CAVE_HALF_W + LANE + 0.5 : OPEN.fenceZ;
+  private openStretch(physics: Physics, x0: number, x1: number, mouths: Array<[number, 1 | -1]>, seed: number, dx = 0, city: { wide: boolean } | null = null, ground: Ground = FLAT, wide = false): void {
+    const four = !!(city?.wide || wide);
+    const tracks = four ? [-TRACK_Z - LANE, -TRACK_Z, TRACK_Z, TRACK_Z + LANE] : [-TRACK_Z, TRACK_Z];
+    const halfW = city?.wide ? CAVE_HALF_W + LANE + 0.5 : four ? CAVE_HALF_W + LANE : OPEN.fenceZ;
     // Built in stages with a bake per layer, so a stretch built on the way costs a frame per stage, not all at once.
     const net = this.net;
     const clear = this.underIn(x0, x1);
@@ -628,7 +632,7 @@ export class World {
         buildBridge(s, p, x0, x1, halfW, city.wide ? [-TRACK_Z, TRACK_Z] : tracks);
         yield;
         buildCity(s, x0, x1, halfW, cityAnchors(net));
-      } else buildOpenTrack(s, p, x0, x1, seed, osm, ground, clear.map((u) => u.square), clear.map((u) => u.hall));
+      } else buildOpenTrack(s, p, x0, x1, seed, osm, ground, clear.map((u) => u.square), clear.map((u) => u.hall), halfW);
       yield;
       for (const [x, dir] of mouths) buildTunnelMouth(s, p, x, dir, tracks, halfW + 1, !!city);
       yield;
@@ -875,8 +879,14 @@ export class World {
         this.openStretch(physics, st.from, st.to, mouths, 900 + k, shift);
       }
     }
-    // Where the anchor has no such tunnel of its own, a stub of it, closed at its far end.
-    if (stub) closed(dir > 0 ? x1 : x0, 0, [{ sides: [-1, 1], dz: 0 }]);
+    // Where the anchor has no such tunnel of its own, a stub of it, closed out of sight beyond the portal
+    // (200 m past the midpoint so a long junction stub never runs back past the neighbouring station).
+    if (stub) {
+      const mid = (x0 + x1) / 2;
+      const from = dir > 0 ? x0 : Math.max(x0, mid - 200);
+      const to = dir > 0 ? Math.min(x1, mid + 200) : x1;
+      closed(dir > 0 ? to : from, 0, [{ sides: [-1, 1], dz: 0 }], from, to);
+    }
   }
 
   /** The stretch of a tunnel that is its own (for a portal, its copy by the far station), as world x. */
@@ -1095,7 +1105,8 @@ export class World {
       }
       for (const lift of s.inclines) if (lift.contains(p)) return { station: s.index, area: 'escalator' };
       // Beyond an open-air station's fences, up the stairs from a hall under the tracks: the street.
-      if (s.outdoor && Math.abs(p.x - s.cx) <= CAVE_HALF_L + UNDER_BEYOND && Math.abs(p.z) > OPEN.fenceZ + 0.2 && p.y > s.ground - 1 && p.y < 9) return { station: s.index, area: 'street' };
+      const fenceZ = s.platforms.length > 1 ? CAVE_HALF_W + LANE : OPEN.fenceZ;
+      if (s.outdoor && Math.abs(p.x - s.cx) <= CAVE_HALF_L + UNDER_BEYOND && Math.abs(p.z) > fenceZ + 0.2 && p.y > s.ground - 1 && p.y < 9) return { station: s.index, area: 'street' };
       for (const { exit, bounds, corridor } of s.halls) {
         // Up on the street, or on the flight up to it out beyond the hall's end wall. Among the real city the streets reach
         // far along x, so another station's up at a height of its own is not this one's.

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { routeStations } from '../src/game/routes';
-import { lineDiagram } from '../src/game/lineDiagram';
-import { COMMUTER_LINE } from '../src/game/lines/commuter';
+import { lineDiagram, mergedDiagram } from '../src/game/lineDiagram';
+import { COMMUTER_LINE, GNESTA_LINE } from '../src/game/lines/commuter';
 
 const line = COMMUTER_LINE;
 const d = lineDiagram(line, line.routes.map((_, r) => routeStations(line, r)));
@@ -24,4 +24,23 @@ test('where the routes part, their branches step apart, and the ones they share 
   expect(at('Huddinge').level).not.toBe(at('Handen').level);
   for (const name of ['Uppsala C', 'Märsta', 'Bålsta', 'Södertälje centrum', 'Nynäshamn']) expect(at(name).terminal).toBe(true);
   expect(d.named.has(line.stations.findIndex((s) => s.name === 'Älvsjö'))).toBe(true);
+});
+
+test('route 48 merges onto the commuter diagram at Södertälje hamn without collisions', () => {
+  const m = mergedDiagram([
+    { line: COMMUTER_LINE, routes: COMMUTER_LINE.routes.map((_, r) => routeStations(COMMUTER_LINE, r)) },
+    { line: GNESTA_LINE, routes: GNESTA_LINE.routes.map((_, r) => routeStations(GNESTA_LINE, r)) },
+  ]);
+  const stop = (name: string) => m.stops[m.names.indexOf(name)];
+  // 50 commuter + 4 Gnesta-only stations = 54 unique stations, every one at its own (u, level) cell.
+  expect(m.stops.length).toBe(54);
+  expect(new Set(m.stops.map((s) => `${s.u}:${s.level}`)).size).toBe(54);
+  expect(stop('Gnesta').terminal).toBe(true);
+  expect(stop('Gnesta').level).toBe(0);
+  expect(stop('Gnesta').u).toBe(stop('Södertälje hamn').u + 4);
+  expect(m.named.has(m.names.indexOf('Gnesta'))).toBe(true);
+  // Shared stations map onto the primary line's stops rather than duplicating them.
+  const gnestaMap = m.stationMap[1];
+  expect(m.names[gnestaMap[GNESTA_LINE.stations.findIndex((s) => s.name === 'Södertälje hamn')]]).toBe('Södertälje hamn');
+  expect(m.names[gnestaMap[GNESTA_LINE.stations.findIndex((s) => s.name === 'Södertälje centrum')]]).toBe('Södertälje centrum');
 });

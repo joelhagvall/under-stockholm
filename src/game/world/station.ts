@@ -663,11 +663,15 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
   /** Where escalators go down from the island to a hall under the tracks, the island and its trackbed open round them. */
   const openings = ways.filter((w) => w.down).map((w) => {
     const { wx, base } = w.flight;
-    // From where the tube's roof sinks below the trackbed to the top of the flight.
-    const a = ESC_LANDING + (-0.5 - ESC_HEADROOM - base) / Math.tan(ESC_ANGLE);
-    const [x0, x1] = [wx + w.dir * a, w.foot].sort((p, q) => p - q);
-    return { x0, x1, way: w, a };
+    // Where the tube's roof sinks below the trackbed (`aTrack`, for ballast/viaduct deck) and below the platform
+    // (`aTop`, where the open stairwell begins in the platform floor).
+    const aTrack = ESC_LANDING + (-0.5 - ESC_HEADROOM - base) / Math.tan(ESC_ANGLE);
+    const aTop = ESC_LANDING + (PLATFORM_Y - ESC_HEADROOM - base) / Math.tan(ESC_ANGLE);
+    const [x0, x1] = [wx + w.dir * aTrack, w.foot].sort((p, q) => p - q);
+    const [tx0, tx1] = [wx + w.dir * aTop, w.foot].sort((p, q) => p - q);
+    return { x0, x1, tx0, tx1, way: w, a: aTop };
   });
+  const topOpenings = openings.map((o) => ({ x0: o.tx0, x1: o.tx1 }));
   const OPENING = ESC_HALF_W + ESC_DESIGN.railWidth;
   /** Calls `whole` for the stretches of `x0` to `x1` clear of openings, and `open` for those an opening takes. */
   const around = (x0: number, x1: number, whole: (a: number, b: number) => void, open: (a: number, b: number) => void, list: ReadonlyArray<{ x0: number; x1: number }> = openings) => {
@@ -854,7 +858,7 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
     yield;
     buildCity(s, xa, xb, halfW, cityAnchors(net));
   } else if (outdoor) {
-    openGround(s, physics, xa, xb, index * 17 + 5, true, osm ? [osm] : [], squares, ground);
+    openGround(s, physics, xa, xb, index * 17 + 5, true, osm ? [osm] : [], squares, ground, twin ? halfW : OPEN.fenceZ);
     if (def.canopy?.cutting) buildCutting(s, physics, def.canopy.cutting, xa, xb, squares);
     if (viaduct) {
       // Open over the escalators down through the island, and no pier where a hall stands under the deck.
@@ -888,7 +892,7 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
   const W = PLATFORM_HALF_W;
   for (const zi of islands) {
     // The upper island of a two-level station opens over its stairs down.
-    const cutsHere = stacked && zi > 0 ? [...openings, ...stairWells] : openings;
+    const cutsHere = stacked && zi > 0 ? [...topOpenings, ...stairWells] : topOpenings;
     const top = (b: MeshBuilder, z0: number, z1: number, paint: RGB) => {
       for (const side of [-1, 1]) {
         const slab = (x0: number, x1: number, from: number) => {
@@ -954,7 +958,8 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
   // bare rail carries the signs on beyond it, from lamp post to lamp post.
   const lampColor = theme.lamp;
   const RAIL = STATION_DESIGN.lightingY;
-  const ownRoof = outdoor && !twin && def.canopy?.deck === undefined;
+  const sharedSlab = twin && !def.canopy;
+  const ownRoof = outdoor && !sharedSlab && def.canopy?.deck === undefined;
   const roofSpans = ownRoof ? canopySpans(def.canopy, p0 + 4, p1 - 4, ways[0].dir) : [[p0, p1] as const];
   const roofed = (x: number, half = 0) => !ownRoof || covered(roofSpans, x, half);
   /** Where the lamps' hangers end: the cave's roof, a roof in the open or a deck. */
@@ -1005,8 +1010,8 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
     // A canopy over the platform on steel posts.
     const roofY = STATION_DESIGN.lightingY + 0.3;
     const post = def.look?.columnColor !== undefined ? rgb(def.look.columnColor) : rgb(0x4a5058);
-    // A shared station in the open, as Gamla stan, has one concrete roof on beams over all four tracks.
-    if (twin) {
+    // A shared station in the open without a canopy of its own, as Gamla stan, has one concrete roof on beams over all four tracks.
+    if (sharedSlab) {
       s.lit.box({ x: p0 + 4, y: roofY + 0.4, z: -halfW + 1 }, { x: p1 - 4, y: roofY + 0.75, z: halfW - 1 }, (_p, n) => (n.y < -0.5 ? rgb(0xa8a49a) : rgb(0x6a665e)), [], 4);
       for (let x = p0 + 6; x < p1 - 4; x += 6) s.lit.box({ x: x - 0.2, y: roofY - 0.1, z: -halfW + 1 }, { x: x + 0.2, y: roofY + 0.4, z: halfW - 1 }, rgb(0x8a867c));
       for (const zc of [-halfW + 1.5, halfW - 1.5]) {
@@ -1018,7 +1023,7 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
         }
       }
     }
-    if (twin) for (const zi of islands) {
+    if (sharedSlab) for (const zi of islands) {
       for (const dx of STATION_DESIGN.pierXs.filter((d) => free(cx + d, 0.3))) {
         const geo = new CylinderGeometry(0.12, 0.12, roofY - PLATFORM_Y, 10);
         s.lit.geometry(geo, new Matrix4().setPosition(cx + dx, (roofY + PLATFORM_Y) / 2, zi), post);
@@ -1032,7 +1037,7 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
     else for (const zi of islands) {
       if (zi === islands[0] && def.canopy?.globe) buildGlobe(s, cx, def.canopy.globe);
       buildCanopy(s, physics, def.canopy, zi, cx, roofSpans, free);
-      buildLanterns(s, physics, def.canopy, zi, p0, p1, roofSpans, free, lampColor);
+      buildLanterns(s, physics, def.canopy, zi, cx, p0, p1, roofSpans, free, lampColor);
     }
   } else if (tiled) {
     // Columns down each island, up to the ceiling: square and tiled, round, or none.
@@ -1155,9 +1160,9 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
       const ring = new CylinderGeometry(0.37, 0.37, 0.12, 32);
       s.lit.geometry(ring, new Matrix4().makeRotationZ(Math.PI / 2).setPosition(x, 3.85, zi), rgb(0x2a2c30));
       ring.dispose();
-      // Under a roof it hangs from it; in the open beyond the roof it stands on a pole.
+      // Under a roof it hangs from it; beyond the roof it mounts straight into the lamp post at `±18`, or stands on a pole if a roof edge skipped that post.
       if (roofed(x, 0.5)) s.lit.box({ x: x - 0.02, y: 4.2, z: zi - 0.02 }, { x: x + 0.02, y: ownRoof ? CANOPY.y : RAIL, z: zi + 0.02 }, PAINT.fixture);
-      else {
+      else if (!(ownRoof && !covered(roofSpans, x, 1) && free(x, 0.3))) {
         s.lit.box({ x: x - 0.05, y: PLATFORM_Y, z: zi - 0.05 }, { x: x + 0.05, y: 3.48, z: zi + 0.05 }, PAINT.fixture);
         physics.box({ x: x - 0.08, y: PLATFORM_Y, z: zi - 0.08 }, { x: x + 0.08, y: 3.48, z: zi + 0.08 });
       }
@@ -1297,10 +1302,11 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
     // Through an end wall an inclined shaft; from along the platform a slim tube up through the ceiling, or down
     // through a hole in the platform.
     const tall = !outdoor && !way.inner;
+    const openAbove = way.down ? PLATFORM_Y : undefined;
     for (const zi of upIslands) {
-      if (zi === 0) { escalators.push(yield* escalatorSteps(ws, physics, wx, way.dir, rise, tall, base)); continue; }
+      if (zi === 0) { escalators.push(yield* escalatorSteps(ws, physics, wx, way.dir, rise, tall, base, false, openAbove)); continue; }
       const es = new Section(`${def.name}-escalator`, theme.ambient, dry);
-      const zone = yield* escalatorSteps(es, shiftZ(physics, zi), wx, way.dir, rise, tall, base);
+      const zone = yield* escalatorSteps(es, shiftZ(physics, zi), wx, way.dir, rise, tall, base, false, openAbove);
       zone.z = zi;
       escalators.push(zone);
       const g = yield* es.finishSteps();
@@ -1592,22 +1598,25 @@ export function underHall(plan: HallDef, k: number): UnderHall {
 }
 
 /**
- * Round an opening in the island where escalators go down to a hall under the tracks: railings along it, from where
- * the flight's tube sinks below the trackbed (`a` along the flight from `flight.wx`, climbing toward `dir`) to where
- * its roof stands a meter over the platform, and a barrier across its far end.
+ * Round an opening in the island where escalators go down to a hall under the tracks: railings along the full open
+ * stairwell, from where the underpass ceiling meets the platform (`a`) up to the top landing, and a barrier across the
+ * far end.
  */
-function buildPlatformOpening(s: Section, physics: Physics, flight: { wx: number; base: number }, dir: 1 | -1, a: number, half: number): void {
+function buildPlatformOpening(s: Section, physics: Physics, flight: { wx: number; run: number; base: number }, dir: 1 | -1, a: number, half: number): void {
   const x = (along: number) => flight.wx + dir * along;
-  const end = ESC_LANDING + (PLATFORM_Y + 1 - ESC_HEADROOM - flight.base) / Math.tan(ESC_ANGLE);
+  const end = flight.run - 0.35;
   const steel = rgb(0x8e969c);
+  const curb = rgb(0x6e747a);
   const [x0, x1] = [x(a), x(end)].sort((p, q) => p - q);
   const H = 1.1;
   for (const side of [-1, 1]) {
     const z = side * (half + 0.05);
+    s.lit.box({ x: x0, y: PLATFORM_Y, z: z - 0.05 }, { x: x1, y: PLATFORM_Y + 0.1, z: z + 0.05 }, curb);
     for (const y of [0.5, H - 0.05]) s.lit.box({ x: x0, y: PLATFORM_Y + y, z: z - 0.03 }, { x: x1, y: PLATFORM_Y + y + 0.05, z: z + 0.03 }, steel);
     for (let px = x0; px <= x1 + 0.01; px += 1.5) s.lit.box({ x: px - 0.03, y: PLATFORM_Y, z: z - 0.03 }, { x: px + 0.03, y: PLATFORM_Y + H, z: z + 0.03 }, steel);
   }
   const xe = x(a);
+  s.lit.box({ x: xe - 0.05, y: PLATFORM_Y, z: -half - 0.05 }, { x: xe + 0.05, y: PLATFORM_Y + 0.1, z: half + 0.05 }, curb);
   for (const y of [0.5, H - 0.05]) s.lit.box({ x: xe - 0.03, y: PLATFORM_Y + y, z: -half }, { x: xe + 0.03, y: PLATFORM_Y + y + 0.05, z: half }, steel);
   physics.box({ x: xe - 0.05, y: PLATFORM_Y, z: -half }, { x: xe + 0.05, y: PLATFORM_Y + H, z: half });
 }

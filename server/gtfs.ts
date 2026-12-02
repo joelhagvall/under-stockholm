@@ -15,6 +15,8 @@ export const GTFS_REALTIME = 'https://opendata.samtrafiken.se/gtfs-rt/sl/TripUpd
 const SITES = new Map(LINES.flatMap((l) => l.stations.map((s) => [s.name, s.site] as const)));
 /** Each route's outbound terminal: direction 1 is toward it, as the game's track 1. */
 const OUTBOUND = new Map(LINES.flatMap((l) => l.routes.map((r) => [r.number, r.outbound] as const)));
+/** Fingerprint of the route numbers included when a timetable was extracted, so adding a line refreshes stored caches. */
+export const TIMETABLE_ROUTES = [...OUTBOUND.keys()].sort().join(',');
 const METRO = '401';
 /** The commuter trains' route numbers: SL's export files them as railway (route types 100 to 199), not metro. */
 const RAIL = new Set(LINES.filter((l) => l.id === 'commuter' || l.id === 'gnesta').flatMap((l) => l.routes.map((r) => r.number)));
@@ -52,8 +54,13 @@ export interface Timetable {
   version: string;
   /** When it was downloaded, epoch ms. */
   fetched: number;
+  /** Sorted route numbers included when this timetable was extracted (`TIMETABLE_ROUTES`). */
+  routes?: string;
   trips: Trip[];
 }
+
+/** Whether a stored timetable was built for the network's current set of routes. */
+export const coversRoutes = (timetable: Timetable): boolean => timetable.routes === TIMETABLE_ROUTES;
 
 // ---- Reading the zip ----
 
@@ -309,7 +316,7 @@ export async function readTimetable(zip: Uint8Array | ReadableStream<Uint8Array>
       stops: known.filter((c) => c.sequence !== terminal).map((c) => [SITES.get(c.name!)!, c.sequence, c.arrival, c.departure]),
     });
   }
-  return { version, fetched: Date.now(), trips };
+  return { version, fetched: Date.now(), routes: TIMETABLE_ROUTES, trips };
 }
 
 // ---- Realtime: a small protobuf reader for GTFS-realtime TripUpdates ----

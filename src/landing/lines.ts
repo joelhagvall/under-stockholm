@@ -197,7 +197,7 @@ export const LINES: LandingLine[] = [
       { name: 'Tumba', site: 9524, riders: 7500, map: [0.139, 1.067], branch: ['40', '41'], gap: 1100 },
       { name: 'Rönninge', site: 9523, riders: 2600, map: [0.026, 1.053], branch: ['40', '41'], gap: 1300 },
       { name: 'Östertälje', site: 9522, riders: 3000, map: [-0.073, 1.059], branch: ['40', '41'], gap: 1350 },
-      { name: 'Södertälje hamn', site: 9521, riders: 3600, map: [-0.085, 1.072], branch: ['40', '41'], gap: 600 },
+      { name: 'Södertälje hamn', site: 9521, riders: 3600, map: [-0.085, 1.072], branch: ['40', '41'], gap: JUNCTION_RUN },
       { name: 'Södertälje centrum', site: 9520, riders: 6700, map: [-0.116, 1.029], branch: ['40', '41'], gap: 750 },
       { name: 'Farsta strand', site: 9180, riders: 4600, map: [0.688, 0.952], branch: '43', gap: JUNCTION_RUN },
       { name: 'Trångsund', site: 9732, riders: 2200, map: [0.709, 1.016], branch: '43', gap: 750 },

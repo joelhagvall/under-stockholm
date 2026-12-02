@@ -119,10 +119,15 @@ export function buildCanopy(s: Section, physics: Physics, c: CanopyDef | undefin
     // Windbreaks: glass panes in frames down the middle, clear of the benches.
     if (c?.screens !== undefined) {
       const frame = rgb(c.screens);
+      const glass = rgb(0x9fb4b8);
       for (const dx of [-51, -27, 27, 51]) {
         const x = cx + dx;
         if (!covered(spans, x, 2) || !free(x, 2)) continue;
-        s.lit.box({ x: x - 2, y: PLATFORM_Y, z: zi - 0.06 }, { x: x + 2, y: PLATFORM_Y + 2.3, z: zi + 0.06 }, (p) => (p.y < PLATFORM_Y + 0.15 || p.y > PLATFORM_Y + 2.15 || Math.abs(p.x - x) > 1.9 ? frame : rgb(0x9fb4b8)));
+        // Steel perimeter frame around a recessed glass pane.
+        s.lit.box({ x: x - 2, y: PLATFORM_Y, z: zi - 0.06 }, { x: x + 2, y: PLATFORM_Y + 0.14, z: zi + 0.06 }, frame);
+        s.lit.box({ x: x - 2, y: PLATFORM_Y + 2.18, z: zi - 0.06 }, { x: x + 2, y: PLATFORM_Y + 2.3, z: zi + 0.06 }, frame);
+        for (const px of [x - 2, x + 1.9]) s.lit.box({ x: px, y: PLATFORM_Y + 0.14, z: zi - 0.06 }, { x: px + 0.1, y: PLATFORM_Y + 2.18, z: zi + 0.06 }, frame);
+        s.lit.box({ x: x - 1.9, y: PLATFORM_Y + 0.14, z: zi - 0.03 }, { x: x + 1.9, y: PLATFORM_Y + 2.18, z: zi + 0.03 }, glass);
         physics.box({ x: x - 2, y: PLATFORM_Y, z: zi - 0.08 }, { x: x + 2, y: PLATFORM_Y + 2.3, z: zi + 0.08 });
       }
     }
@@ -131,15 +136,27 @@ export function buildCanopy(s: Section, physics: Physics, c: CanopyDef | undefin
 
 /**
  * Beyond the roof, the lamp rail is carried on lamp posts down the middle, each with an arm out to both rails and a
- * lantern at each end.
+ * lantern at each end. Placed symmetrically round `cx` at half-steps of `CANOPY.lanternStep` (`±6, ±18, ±30, ...`) so
+ * they stay clear of benches and pillars, and the two uncovered clocks at `±18` sit cleanly on the posts themselves.
  */
-export function buildLanterns(s: Section, physics: Physics, c: CanopyDef | undefined, zi: number, p0: number, p1: number, spans: readonly Span[], free: (x: number, half?: number) => boolean, lamp: RGB): void {
+export function buildLanterns(s: Section, physics: Physics, c: CanopyDef | undefined, zi: number, cx: number, p0: number, p1: number, spans: readonly Span[], free: (x: number, half?: number) => boolean, lamp: RGB): void {
   const color = rgb(c?.lanterns ?? c?.posts ?? 0x4a5058);
   const RAIL = STATION_DESIGN.lightingY;
   const Z = STATION_DESIGN.lightingZ;
-  for (let x = p0 + CANOPY.lanternStep / 2; x < p1; x += CANOPY.lanternStep) {
+  const step = CANOPY.lanternStep;
+  const half = Math.floor((Math.max(cx - p0, p1 - cx) - step / 2) / step);
+  for (let k = -half - 1; k <= half; k++) {
+    const x = cx + (k + 0.5) * step;
+    if (x < p0 + 1 || x > p1 - 1) continue;
     if (covered(spans, x, 1) || !free(x, 0.3)) continue;
-    s.lit.box({ x: x - 0.07, y: PLATFORM_Y, z: zi - 0.07 }, { x: x + 0.07, y: RAIL + 0.35, z: zi + 0.07 }, color, [], 1);
+    const onClock = Math.abs(Math.abs(x - cx) - 18) < 0.1;
+    if (onClock) {
+      // Split the post around the clock casing (`y = 3.48..4.22`) so the clock mounts directly into the post.
+      s.lit.box({ x: x - 0.07, y: PLATFORM_Y, z: zi - 0.07 }, { x: x + 0.07, y: 3.49, z: zi + 0.07 }, color, [], 1);
+      s.lit.box({ x: x - 0.07, y: 4.21, z: zi - 0.07 }, { x: x + 0.07, y: RAIL + 0.35, z: zi + 0.07 }, color, [], 1);
+    } else {
+      s.lit.box({ x: x - 0.07, y: PLATFORM_Y, z: zi - 0.07 }, { x: x + 0.07, y: RAIL + 0.35, z: zi + 0.07 }, color, [], 1);
+    }
     s.lit.box({ x: x - 0.05, y: RAIL + 0.2, z: zi - Z - 0.1 }, { x: x + 0.05, y: RAIL + 0.3, z: zi + Z + 0.1 }, color);
     physics.box({ x: x - 0.1, y: PLATFORM_Y, z: zi - 0.1 }, { x: x + 0.1, y: RAIL, z: zi + 0.1 });
     for (const side of [-1, 1]) {
@@ -147,6 +164,35 @@ export function buildLanterns(s: Section, physics: Physics, c: CanopyDef | undef
       s.lit.box({ x: x - 0.22, y: RAIL - 0.3, z: z - 0.22 }, { x: x + 0.22, y: RAIL - 0.05, z: z + 0.22 }, rgb(0x2a2c2e));
       s.unlit.box({ x: x - 0.18, y: RAIL - 0.34, z: z - 0.18 }, { x: x + 0.18, y: RAIL - 0.3, z: z + 0.18 }, rgb(0xf6f0dc));
       s.light(x, RAIL - 0.4, z, lamp, 0.6, 8);
+    }
+  }
+  // Open stations without a canopy get compact SL glass wind shelters over two of their benches.
+  if (c?.roof === 'none') buildShelters(s, physics, c, zi, cx, free);
+}
+
+/** Compact glass-and-steel wind shelters (väderskydd) framing the central benches on roofless platforms. */
+function buildShelters(s: Section, physics: Physics, c: CanopyDef, zi: number, cx: number, free: (x: number, half?: number) => boolean): void {
+  const frame = rgb(c.eaves ?? c.posts ?? 0x3a4046);
+  const under = rgb(0xd8d4cc);
+  const glass = rgb(0x9fb4b8);
+  const H = 2.45;
+  const picked: number[] = [];
+  for (const dx of [-9, 9, -45, 45]) {
+    if (picked.length >= 2) break;
+    if (free(cx + dx, 2.2)) picked.push(cx + dx);
+  }
+  for (const bx of picked) {
+    const x0 = bx - 1.55, x1 = bx + 1.25;
+    const z0 = zi - 1.0, z1 = zi + 1.0;
+    // Slim roof overhanging the steel frame.
+    s.lit.box({ x: x0 - 0.12, y: PLATFORM_Y + H, z: z0 - 0.14 }, { x: x1 + 0.08, y: PLATFORM_Y + H + 0.12, z: z1 + 0.14 }, (_p, n) => (n.y < -0.5 ? under : frame));
+    // Two glass end-walls in steel frames, open along both track sides for the double-sided bench.
+    for (const ex of [x0, x1]) {
+      s.lit.box({ x: ex - 0.04, y: PLATFORM_Y, z: z0 }, { x: ex + 0.04, y: PLATFORM_Y + 0.14, z: z1 }, frame);
+      s.lit.box({ x: ex - 0.04, y: PLATFORM_Y + H - 0.1, z: z0 }, { x: ex + 0.04, y: PLATFORM_Y + H, z: z1 }, frame);
+      for (const pz of [z0, z1 - 0.09]) s.lit.box({ x: ex - 0.04, y: PLATFORM_Y + 0.14, z: pz }, { x: ex + 0.04, y: PLATFORM_Y + H - 0.1, z: pz + 0.09 }, frame);
+      s.lit.box({ x: ex - 0.02, y: PLATFORM_Y + 0.14, z: z0 + 0.09 }, { x: ex + 0.02, y: PLATFORM_Y + H - 0.1, z: z1 - 0.09 }, glass);
+      physics.box({ x: ex - 0.06, y: PLATFORM_Y, z: z0 }, { x: ex + 0.06, y: PLATFORM_Y + H, z: z1 });
     }
   }
 }

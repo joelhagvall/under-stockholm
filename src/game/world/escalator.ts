@@ -1,7 +1,7 @@
 import { Curve, DynamicDrawUsage, ExtrudeGeometry, InstancedMesh, Matrix4, MeshBasicMaterial, Shape, TubeGeometry, Vector3, type BufferGeometry } from 'three';
 import { MeshBuilder } from '../gfx/builder';
 import { rgb } from '../gfx/color';
-import { ESC_DESIGN as E, ESC_HALF_W, ESC_HEADROOM, ESC_LANDING, HALL_H, PLATFORM_Y, SIDE_DOOR } from '../layout';
+import { ESC_ANGLE, ESC_DESIGN as E, ESC_HALF_W, ESC_HEADROOM, ESC_LANDING, HALL_H, PLATFORM_Y, SIDE_DOOR } from '../layout';
 import { escalatorHeight, escalatorRun, escalatorStepAlong } from '../escalatorMotion';
 import type { Physics } from '../physics';
 import type { Section } from './section';
@@ -119,8 +119,10 @@ export function buildEscalators(s: Section, physics: Physics, wx: number, e: 1 |
  * @param tall an underground shaft, open up to the hall's ceiling (see `shaftCeiling`)
  * @param open no shaft of its own, only the flight and its balustrades, in a well built round it (between a two-level
  * station's levels, `STACK`), with neither walls, ceiling nor lamps
+ * @param openAbove for a flight descending from an open-air platform into an underpass, the height above which the
+ * stairwell opens to the platform (no roof or walls poking up into the canopy)
  */
-export function* escalatorSteps(s: Section, physics: Physics, wx: number, e: 1 | -1, rise: number, tall = true, base = PLATFORM_Y, open = false): Generator<void, EscalatorZone> {
+export function* escalatorSteps(s: Section, physics: Physics, wx: number, e: 1 | -1, rise: number, tall = true, base = PLATFORM_Y, open = false, openAbove?: number): Generator<void, EscalatorZone> {
   const RUN = escalatorRun(rise);
   const height = (a: number) => escalatorHeight(a, rise, base);
   const point = (a: number, y: number, z: number) => new Vector3(wx + e * a, y, z);
@@ -142,16 +144,33 @@ export function* escalatorSteps(s: Section, physics: Physics, wx: number, e: 1 |
   const DOWN = new Vector3(0, -1, 0);
   /** Out of a shaft, the flight shows from below: a truss this deep under its steps. */
   const truss = tall ? 0 : 0.9;
+  // Where an underpass flight's ceiling meets the open-air platform, the tunnel ends and the stairwell opens up.
+  const aOpen = openAbove !== undefined ? ESC_LANDING + (openAbove - ESC_HEADROOM - base) / Math.tan(ESC_ANGLE) : Infinity;
   // The ceiling and the walls up to it: straight between the steps' joints and where the ceiling levels out.
-  const top = (a: number, z: number) => point(a, shaftCeiling(a, rise, tall, base), z);
-  const breaks = s.dry || open ? [] : [...new Set([...joints, ...(tall ? ceilingBends(rise, RUN) : [])])].filter((a) => a >= 0 && a <= RUN).sort((a, b) => a - b);
+  const topY = (a: number) => {
+    const y = shaftCeiling(a, rise, tall, base);
+    return openAbove !== undefined ? Math.min(y, openAbove) : y;
+  };
+  const top = (a: number, z: number) => point(a, topY(a), z);
+  const breaks = s.dry || open ? [] : [...new Set([...joints, ...(tall ? ceilingBends(rise, RUN) : []), ...(aOpen > 0 && aOpen < RUN ? [aOpen] : [])])].filter((a) => a >= 0 && a <= RUN).sort((a, b) => a - b);
   for (let i = 1; i < breaks.length; i++) {
     const a = breaks[i - 1], b = breaks[i];
-    inward(top(a, -ESC_HALF_W), top(b, -ESC_HALF_W), top(b, ESC_HALF_W), top(a, ESC_HALF_W), DOWN, 0xe4e5e2, 1.5);
+    const above = openAbove !== undefined && (a + b) / 2 >= aOpen;
+    if (!above) inward(top(a, -ESC_HALF_W), top(b, -ESC_HALF_W), top(b, ESC_HALF_W), top(a, ESC_HALF_W), DOWN, 0xe4e5e2, 1.5);
     for (const side of [-1, 1]) {
       // Down to the floor under the steps, so no slit is left beside them; in the open, down to the truss under it.
       inward(floor(a, side * ESC_HALF_W, -E.stepDepth - truss), floor(b, side * ESC_HALF_W, -E.stepDepth - truss), top(b, side * ESC_HALF_W), top(a, side * ESC_HALF_W), new Vector3(0, 0, -side), 0xc7cdd0, 1);
+      // Where the open stairwell rises beside the tracks past a platform end, close the outer face of its concrete well too.
+      if (above) {
+        const outZ = side * (ESC_HALF_W + 0.14);
+        inward(floor(a, outZ, -E.stepDepth - truss), floor(b, outZ, -E.stepDepth - truss), top(b, outZ), top(a, outZ), new Vector3(0, 0, side), 0x8e9599, 1.5);
+        box(a, b, openAbove! - 0.12, openAbove!, Math.min(side * ESC_HALF_W, outZ), Math.max(side * ESC_HALF_W, outZ), 0x8e9599);
+      }
     }
+  }
+  if (!s.dry && !open && openAbove !== undefined && aOpen > 0 && aOpen < RUN) {
+    // Crisp concrete fascia where the underpass ceiling meets the open stairwell.
+    box(aOpen - 0.25, aOpen, openAbove - 0.25, openAbove, -ESC_HALF_W, ESC_HALF_W, 0xb8bec2);
   }
   for (let i = 1; i < joints.length; i++) {
     const a = joints[i - 1], b = joints[i];
@@ -215,24 +234,29 @@ export function* escalatorSteps(s: Section, physics: Physics, wx: number, e: 1 |
 
   for (let a = ESC_LANDING; !s.dry && !open && a < RUN; a += E.lightSpacing) {
     const x = wx + e * a;
-    // A lamp on each wall over the steps, and a light strip on the ceiling high above.
+    // A lamp on each wall over the steps, and a light strip on the ceiling high above (only underground when openAbove is set).
     const y = height(a) + LAMP_HEIGHT;
-    for (const side of [-1, 1]) {
-      const z = side * (ESC_HALF_W - E.fixtureDepth);
-      s.unlit.box({ x: x - 0.45, y: y - 0.06, z: Math.min(z, side * ESC_HALF_W) }, { x: x + 0.45, y: y + 0.06, z: Math.max(z, side * ESC_HALF_W) }, rgb(0xf2f7ff));
-      s.light(x, y - 0.2, side * (ESC_HALF_W - 0.5), rgb(0xf2f7ff), 0.55, E.lightSpacing * 2);
+    if (openAbove === undefined || y < openAbove - 0.2) {
+      for (const side of [-1, 1]) {
+        const z = side * (ESC_HALF_W - E.fixtureDepth);
+        s.unlit.box({ x: x - 0.45, y: y - 0.06, z: Math.min(z, side * ESC_HALF_W) }, { x: x + 0.45, y: y + 0.06, z: Math.max(z, side * ESC_HALF_W) }, rgb(0xf2f7ff));
+        s.light(x, y - 0.2, side * (ESC_HALF_W - 0.5), rgb(0xf2f7ff), 0.55, E.lightSpacing * 2);
+      }
     }
     const c = shaftCeiling(a, rise, tall, base);
-    s.unlit.box({ x: x - E.fixtureDepth, y: c - E.fixtureDepth, z: -E.lightHalfWidth }, { x: x + E.fixtureDepth, y: c, z: E.lightHalfWidth }, rgb(0xf2f7ff));
-    s.light(x, c - 0.6, 0, rgb(0xf2f7ff), 0.6, Math.max(E.lightSpacing * 2, c - height(a)));
+    if (openAbove === undefined || c < openAbove - 0.2) {
+      s.unlit.box({ x: x - E.fixtureDepth, y: c - E.fixtureDepth, z: -E.lightHalfWidth }, { x: x + E.fixtureDepth, y: c, z: E.lightHalfWidth }, rgb(0xf2f7ff));
+      s.light(x, c - 0.6, 0, rgb(0xf2f7ff), 0.6, Math.max(E.lightSpacing * 2, c - height(a)));
+    }
   }
   // The shaft's walls, down to the platform by the end wall and further up only to the steps' underside: a passage can
   // cross under the flight there (see `SIDE_DOOR`).
   const low = Math.min(RUN, SIDE_DOOR.turn - 1);
+  const wallTop = openAbove !== undefined ? openAbove + 1.1 : shaftTop(rise, base);
   for (const side of open ? [] : [-1, 1]) {
     const [z0, z1] = side > 0 ? [ESC_HALF_W, ESC_HALF_W + E.railWidth] : [-ESC_HALF_W - E.railWidth, -ESC_HALF_W];
-    physics.box({ x: Math.min(wx, wx + e * low), y: base, z: z0 }, { x: Math.max(wx, wx + e * low), y: shaftTop(rise, base), z: z1 });
-    if (RUN > low) physics.box({ x: Math.min(wx + e * low, wx + e * RUN), y: height(low) - E.stepDepth - 0.3, z: z0 }, { x: Math.max(wx + e * low, wx + e * RUN), y: shaftTop(rise, base), z: z1 });
+    physics.box({ x: Math.min(wx, wx + e * low), y: base, z: z0 }, { x: Math.max(wx, wx + e * low), y: wallTop, z: z1 });
+    if (RUN > low) physics.box({ x: Math.min(wx + e * low, wx + e * RUN), y: height(low) - E.stepDepth - 0.3, z: z0 }, { x: Math.max(wx + e * low, wx + e * RUN), y: wallTop, z: z1 });
   }
   const zone: EscalatorZone = { wallX: wx, dir: e, z: 0, rise, base, run: RUN, stoppedLane: 0, update: () => {} };
   // The layout needs the belt and colliders, but its discarded steps need no instance buffers or animation.

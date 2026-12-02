@@ -148,9 +148,13 @@ test('the commuter trains are one to the player, whatever lines the model splits
   for (const l of rail) expect([l.name, l.color], l.id).toEqual([rail[0].name, rail[0].color]);
   const landing = LINES.filter((l) => rail.some((r) => r.id === l.id));
   for (const l of landing) expect([l.name, l.color], l.id).toEqual([rail[0].name, rail[0].color]);
-  // The landing map's buttons tell them apart by route, never by a name of their own.
+  // The landing map merges internal lines sharing a name, so the player sees one button per visible line (4 in all).
+  const shown = new Set(NETWORK.lines.map((l) => l.name)).size;
   for (const page of ['index.html', 'en/index.html']) {
     const html = readFileSync(page, 'utf8');
-    for (const l of rail.slice(1)) expect(html, page).toMatch(new RegExp(`data-line="${NETWORK.lines.indexOf(l)}"[^>]*>[^<]* ${l.routes[0].number}</button>`));
+    const buttons = [...html.matchAll(/<button type="button" data-line="(\d+)"/g)].map((m) => Number(m[1]));
+    expect(buttons, page).toEqual(Array.from({ length: shown }, (_, i) => i));
+    expect(html, page).not.toContain('Pendeltåg 48');
+    expect(html, page).not.toContain('Commuter 48');
   }
 });

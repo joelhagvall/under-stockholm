@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Under Stockholm | Ride the Stockholm metro in your browser</title>
-    <meta name="description" content="Free 3D browser game: explore all 100 Stockholm metro stations and Kymlinge, ride live SL trains or drive a C20 yourself on desktop or mobile." />
+    <meta name="description" content="Free 3D browser game: explore 100 Stockholm metro stations, Kymlinge and 54 commuter rail stations, ride live SL trains or drive a C20 on desktop or mobile." />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="author" content="Joel Hägvall" />
     <meta name="application-name" content="Under Stockholm" />
@@ -18,7 +18,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Under Stockholm" />
     <meta property="og:title" content="Under Stockholm | Ride the Stockholm metro in your browser" />
-    <meta property="og:description" content="Walk the platforms, ride live SL trains or drive a C20 yourself. The whole Stockholm metro with 100 stations and the ghost station Kymlinge, free in your browser." />
+    <meta property="og:description" content="Walk the platforms, ride live SL trains or drive a C20 yourself. The whole Stockholm metro and commuter rail with 153 stations and Kymlinge, free in your browser." />
     <meta property="og:url" content="%SITE_URL%en/" />
     <meta property="og:locale" content="en_GB" />
     <meta property="og:locale:alternate" content="sv_SE" />
@@ -29,7 +29,7 @@
     <meta property="og:image:alt" content="Under Stockholm: ride the Stockholm metro in your browser. The platform at T-Centralen, blue vines painted on the rock and a train with its doors open." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Under Stockholm | Ride the Stockholm metro in your browser" />
-    <meta name="twitter:description" content="Walk the platforms, ride live SL trains or drive a C20 yourself. The whole Stockholm metro with 100 stations and the ghost station Kymlinge, free in your browser." />
+    <meta name="twitter:description" content="Walk the platforms, ride live SL trains or drive a C20 yourself. The whole Stockholm metro and commuter rail with 153 stations and Kymlinge, free in your browser." />
     <meta name="twitter:image" content="%SITE_URL%og-en.jpg" />
     <meta name="twitter:image:alt" content="Under Stockholm: ride the Stockholm metro in your browser. The platform at T-Centralen, blue vines painted on the rock and a train with its doors open." />
     <meta name="theme-color" content="#050608" />
@@ -47,7 +47,7 @@
             "url": "%SITE_URL%",
             "name": "Under Stockholm",
             "alternateName": ["Stockholm Metro Simulator", "Stockholms tunnelbana spel"],
-            "description": "A free 3D first-person browser game set in a stylized Stockholm metro with all 100 stations, the ghost station Kymlinge and live SL trains.",
+            "description": "A free 3D first-person browser game set in a stylized Stockholm metro and commuter rail with 153 active stations (100 metro, 54 commuter rail), the ghost station Kymlinge and live SL trains.",
             "inLanguage": ["sv", "en"],
             "author": { "@id": "%SITE_URL%#author" },
             "publisher": { "@id": "%SITE_URL%#publisher" }
@@ -101,7 +101,7 @@
             "@id": "%SITE_URL%en/#webpage",
             "url": "%SITE_URL%en/",
             "name": "Under Stockholm | Ride the Stockholm metro in your browser",
-            "description": "Free 3D browser game: explore all 100 Stockholm metro stations and Kymlinge, ride live SL trains or drive a C20 yourself on desktop or mobile.",
+            "description": "Free 3D browser game: explore 100 Stockholm metro stations, Kymlinge and 54 commuter rail stations, ride live SL trains or drive a C20 on desktop or mobile.",
             "inLanguage": "en",
             "datePublished": "2026-09-28",
             "dateModified": "%LAST_MOD%",
@@ -120,7 +120,7 @@
             "name": "Under Stockholm",
             "alternateName": ["Stockholm Metro Simulator", "Stockholm Subway Browser Game"],
             "url": "%SITE_URL%en/",
-            "description": "A free first-person 3D browser game where you walk the platforms, ride live SL trains and drive C20 trains in a stylized Stockholm metro with all 100 stations and the ghost station Kymlinge.",
+            "description": "A free first-person 3D browser game where you walk the platforms, ride live SL trains and drive C20 trains in a stylized Stockholm metro and commuter rail with 153 active stations (100 metro, 54 commuter rail) and the ghost station Kymlinge.",
             "image": { "@id": "%SITE_URL%en/#card-image" },
             "screenshot": { "@id": "%SITE_URL%#screenshot" },
             "inLanguage": ["sv", "en"],
@@ -142,13 +142,13 @@
             "codeRepository": "https://github.com/joelhagvall/under-stockholm",
             "programmingLanguage": ["TypeScript", "WebGL", "WebAssembly"],
             "sameAs": ["https://github.com/joelhagvall/under-stockholm"],
-            "keywords": "Stockholm metro game, Stockholm subway simulator, free 3D browser game, SL live trains, T-Centralen, Kymlinge ghost station, Silverpilen, C20, C30, blue line, red line, green line",
+            "keywords": "Stockholm metro game, Stockholm commuter rail, pendeltåg simulator, Stockholm subway simulator, free 3D browser game, SL live trains, T-Centralen, Stockholm City, Kymlinge ghost station, Silverpilen, C20, C30, X60, blue line, red line, green line",
             "featureList": [
-              "All 100 active stations on the blue, red and green lines plus the ghost station Kymlinge",
-              "Real-time SL metro trains via Trafiklab GTFS Regional with automatic shared timetable fallback",
+              "All 153 active stations: 100 on the blue, red and green metro lines, 54 on the commuter trains (routes 40, 41, 43 and 48) plus the ghost station Kymlinge",
+              "Real-time SL metro and commuter trains via Trafiklab GTFS Regional with automatic shared timetable fallback",
               "C20 cab driver mode with master controller, ATC braking curve and stop-board scoring",
-              "C20 and C30 rolling stock with detailed interiors and doors",
-              "3D network view at real depths under Stockholm plus printable long-exposure day posters",
+              "C20, C30 and X60 rolling stock with detailed interiors and doors",
+              "3D network view of the metro and commuter rail at real depths under Stockholm plus printable long-exposure day posters",
               "Silverpilen ghost train, Kymlinge ghost walk, civil defence shelter under Rådhuset and 1975 time machine",
               "Real Stockholm weather, seasonal events, guided art walk and OpenStreetMap streets outside exits"
             ],
@@ -161,12 +161,14 @@
             },
             "about": [
               { "@type": "Thing", "name": "Stockholm Metro", "sameAs": "https://www.wikidata.org/wiki/Q272926" },
+              { "@type": "Thing", "name": "Stockholm commuter rail", "sameAs": "https://www.wikidata.org/wiki/Q211653" },
               { "@type": "Place", "name": "Stockholm", "sameAs": "https://www.wikidata.org/wiki/Q1754" },
               { "@type": "SubwayStation", "name": "T-Centralen", "sameAs": "https://www.wikidata.org/wiki/Q1063602" },
               { "@type": "SubwayStation", "name": "Kymlinge", "sameAs": "https://www.wikidata.org/wiki/Q1748454" },
               { "@type": "Thing", "name": "Silverpilen", "sameAs": "https://www.wikidata.org/wiki/Q3505673" },
               { "@type": "Thing", "name": "SL C20", "sameAs": "https://www.wikidata.org/wiki/Q1045156" },
-              { "@type": "Thing", "name": "SL C30", "sameAs": "https://www.wikidata.org/wiki/Q98382436" }
+              { "@type": "Thing", "name": "SL C30", "sameAs": "https://www.wikidata.org/wiki/Q98382436" },
+              { "@type": "Thing", "name": "SL X60", "sameAs": "https://www.wikidata.org/wiki/Q432773" }
             ],
             "author": { "@id": "%SITE_URL%#author" },
             "publisher": { "@id": "%SITE_URL%#publisher" },
@@ -244,7 +246,7 @@
           <h1 translate="no">Under Stockholm</h1>
         </div>
         <p class="menu-board is-pending" id="departures" translate="no" lang="sv"><span class="menu-board-row"><span>10</span> <span>Hjulsta</span> <span></span></span> <span class="menu-board-row"><span>11</span> <span>Akalla</span> <span></span></span></p>
-        <p class="menu-lead" id="main-content" tabindex="-1">Walk the platforms, ride the escalators and take the metro through hand-painted caves in the rock and out to the suburbs.</p>
+        <p class="menu-lead" id="main-content" tabindex="-1">Walk the platforms, ride the escalators and take the metro through hand-painted caves in the rock, or ride the commuter trains across the county.</p>
         <!-- game -->
         <div class="menu-actions" data-soon="The game opens soon. Until then, follow the trains on the line below.">
           <button type="button" class="menu-start" id="start">Go down to the metro</button>
@@ -256,7 +258,7 @@
           <li><a id="life" href="?liv"><span>A life on the blue line</span><small>1975 to 2050 in three minutes</small></a></li>
         </ul>
         <!-- /game -->
-        <p class="menu-status" id="status" role="status" aria-live="polite" data-loading="Loading the metro…" data-error="The game could not start. Reload the page and try again, or try another browser if WebGL does not work in this one." data-webgl="Your browser could not start 3D graphics (WebGL). Turn on hardware acceleration in its settings and restart it, or try another browser." data-blocked="One of the game's files was stopped on the way: the network, a proxy or security software sent something else instead. Try another network, such as your phone's, or turn off the filter for this site." data-old="Your browser is too old for the game. Update it, or try another, newer browser."></p>
+        <p class="menu-status" id="status" role="status" aria-live="polite" data-loading="Loading the metro…" data-error="The game could not start. Reload the page or try another browser." data-webgl="Your browser could not start 3D graphics (WebGL). Turn on hardware acceleration in its settings and restart it, or try another browser." data-blocked="One of the game's files was stopped on the way: the network, a proxy or security software sent something else instead. Try another network, such as your phone's, or turn off the filter for this site." data-old="Your browser is too old for the game. Update it, or try another, newer browser."></p>
         <img class="menu-shot" src="../og.jpg" width="1200" height="630" loading="lazy" decoding="async" alt="The platform at T-Centralen in the game, blue vines painted on the rock and a train with its doors open." />
         <section class="line-now" id="line-now" data-line="blue" aria-labelledby="line-now-heading">
           <h2 id="line-now-heading">On the line right now</h2>
@@ -265,7 +267,6 @@
             <button type="button" data-line="1" aria-pressed="false">Red</button>
             <button type="button" data-line="2" aria-pressed="false">Green</button>
             <button type="button" data-line="3" aria-pressed="false">Commuter</button>
-            <button type="button" data-line="4" aria-pressed="false">Commuter 48</button>
           </div>
           <div class="line-map" aria-hidden="true" translate="no"></div>
           <ul class="line-trains"></ul>
@@ -273,7 +274,7 @@
         </section>
         <section class="menu-section menu-controls" aria-labelledby="controls-heading">
           <h2 id="controls-heading">Controls</h2>
-          <p class="touch-instructions">Walk with the left thumbstick. Drag across the view to look around. The buttons on screen let you run, jump, sit down and climb up onto the platform. Open the pause menu for sound and settings. Landscape gives a wider view.</p>
+          <p class="touch-instructions">Walk with the left thumbstick and drag the view to look around. Sound and settings are in the pause menu.</p>
           <dl class="desktop-controls">
             <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk</dd></div>
             <div><dt>Mouse</dt><dd>Look around</dd></div>
@@ -286,20 +287,20 @@
         </section>
         <section class="menu-section menu-about" aria-labelledby="about-heading">
           <h2 id="about-heading">About the game</h2>
-          <p><span translate="no">Under Stockholm</span> is a free browser game where you walk around a stylized Stockholm metro. The whole network is there: the blue, red and green lines, seven routes and 100 stations out to Akalla, Hjulsta, Norsborg, Fruängen, Mörby centrum, Ropsten, Hässelby strand, Skarpnäck, Farsta strand and Hagsätra. You change lines at <span class="nobr">T-Centralen</span>, Gamla stan, Slussen and Fridhemsplan, and in the suburbs the trains run in the open air.</p>
+          <p><span translate="no">Under Stockholm</span> is a free browser game where you walk around a stylized Stockholm metro and <a href="./commuter-trains/">commuter rail</a> network. The whole network is there: the blue, red and green metro lines with 100 stations, the commuter trains with 54 stations from Uppsala, Bålsta and Märsta to Södertälje, Gnesta and Nynäshamn (153 active stations in all) and the ghost station Kymlinge. You change lines at <span class="nobr">T-Centralen</span>, Stockholm City, Odenplan, Gamla stan, Slussen and Fridhemsplan, and in the suburbs the trains run in the open air.</p>
           <h3>Things to find</h3>
           <ul>
-            <li>Drive a practice C20 train from the cab and try to stop at the stop sign.</li>
-            <li>Find the staff corridors, the shelter under Rådhuset, Kymlinge’s ghost walk and Silverpilen.</li>
-            <li>Travel back to 1975 with the time machine, go on duty as a security guard and fill the book of discoveries.</li>
+            <li><a href="./driver-mode/">Drive a practice C20 train from the cab</a> and try to stop at the stop sign.</li>
+            <li>Find the staff corridors, the shelter under Rådhuset, <a href="./kymlinge/">Kymlinge’s ghost walk and Silverpilen</a>.</li>
+            <li>Travel back to 1975 with the time machine, follow the <a href="./art-walk/">blue-line art walk</a>, <a href="./network/">see the whole network in 3D live</a> and fill the book of discoveries.</li>
           </ul>
-          <p>Menus and help are in English. Signs and announcements stay in Swedish, as in the real metro. No account needed, and added to your home screen the game opens full screen. <a href="./stations/">See all 100 stations and lines</a>.</p>
+          <p>Menus and help are in English. Signs and announcements stay in Swedish, as in the real metro. No account needed, and added to your home screen the game opens full screen. <a href="./stations/">See all 153 stations and lines</a>.</p>
           <details class="menu-details">
             <summary>More about the game</summary>
             <h3>The stations</h3>
-            <p>Every station is built from data at its real depth and has its own painted look: blue vines on the rock at <span class="nobr">T-Centralen</span>, terracotta at Rådhuset, terrazzo and classical fragments at Kungsträdgården, Stadion’s rainbow and Skarpnäck’s red ceiling. Between <span class="nobr">T-Centralen</span> and Slussen the red and green lines cross Riddarfjärden, with Gamla stan, Riddarholmen’s church and the City Hall’s three crowns outside the window. Every station has escalators, ticket gates, inclined lifts where the real station has them, clocks showing the right time, amber departure boards and streets built from OpenStreetMap outside the exits. All of it is interpreted in the game’s own style, not copied exactly.</p>
+            <p>Every station is built from data at its real depth and has its own painted look: blue vines on the rock at <span class="nobr">T-Centralen</span>, terracotta at Rådhuset, terrazzo and classical fragments at Kungsträdgården, Stadion’s rainbow and Skarpnäck’s red ceiling. Between <span class="nobr">T-Centralen</span> and Slussen the red and green lines cross Riddarfjärden, with Gamla stan, Riddarholmen’s church and the City Hall’s three crowns outside the window. Every station has escalators, ticket gates, inclined lifts where the real station has them, clocks showing the right time, amber departure boards and streets built from OpenStreetMap outside the exits.</p>
             <h3>Stockholm, right now</h3>
-            <p>The game’s clock is Stockholm’s clock. The trains are SL’s own on all three lines (both C20 and C30), with the same departure times as on the real platforms via Trafiklab GTFS Regional, and Silverpilen still slips in between them. Whenever live data is unavailable for a line, the game’s own shared timetable takes over automatically so everyone playing meets the same trains in the same places, with morning rush hour and a weeknight shutdown between one and five. The weather at the exits follows the real weather, and when SL reports an escalator out of order it stands still in the game too. The year shows: a Christmas tree through advent, a Lucia procession on 13 December, students singing in the carriages in June and cinnamon bun bags on 4 October.</p>
+            <p>The game’s clock is Stockholm’s clock. The trains are SL’s own on the three metro lines and the commuter trains (C20, C30 and X60), with the same departure times as on the real platforms via Trafiklab GTFS Regional, and Silverpilen still slips in between them. Whenever live data is unavailable for a line, the game’s own shared timetable takes over automatically so everyone playing meets the same trains in the same places, with morning rush hour and a weeknight shutdown between one and five. The weather at the exits follows the real weather, and when SL reports an escalator out of order it stands still in the game too. The year shows: a Christmas tree through advent, a Lucia procession on 13 December, students singing in the carriages in June and cinnamon bun bags on 4 October.</p>
             <h3>Life in the metro</h3>
             <p>People stand on the right of the escalator and walk on the left, and whoever stands in the wrong lane hears about it. A saxophonist plays in Kungsträdgården’s ticket hall, an accordion player in the passage at <span class="nobr">T-Centralen</span>, and at rush hour hundreds of commuters crowd the City passage. Pigeons peck by the doors, a rat runs along the track when the rails start to sing, and at the kiosk you can buy coffee and a bun and carry the steaming cup with you. Inspectors board now and then, so tap your card at the gates.</p>
           </details>
@@ -332,7 +333,7 @@
           </details>
         </section>
         <p class="menu-note"><span>A <a href="https://hagvall-labs.com/" translate="no">Hägvall Labs</a> game by <a href="https://joelhagvall.com/" rel="author" translate="no">Joel Hägvall</a></span> <span aria-hidden="true">·</span> <span>Not affiliated with SL</span> <span aria-hidden="true">·</span> <span>Buildings and streets: <a href="https://www.openstreetmap.org/copyright">© <span translate="no">OpenStreetMap</span></a></span></p>
-        <p class="menu-credit"><a href="./stations/">All 100 stations</a> <span aria-hidden="true">·</span> <a href="https://buymeacoffee.com/joelhagvall">Buy Joel a single ticket</a> <span aria-hidden="true">·</span> <a href="mailto:work@joelhagvall.com?subject=Under%20Stockholm">Email a bug or idea</a> <span aria-hidden="true">·</span> <a href="https://github.com/joelhagvall/under-stockholm">The code on <span translate="no">GitHub</span></a></p>
+        <p class="menu-credit"><a href="./stations/">All 153 stations</a> <span aria-hidden="true">·</span> <a href="./commuter-trains/">Commuter trains</a> <span aria-hidden="true">·</span> <a href="./art-walk/">Art walk</a> <span aria-hidden="true">·</span> <a href="./network/">3D map</a> <span aria-hidden="true">·</span> <a href="./driver-mode/">Driver mode</a> <span aria-hidden="true">·</span> <a href="./kymlinge/">Kymlinge</a> <span aria-hidden="true">·</span> <a href="https://buymeacoffee.com/joelhagvall">Buy Joel a single ticket</a> <span aria-hidden="true">·</span> <a href="mailto:work@joelhagvall.com?subject=Under%20Stockholm">Email a bug or idea</a> <span aria-hidden="true">·</span> <a href="https://github.com/joelhagvall/under-stockholm">The code on <span translate="no">GitHub</span></a></p>
       </div>
     </main>
     <div class="game" id="game" hidden></div>

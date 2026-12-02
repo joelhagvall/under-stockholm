@@ -18,7 +18,6 @@
   "sit": "sit / stand",
   "seatHint": "F · Sit down in a free seat",
   "standHint": "F · Stand up",
-  "seated": "You are sitting down. Press F to stand up.",
   "trackWarning": "Track area! Press E to climb up.",
   "area": {
     "track": "Track area",
@@ -48,11 +47,8 @@
     "map": "Map",
     "sound": "Sound",
     "pixels": "Pixel mode",
-    "help": "Walk with the left thumbstick. Drag across the view to look around. Use the buttons to run, jump and sit down. You can walk and look at the same time.",
-    "seatHint": "Tap Sit to sit down.",
-    "standHint": "Tap Stand up to get up.",
-    "seated": "You are sitting down. Tap Stand up to get up.",
-    "trackWarning": "Track area! Tap Climb up to get back onto the platform.",
+    "help": "Walk with the left thumbstick. Drag across the view to look around.",
+    "trackWarning": "Track area! Tap Climb up.",
     "use": "Use",
     "driverHelp": "Drive: + and − move the controller."
   },
@@ -197,7 +193,7 @@
     "start": "Driver mode",
     "exit": "Leave driver mode",
     "intro": "A practice train on its own track. W/S move the controller, E opens and closes the doors, Q ends. Stop with the front at the stop sign.",
-    "introTouch": "A practice train on its own track. Use + and − for the controller and Doors to open and close. Stop with the front at the stop sign.",
+    "introTouch": "A practice train on its own track. + and − move the controller. Stop with the front at the stop sign.",
     "notHere": "Driver mode starts from a platform.",
     "next": "Next",
     "toStop": "to stop",
@@ -250,7 +246,7 @@
   "use": "use / climb up",
   "voices": {
     "toggle": "Voices around you",
-    "hint": "People around you speak their lines aloud in the browser’s Swedish voice. The captions show either way."
+    "hint": "People around you speak their lines aloud in the browser’s Swedish voice."
   },
   "real": {
     "moved": "The service changes over. You are on the platform."
@@ -431,7 +427,7 @@
   },
   "notes": {
     "prompt": "E · Put up a note on the board",
-    "ask": "Pick a greeting for everyone passing by. The board is in Swedish, like every sign down here.",
+    "ask": "Pick a greeting for everyone passing by. The board is in Swedish.",
     "phrase": "Greeting",
     "word": "Word",
     "things": "In the metro",
@@ -439,7 +435,7 @@
     "send": "Put it up",
     "cancel": "Cancel",
     "posted": "You pin up the note. Everyone who comes here can read it.",
-    "local": "You pin up the note. Without a relay only you can see it.",
+    "local": "You pin up the note. Only you can see it.",
     "refused": "That note cannot go up.",
     "slow": "Wait a while before you put up the next note.",
     "offline": "The board cannot be reached right now. Try again later."
@@ -502,7 +498,7 @@
     "title": "Discoveries",
     "button": "Discoveries",
     "progress": "{count} of {total}",
-    "intro": "Everything that can happen down here. What you have not seen yet shows as a clue. Much depends on the time, the day and the weather, so come back another time.",
+    "intro": "Much depends on the time, the day and the weather.",
     "found": "Discovered",
     "toast": "{title} · {count} of {total}",
     "unknown": "Not discovered yet",
@@ -587,7 +583,7 @@
   },
   "intro": {
     "aboard": "You are on the blue line, pulling into {station}. Press F to stand up and E to use things.",
-    "aboardTouch": "You are on the blue line, pulling into {station}. Tap Stand up to get up.",
+    "aboardTouch": "You are on the blue line, pulling into {station}.",
     "platform": "You are at {station}.",
     "platformLook": "You are at {station}. Click to look around."
   },
@@ -602,7 +598,7 @@
   },
   "battery": {
     "toggle": "Battery saver",
-    "hint": "Easier on the computer: 30 frames a second and fewer pixels. Fans and battery will thank you.",
+    "hint": "30 frames a second and fewer pixels.",
     "tip": "Your computer seems to be struggling. Battery saver in the settings makes the game lighter."
   },
   "crash": {
@@ -679,8 +675,8 @@
     }
   },
   "hints": {
-    "use": "{key} · use what you are standing by. Look for the tip under the crosshair.",
-    "sit": "{key} · sit down in a free seat when you are aboard.",
+    "use": "{key} · use what you are standing by.",
+    "sit": "{key} · sit down.",
     "pause": "{key} · menu, settings and the discovery book.",
     "padPause": "Start · menu, settings and the discovery book.",
     "touchPause": "Pause · menu, settings and the discovery book."
@@ -726,7 +722,7 @@
   },
   "trip": {
     "button": "Plan a trip",
-    "intro": "Pick where to ride from and to. You are put on the train and told where to change and get off.",
+    "intro": "You are put on the train and told where to change and get off.",
     "from": "From",
     "to": "To",
     "go": "Go",

@@ -570,8 +570,7 @@ kbd {
   --line-ink: #1f7a45;
 }
 
-.line-now[data-line='commuter'],
-.line-now[data-line='gnesta'] {
+.line-now[data-line='commuter'] {
   --line: #f266a6;
   --line-ink: #b02d68;
 }
@@ -615,8 +614,7 @@ kbd {
   background: #2e8b57;
 }
 
-.line-now-lines [data-line='3']::before,
-.line-now-lines [data-line='4']::before {
+.line-now-lines [data-line='3']::before {
   background: #f266a6;
 }
 

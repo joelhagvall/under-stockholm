@@ -2,7 +2,7 @@ import sv from '../i18n/sv.json';
 import en from '../i18n/en.json';
 import { cutClock } from '../game/powerCut';
 import { realTrainsAvailable } from '../game/sl';
-import { lineDiagram } from '../game/lineDiagram';
+import { mergedDiagram } from '../game/lineDiagram';
 import { LINES } from './lines';
 import { fetchSightings, RealTrains } from './realTrains';
 import { gameTrains, MAP_REACH, nextDepartures, ROUTE_STATIONS, type MapTrain } from './trains';
@@ -36,25 +36,38 @@ const RIGHT = 97;
 /** Trains listed under the map; the rest are counted. */
 const LIST_MAX = 12;
 
+/** Player-visible lines: internal lines with the same name and colour (commuter + route 48) share one tab and diagram. */
+const GROUPS: number[][] = [];
+LINES.forEach((l, li) => {
+  const existing = GROUPS.find((g) => LINES[g[0]].name === l.name && LINES[g[0]].color === l.color);
+  if (existing) existing.push(li);
+  else GROUPS.push([li]);
+});
+
 interface Point { x: number; y: number }
 /** A station on the map: its point, its branch level (0 on the trunk, below 0 up), and whether a route ends there. */
 type Stop = Point & { level: number; terminal: boolean };
+type ShownTrain = MapTrain & { li: number; routeIdx: number };
 
-/** Where one line's stations and routes lie on the map. */
+/** Where one player-visible line's stations and routes lie on the map. */
 interface Shape {
-  /** Per route, each of its stations. */
+  /** Per route across the group's member lines, each of its stations. */
   routes: Stop[][];
+  /** Maps `${li}:${route}` to its index in `routes`. */
+  routeIndex: Map<string, number>;
   /** Percent across per station step along a route. */
   step: number;
-  /** Per station, in the line's order. */
+  /** Every unique station in the group's diagram. */
   stations: Stop[];
+  /** Station names matching `stations`. */
+  names: string[];
   /** Stations with their names on the map: the ends, where the routes part, and T-Centralen. */
   named: Set<number>;
 }
 
-function shapeOf(li: number): Shape {
-  const routes = ROUTE_STATIONS[li];
-  const d = lineDiagram(LINES[li], routes);
+function shapeOf(gi: number): Shape {
+  const group = GROUPS[gi];
+  const d = mergedDiagram(group.map((li) => ({ line: LINES[li], routes: ROUTE_STATIONS[li] })));
   const y = (l: number) => (TOP + BOTTOM) / 2 + (l * (BOTTOM - TOP)) / 2;
   // Steps across, with room for the turnbacks; the end of the trunk that lies further east goes on the right.
   const uMin = d.uMin - MAP_REACH;
@@ -62,7 +75,16 @@ function shapeOf(li: number): Shape {
   const step = ((RIGHT - LEFT) / (uMax - uMin)) * (d.eastFirst ? -1 : 1);
   const x = (u: number) => (d.eastFirst ? RIGHT : LEFT) + (u - uMin) * step;
   const stations = d.stops.map((st) => ({ x: x(st.u), y: y(st.level), level: st.level, terminal: st.terminal }));
-  return { routes: routes.map((seq) => seq.map((i) => stations[i])), step, stations, named: d.named };
+  const routes: Stop[][] = [];
+  const routeIndex = new Map<string, number>();
+  group.forEach((li, m) => {
+    const map = d.stationMap[m];
+    ROUTE_STATIONS[li].forEach((seq, r) => {
+      routeIndex.set(`${li}:${r}`, routes.length);
+      routes.push(seq.map((i) => stations[map[i]]));
+    });
+  });
+  return { routes, routeIndex, step, stations, names: d.names, named: d.named };
 }
 
 /** Map position of a point `s` station steps along a route: x in percent, y in px. */
@@ -70,8 +92,8 @@ function point(shape: Shape, route: number, s: number): Point {
   const pts = shape.routes[route];
   const n = pts.length - 1;
   const t = Math.min(n + MAP_REACH, Math.max(-MAP_REACH, s));
-  if (t <= 0) return { x: pts[0].x + t * shape.step, y: pts[0].y };
-  if (t >= n) return { x: pts[n].x + (t - n) * shape.step, y: pts[n].y };
+  if (t <= 0) return { x: pts[0].x + t * (pts[1].x - pts[0].x), y: pts[0].y };
+  if (t >= n) return { x: pts[n].x + (t - n) * (pts[n].x - pts[n - 1].x), y: pts[n].y };
   const k = Math.floor(t);
   const f = t - k;
   return { x: pts[k].x + (pts[k + 1].x - pts[k].x) * f, y: pts[k].y + (pts[k + 1].y - pts[k].y) * f };
@@ -167,15 +189,15 @@ export function mountLineMap(root: HTMLElement): void {
   // With less motion asked for, the trains step once a second instead of gliding.
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const fill = (template: string, station: number) => template.replace('{station}', LINES[line].stations[station].name);
+  const fill = (li: number, template: string, station: number) => template.replace('{station}', LINES[li].stations[station].name);
 
-  function describe(t: MapTrain): string {
-    const stations = ROUTE_STATIONS[line][t.route];
+  function describe(t: ShownTrain): string {
+    const stations = ROUTE_STATIONS[t.li][t.route];
     switch (t.status.kind) {
-      case 'at': return fill(text.lineMap.at, t.status.station);
-      case 'to': return fill(text.lineMap.to, t.status.station);
-      case 'turnback': return fill(text.lineMap.beyond, t.status.station);
-      case 'away': return fill(text.lineMap.beyond, stations[stations.length - 1]);
+      case 'at': return fill(t.li, text.lineMap.at, t.status.station);
+      case 'to': return fill(t.li, text.lineMap.to, t.status.station);
+      case 'turnback': return fill(t.li, text.lineMap.beyond, t.status.station);
+      case 'away': return fill(t.li, text.lineMap.beyond, stations[stations.length - 1]);
     }
   }
 
@@ -208,7 +230,7 @@ export function mountLineMap(root: HTMLElement): void {
     });
     for (const i of named) {
       const p = shape.stations[i];
-      const label = LINES[line].stations[i].name;
+      const label = shape.names[i];
       // Where routes part, the name sits in the empty fork between the branches, clear of the switch.
       const side = p.level === 0 && !p.terminal ? fork(p) : 0;
       if (side) {
@@ -230,31 +252,39 @@ export function mountLineMap(root: HTMLElement): void {
       parts.push(name);
     }
     map.replaceChildren(...parts);
-    root.dataset.line = LINES[line].id;
+    root.dataset.line = LINES[GROUPS[line][0]].id;
     for (const b of lineButtons) b.setAttribute('aria-pressed', String(Number(b.dataset.line) === line));
     listShown = '';
     lastList = 0;
   }
 
-  /** Whether the shown line follows SL right now; if not, it keeps to the game's timetable. */
-  const real = (now: number): boolean => relay && reals[line].live(now);
+  /** Whether one internal line follows SL right now; if not, it keeps to the game's timetable. */
+  const realLine = (li: number, now: number): boolean => relay && reals[li].live(now);
+  /** Whether the shown line group follows SL right now. */
+  const real = (now: number): boolean => GROUPS[line].some((li) => realLine(li, now));
 
-  function trains(now: number): MapTrain[] {
+  function trains(now: number): ShownTrain[] {
     // A power cut holds SL's trains as it does the timetable's (`cutClock`).
-    return real(now) ? reals[line].trains(cutClock(now)) : gameTrains(line, now);
+    const out: ShownTrain[] = [];
+    for (const li of GROUPS[line]) {
+      const list = realLine(li, now) ? reals[li].trains(cutClock(now)) : gameTrains(li, now);
+      for (const t of list) out.push({ ...t, li, routeIdx: shape.routeIndex.get(`${li}:${t.route}`) ?? 0 });
+    }
+    return out;
   }
 
-  function drawMarkers(current: MapTrain[]): void {
+  function drawMarkers(current: ShownTrain[]): void {
     const seen = new Set<string>();
     for (const t of current) {
-      seen.add(t.id);
-      let m = markers.get(t.id);
+      const key = `${t.li}:${t.id}`;
+      seen.add(key);
+      let m = markers.get(key);
       if (!m) {
         m = el('div', 'line-train', t.line);
-        markers.set(t.id, m);
+        markers.set(key, m);
         map.append(m);
       }
-      const p = point(shape, t.route, t.s);
+      const p = point(shape, t.routeIdx, t.s);
       m.style.left = `${p.x}%`;
       m.style.top = `${p.y + (t.row * 2 - 1) * TRACK}px`;
       m.classList.toggle('is-open', t.doorsOpen);
@@ -262,7 +292,7 @@ export function mountLineMap(root: HTMLElement): void {
     for (const [id, m] of markers) if (!seen.has(id)) { m.remove(); markers.delete(id); }
   }
 
-  function drawList(current: MapTrain[]): void {
+  function drawList(current: ShownTrain[]): void {
     const rows = [...current].sort((a, b) => Math.round(b.row) - Math.round(a.row) || (a.row > 0.5 ? b.s - a.s : a.s - b.s) || a.route - b.route);
     const lines = rows.slice(0, LIST_MAX).map((t) => [t.line, t.destination ?? text.lineMap.turningBack, describe(t)]);
     const more = rows.length - lines.length;
@@ -294,8 +324,9 @@ export function mountLineMap(root: HTMLElement): void {
 
   function drawStrip(now: number): void {
     if (!strip) return;
-    const deps = real(now) ? reals[line].nextDepartures(cutClock(now), 0) : nextDepartures(now, line, 0);
-    const rows: StripRow[] = deps.length ? deps.map((d) => [d.line, d.destination, formatWhen(d.seconds)]) : stripDefault(line);
+    const primary = GROUPS[line][0];
+    const deps = realLine(primary, now) ? reals[primary].nextDepartures(cutClock(now), 0) : nextDepartures(now, primary, 0);
+    const rows: StripRow[] = deps.length ? deps.map((d) => [d.line, d.destination, formatWhen(d.seconds)]) : stripDefault(primary);
     const key = JSON.stringify(rows);
     if (key !== stripShown) {
       stripShown = key;

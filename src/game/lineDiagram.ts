@@ -76,3 +76,61 @@ export function lineDiagram(line: DiagramLine, routes: readonly (readonly number
   if (central >= 0) named.add(central);
   return { stops, uMin, uMax, eastFirst, named };
 }
+
+export interface MergedDiagram extends Diagram {
+  /** Station names matching `stops` (shared stations on attached lines are not duplicated). */
+  names: string[];
+  /** Per member line, maps each station index on that line to its index in `stops`. */
+  stationMap: number[][];
+}
+
+/**
+ * Draws a primary line together with any secondary lines that share its name and branch off one of its stations
+ * (e.g. commuter route 48 leaving Södertälje hamn for Gnesta), so the player sees one unified diagram.
+ */
+export function mergedDiagram(
+  members: ReadonlyArray<{ line: DiagramLine; routes: readonly (readonly number[])[] }>,
+): MergedDiagram {
+  const [first, ...rest] = members;
+  const base = lineDiagram(first.line, first.routes);
+  const stops = base.stops.map((s) => ({ ...s }));
+  const names = first.line.stations.map((s) => s.name);
+  const named = new Set(base.named);
+  const stationMap: number[][] = [first.line.stations.map((_, i) => i)];
+  let { uMin, uMax } = base;
+  const { eastFirst } = base;
+
+  const indexByName = new Map(names.map((name, i) => [name, i]));
+  for (const { line, routes } of rest) {
+    const map = line.stations.map((s) => indexByName.get(s.name) ?? -1);
+    for (const seq of routes) {
+      // Find a shared station on this route that borders an unshared station: where the branch leaves the primary line.
+      const jPos = seq.findIndex((idx, k) => map[idx] >= 0 && ((k > 0 && map[seq[k - 1]] < 0) || (k + 1 < seq.length && map[seq[k + 1]] < 0)));
+      if (jPos < 0) continue;
+      const junction = stops[map[seq[jPos]]];
+      const stepDir = Math.sign(junction.u) || 1;
+      const usedLevels = new Set(stops.filter((s) => s.u * stepDir > junction.u * stepDir).map((s) => s.level));
+      const branchLevel = !usedLevels.has(0) ? 0 : junction.level === 0 ? 1 : -junction.level;
+      for (const dir of [-1, 1] as const) {
+        let dist = 0;
+        for (let k = jPos + dir; k >= 0 && k < seq.length; k += dir) {
+          const idx = seq[k];
+          if (map[idx] >= 0) break;
+          dist++;
+          const u = junction.u + stepDir * dist;
+          const isEnd = k === 0 || k === seq.length - 1;
+          const stopIdx = stops.length;
+          stops.push({ u, level: branchLevel, terminal: isEnd });
+          names.push(line.stations[idx].name);
+          indexByName.set(line.stations[idx].name, stopIdx);
+          map[idx] = stopIdx;
+          if (isEnd) named.add(stopIdx);
+          if (u < uMin) uMin = u;
+          if (u > uMax) uMax = u;
+        }
+      }
+    }
+    stationMap.push(map);
+  }
+  return { stops, names, stationMap, uMin, uMax, eastFirst, named };
+}

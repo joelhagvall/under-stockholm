@@ -617,10 +617,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     // The older stock is furnished differently: the passengers and the newspaper move, and whoever sat stands up.
     crowd.setSeating();
     cabin.setSeating();
-    if (player.seated) {
-      player.stand();
-      hud.clearCaption(touchMode ? text.touch.seated : rebindText(text.seated));
-    }
+    if (player.seated) player.stand();
     rideLight.reset();
     hud.setEra(era.past);
     // 1975 has no SL to follow.
@@ -1341,7 +1338,6 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     if (driving) return;
     if (player.seated) {
       player.stand();
-      hud.clearCaption(touchMode ? text.touch.seated : rebindText(text.seated));
       return;
     }
     const train = trainUnderFeet();
@@ -1350,7 +1346,6 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     if (!seat) return;
     player.sit(seat, train.position.x, train.position.z, PLATFORM_Y);
     playerSeat = seat;
-    hud.say(touchMode ? text.touch.seated : rebindText(text.seated), 3);
   }
 
   /**
@@ -2091,10 +2086,12 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     touch?.setContext(player.seated, !!availableSeat, climbable, !!usable);
     const prompt = usable ? (typeof usable.prompt === 'function' ? usable.prompt() : usable.prompt) : '';
     const usablePrompt = usable ? (touchMode ? prompt.replace(/^E · /, '') : rebindPrompt(prompt)) : null;
-    hud.setInteraction(driving ? null : usable?.urgent ? usablePrompt : player.seated ? (touchMode ? text.touch.standHint : rebindPrompt(text.standHint)) : availableSeat ? (touchMode ? text.touch.seatHint : rebindPrompt(text.seatHint)) : usable && !climbable ? usablePrompt : null);
+    hud.setInteraction(driving ? null : usable?.urgent ? usablePrompt : player.seated ? (touchMode ? null : rebindPrompt(text.standHint)) : availableSeat ? (touchMode ? null : rebindPrompt(text.seatHint)) : usable && !climbable ? usablePrompt : null);
     if (!driving && !saver.active && !show.active && !respawning) {
-      if (availableSeat && !player.seated) tips.offer('sit', format(text.hints.sit, { key: controlName('sit') }));
-      else if (usable && !climbable) tips.offer('use', format(text.hints.use, { key: controlName('use') }));
+      if (pads.active) {
+        if (availableSeat && !player.seated) tips.offer('sit', format(text.hints.sit, { key: controlName('sit') }));
+        else if (usable && !climbable) tips.offer('use', format(text.hints.use, { key: controlName('use') }));
+      }
       playedFor += dt;
       if (playedFor > 25 && !tips.has('pause')) tips.offer('pause', pads.active ? text.hints.padPause : touchMode ? text.hints.touchPause : format(text.hints.pause, { key: 'Esc' }));
     }

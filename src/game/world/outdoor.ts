@@ -64,8 +64,9 @@ export function inClearing(clear: readonly Clearing[], x: number, z: number, mar
 }
 
 /** @param clear ground left bare of grass, trees and houses, for what stands there instead */
-export function openGround(s: Section, physics: Physics, x0: number, x1: number, seed: number, fences = true, osm: readonly OsmPatch[] = [], clear: readonly Clearing[] = [], ground: Ground = FLAT): void {
-  const F = OPEN.fenceZ;
+export function openGround(s: Section, physics: Physics, x0: number, x1: number, seed: number, fences = true, osm: readonly OsmPatch[] = [], clear: readonly Clearing[] = [], ground: Ground = FLAT, fenceZ = OPEN.fenceZ): void {
+  const F = fenceZ;
+  const osmClear = F > OPEN.fenceZ ? [...clear, { x0: x0 - 10, x1: x1 + 10, z0: -F - 2, z1: F + 2 }] : clear;
   for (const side of [-1, 1]) {
     // Grass from the fence out to the scenery's reach, round any clearing on this side (which start at the fence).
     // Wound so the grass faces up on both sides: facing down, the bake left the +z side dark.
@@ -96,12 +97,12 @@ export function openGround(s: Section, physics: Physics, x0: number, x1: number,
     for (let x = Math.ceil(x0 / 3) * 3; x < x1; x += 3) if (low(x)) s.lit.box({ x: x - 0.035, y: -0.3, z: zf - 0.035 }, { x: x + 0.035, y: OPEN.fenceH, z: zf + 0.035 }, rgb(0x4a524e));
     physics.box({ x: x0, y: -1, z: Math.min(zf, zf + side) }, { x: x1, y: 4, z: Math.max(zf, zf + side) });
   }
-  scenery(s, x0, x1, seed, osm, clear, ground);
-  for (const patch of osm) buildOsm(s, s.artLayer(facadeTexture()), patch, x0, x1, OPEN.reach, clear, ground);
+  scenery(s, x0, x1, seed, osm, osmClear, ground, F);
+  for (const patch of osm) buildOsm(s, s.artLayer(facadeTexture()), patch, x0, x1, OPEN.reach, osmClear, ground);
 }
 
 /** Trees near the fences and buildings further off, the same wherever the same stretch is built; none where `osm` has real ones. */
-function scenery(s: Section, x0: number, x1: number, seed: number, osm: readonly OsmPatch[], clear: readonly Clearing[] = [], ground: Ground = FLAT): void {
+function scenery(s: Section, x0: number, x1: number, seed: number, osm: readonly OsmPatch[], clear: readonly Clearing[] = [], ground: Ground = FLAT, fenceZ = OPEN.fenceZ): void {
   const facade = s.artLayer(facadeTexture());
   const trunk = new CylinderGeometry(0.2, 0.28, 2.6, 5);
   const pine = new ConeGeometry(2.1, 7.5, 7);
@@ -114,7 +115,7 @@ function scenery(s: Section, x0: number, x1: number, seed: number, osm: readonly
     const x = cell * 12 + r(1) * 12;
     const w = 14 + r(7) * 22;
     const d = 10 + r(8) * 4;
-    const z0 = side * (OPEN.fenceZ + 38 + r(10) * 40);
+    const z0 = side * (fenceZ + 38 + r(10) * 40);
     const z1 = z0 + side * d;
     return { x, w, h: 3 * (3 + Math.floor(r(9) * 6)), za: Math.min(z0, z1), zb: Math.max(z0, z1), colour: [0xe8dcc0, 0xc86a4a, 0xf0e2a8, 0xe6e6e0, 0xb8c4c8][Math.floor(r(11) * 5)] };
   };
@@ -124,7 +125,7 @@ function scenery(s: Section, x0: number, x1: number, seed: number, osm: readonly
       const x = cell * 12 + r(1) * 12;
       if (x < x0 || x > x1) continue;
       // Trees, one in two cells, a little way from the fence.
-      const z = side * (OPEN.fenceZ + 4 + r(3) * 26);
+      const z = side * (fenceZ + 4 + r(3) * 26);
       if (r(2) < 0.55 && !nearBuilding(osm, x, z, 2.5) && !inClearing(clear, x, z, 2.5)) {
         const isBirch = r(4) < 0.45;
         const g = ground(x);
@@ -155,12 +156,12 @@ function scenery(s: Section, x0: number, x1: number, seed: number, osm: readonly
  * @param clear squares beside the tracks where the stairs from a station's hall under them come up
  * @param keep where such a hall stands under the tracks: no viaduct pier there
  */
-export function buildOpenTrack(s: Section, physics: Physics, x0: number, x1: number, seed: number, osm: readonly OsmPatch[] = [], ground: Ground = FLAT, clear: readonly Clearing[] = [], keep: readonly Clearing[] = []): void {
-  const F = OPEN.fenceZ;
+export function buildOpenTrack(s: Section, physics: Physics, x0: number, x1: number, seed: number, osm: readonly OsmPatch[] = [], ground: Ground = FLAT, clear: readonly Clearing[] = [], keep: readonly Clearing[] = [], fenceZ = OPEN.fenceZ, tracks: readonly number[] = [-TRACK_Z, TRACK_Z]): void {
+  const F = fenceZ;
   s.lit.box({ x: x0, y: -0.5, z: -F }, { x: x1, y: 0, z: F }, PAINT.ballast, ['ny'], 4);
-  for (const zc of [-TRACK_Z, TRACK_Z]) addTrack(s, x0, x1, zc, true);
+  for (const zc of tracks) addTrack(s, x0, x1, zc, true);
   physics.box({ x: x0, y: -1, z: -F }, { x: x1, y: -0.02, z: F });
-  openGround(s, physics, x0, x1, seed, true, osm, clear, ground);
+  openGround(s, physics, x0, x1, seed, true, osm, clear, ground, F);
   buildViaduct(s, physics, x0, x1, ground, [], keep);
 }
 
@@ -204,11 +205,11 @@ export function buildTunnelMouth(s: Section, physics: Physics, x: number, dir: 1
 
 
 /** Beyond a station at the end of the line in the open: the tracks run on to buffer stops, where trains turn. */
-export function buildOpenTurnback(s: Section, physics: Physics, wallX: number, dir: 1 | -1, length: number, seed: number, osm: readonly OsmPatch[] = [], ground: Ground = FLAT, clear: readonly Clearing[] = [], keep: readonly Clearing[] = []): void {
+export function buildOpenTurnback(s: Section, physics: Physics, wallX: number, dir: 1 | -1, length: number, seed: number, osm: readonly OsmPatch[] = [], ground: Ground = FLAT, clear: readonly Clearing[] = [], keep: readonly Clearing[] = [], fenceZ = OPEN.fenceZ, tracks: readonly number[] = [-TRACK_Z, TRACK_Z]): void {
   const far = wallX + dir * length;
   const [x0, x1] = [Math.min(wallX, far), Math.max(wallX, far)];
-  buildOpenTrack(s, physics, x0, x1, seed, osm, ground, clear, keep);
-  for (const zc of [-TRACK_Z, TRACK_Z]) {
+  buildOpenTrack(s, physics, x0, x1, seed, osm, ground, clear, keep, fenceZ, tracks);
+  for (const zc of tracks) {
     const bx = far - dir * 1.2;
     s.lit.box({ x: bx - 0.4, y: 0, z: zc - 1.2 }, { x: bx + 0.4, y: 1.4, z: zc + 1.2 }, PAINT.buffer);
     physics.box({ x: bx - 0.4, y: 0, z: zc - 1.2 }, { x: bx + 0.4, y: 1.4, z: zc + 1.2 });

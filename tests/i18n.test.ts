@@ -34,6 +34,19 @@ test('the landing pages have the same strings in both languages', () => {
   sameShape(landingSv as Tree, landingEn as Tree);
 });
 
+test('player-facing i18n strings contain no em-dashes or internal relay jargon', () => {
+  for (const [name, tree] of [
+    ['game sv', sv],
+    ['game en', en],
+    ['landing sv', landingSv],
+    ['landing en', landingEn],
+  ] as const) {
+    const raw = JSON.stringify(tree);
+    expect(raw, `${name} em-dash`).not.toContain('\u2014');
+    expect(raw, `${name} relay jargon`).not.toMatch(/\brelay\b/i);
+  }
+});
+
 test('switching language changes menus in place and leaves the world Swedish', () => {
   const touch = text.touch;
   setLang('en');

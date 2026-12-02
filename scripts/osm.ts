@@ -20,7 +20,7 @@
  * The files are data from OSM, so they are ODbL too: see their `license`.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { colourOf, heightOf, LICENSE, osmKinds, overpass, packed, pause, roofOf, simplify, stationFrame, stationQuery, stations as allStations, type Pt, type Station } from './osm-lib';
+import { colourOf, heightOf, LICENSE, osmKinds, overpass, packed, pause, ringArea, roofOf, simplify, stationFrame, stationQuery, stations as allStations, type Pt, type Station } from './osm-lib';
 
 const OUT = 'src/game/world/osm';
 /** How far round the station buildings are fetched, in meters. */
@@ -55,7 +55,8 @@ async function fetchStation(s: Station): Promise<Building[]> {
     // Clear of the tracks: nothing in or across the band down the middle.
     if (Math.min(...zs) < CLEAR_Z && Math.max(...zs) > -CLEAR_Z) continue;
     ring = simplify(ring, SIMPLIFY);
-    out.push({ id: w.id, b: [Math.round(heightOf(t) * 10), colourOf(t), roofOf(t), ...packed(ring)] });
+    const area = ringArea(ring);
+    out.push({ id: w.id, b: [Math.round(heightOf(t, area) * 10), colourOf(t), roofOf(t, area), ...packed(ring)] });
   }
   out.sort((p, q) => p.id - q.id);
   console.log(`${s.name}: ${out.length} buildings, tracks at ${heading.toFixed(0)}° from east`);

@@ -118,7 +118,13 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     // ASSETS owns the build's CSP, including any configured external relay and legacy WASM support.
-    if (!RELAY.test(url.pathname) && !url.pathname.startsWith('/feeds/')) return env.ASSETS.fetch(request);
+    if (!RELAY.test(url.pathname) && !url.pathname.startsWith('/feeds/')) {
+      const response = await env.ASSETS.fetch(request);
+      if (!url.hostname.endsWith('.workers.dev')) return response;
+      const headers = new Headers(response.headers);
+      headers.set('X-Robots-Tag', 'noindex, nofollow');
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    }
     return withSecurityHeaders(await handle(request, env, ctx), { noindex: true });
   },
 };

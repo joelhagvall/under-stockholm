@@ -1,11 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
+import { CAVE_HALF_L, LANE, PLATFORM_Y } from '../src/game/layout';
 import { NETWORK } from '../src/game/line';
 import { OPEN_ROOFS } from '../src/game/lines/canopies';
+import { layoutLines } from '../src/game/routes';
 import { BLUE_DETAILS } from '../src/game/world/details/blue';
 import { COMMUTER_DETAILS } from '../src/game/world/details/commuter';
 import { GREEN_DETAILS } from '../src/game/world/details/green';
 import { RED_DETAILS } from '../src/game/world/details/red';
+import { OsmData } from '../src/game/world/osm';
+import { World } from '../src/game/world/world';
 
 // Every station should look like its real self (see `bun run shots` for the pictures). What a test can see without
 // them: that nothing has fallen back to the look every station shares.
@@ -55,5 +59,54 @@ describe('station looks', () => {
       const names = new Set(stations.filter((s) => lineOf(s) === line).map((s) => s.name));
       expect(Object.keys(details).filter((name) => !names.has(name))).toEqual([]);
     }
+  });
+
+  test('standing on a twin open-air platform locates as platform, not street', () => {
+    const world = Object.assign(Object.create(World.prototype) as World, {
+      zones: [],
+      stations: [{
+        index: 135, cx: 54050, outdoor: true, ground: 0, platforms: [-LANE, LANE], levels: [0, 0],
+        escalators: [], inclines: [], halls: [],
+      }],
+    });
+    for (const zi of [-LANE, LANE]) {
+      expect(world.locate(new Vector3(54050, PLATFORM_Y, zi + 2.2))).toEqual({ station: 135, area: 'platform' });
+    }
+    expect(world.locate(new Vector3(54050, 0.2, LANE + 15))).toEqual({ station: 135, area: 'street' });
+  });
+
+  test('capped portal stubs stay well clear of every neighbouring station', () => {
+    const built = layoutLines(NETWORK.lines);
+    for (const link of built.links) {
+      if (!link.portal?.stub) continue;
+      const { anchor, dir } = link.portal;
+      const xa = built.x[anchor];
+      const [x0, x1] = dir > 0 ? [xa + CAVE_HALF_L, xa + link.gap - CAVE_HALF_L] : [xa - link.gap + CAVE_HALF_L, xa - CAVE_HALF_L];
+      const mid = (x0 + x1) / 2;
+      const from = dir > 0 ? x0 : Math.max(x0, mid - 200);
+      const to = dir > 0 ? Math.min(x1, mid + 200) : x1;
+      for (let i = 0; i < built.x.length; i++) {
+        if (i === anchor) continue;
+        const sx = built.x[i];
+        expect(to <= sx - CAVE_HALF_L || from >= sx + CAVE_HALF_L).toBe(true);
+      }
+    }
+  });
+
+  test('small untagged rural OSM footprints become pitched houses or sheds, not 12 m flats', () => {
+    const osm = new OsmData();
+    (osm as unknown as { files: Map<string, Record<string, Array<Array<number | null>>>> }).files.set('commuter', {
+      Hemfosa: [
+        [120, null, 0, 200, 300, 100, 0, 0, 80, -100, 0], // 10m x 8m = 80 m2 villa
+        [120, null, 0, 400, 300, 60, 0, 0, 50, -60, 0],   // 6m x 5m = 30 m2 shed
+        [120, null, 0, 600, 300, 250, 0, 0, 120, -250, 0], // 25m x 12m = 300 m2 block
+      ],
+    });
+    const patch = osm.patch('commuter', 'Hemfosa', 0)!;
+    expect(patch.buildings.map((b) => [b.height, b.pitched])).toEqual([
+      [6.5, true],
+      [3.5, true],
+      [12, false],
+    ]);
   });
 });

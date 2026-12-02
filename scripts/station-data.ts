@@ -58,7 +58,7 @@ const LINE_EN: Record<LineDef['id'], string> = {
   red: 'Red line',
   green: 'Green line',
   commuter: 'Commuter trains',
-  gnesta: 'Commuter trains, route 48',
+  gnesta: 'Commuter trains',
 };
 
 /** URL-safe deterministic anchor slug for a Swedish station name. */
@@ -82,11 +82,19 @@ export function extractCatalog(): NetworkCatalog {
   const svPlaques = svArt.art.stations as Record<string, string[]>;
   const enPlaques = enArt.art.stations as Record<string, string[]>;
 
+  // Merge internal lines with the same player-visible name (commuter + route 48) into one line.
+  const canonicalId = new Map<LineDef['id'], LineDef['id']>();
+  for (const line of NETWORK.lines) {
+    const first = NETWORK.lines.find((l) => l.name === line.name)!;
+    canonicalId.set(line.id, first.id);
+  }
+
   const linesByName = new Map<string, LineDef['id'][]>();
   for (const line of NETWORK.lines) {
+    const cid = canonicalId.get(line.id)!;
     for (const st of line.stations) {
       const list = linesByName.get(st.name) ?? [];
-      if (!list.includes(line.id)) list.push(line.id);
+      if (!list.includes(cid)) list.push(cid);
       linesByName.set(st.name, list);
     }
   }
@@ -96,12 +104,28 @@ export function extractCatalog(): NetworkCatalog {
     indexByKey.set(`${NETWORK.lines[st.line].id}:${st.name}`, i);
   });
 
-  // Two lines by one name (the commuter trains, 48 apart in the game's model) are told apart by their route numbers.
-  const nameSv = (line: (typeof NETWORK.lines)[number]) =>
-    NETWORK.lines.filter((l) => l.name === line.name).length > 1 && line.routes.length === 1 ? `${line.name} ${line.routes[0].number}` : line.name;
-
-  const lines: LineSummary[] = NETWORK.lines.map((line) => {
-    const stations: StationSummary[] = line.stations.map((raw) => {
+  const mergedLines = new Map<LineDef['id'], LineSummary>();
+  for (const line of NETWORK.lines) {
+    const cid = canonicalId.get(line.id)!;
+    const isAttached = cid !== line.id;
+    let summary = mergedLines.get(cid);
+    if (!summary) {
+      summary = {
+        id: cid,
+        nameSv: line.name,
+        nameEn: LINE_EN[cid],
+        color: line.color,
+        routes: [],
+        stations: [],
+      };
+      mergedLines.set(cid, summary);
+    }
+    for (const r of line.routes) {
+      summary.routes.push({ number: r.number, inbound: r.inbound, outbound: r.outbound });
+    }
+    // Attached branches (route 48) list outward from their junction so they read consistently with other branches.
+    const rawList = isAttached ? [...line.stations].reverse() : line.stations;
+    for (const raw of rawList) {
       const ownerLine = 'shared' in raw && raw.shared ? raw.shared : line.id;
       const idx = indexByKey.get(`${ownerLine}:${raw.name}`)!;
       const st = NETWORK.stations[idx];
@@ -109,14 +133,20 @@ export function extractCatalog(): NetworkCatalog {
       const routes = raw.branch
         ? (Array.isArray(raw.branch) ? [...raw.branch] : [raw.branch])
         : line.routes.map((r) => r.number);
-      const sharedWith = (linesByName.get(raw.name) ?? []).filter((id) => id !== line.id);
-      return {
+      const existing = summary.stations.find((s) => s.name === raw.name);
+      if (existing) {
+        for (const r of routes) if (!existing.routes.includes(r)) existing.routes.push(r);
+        existing.routes.sort((a, b) => Number(a) - Number(b));
+        continue;
+      }
+      const sharedWith = (linesByName.get(raw.name) ?? []).filter((id) => id !== cid);
+      summary.stations.push({
         name: raw.name,
         slug: slugify(raw.name),
-        lineId: line.id,
-        lineNameSv: nameSv(line),
-        lineNameEn: LINE_EN[line.id],
-        routes,
+        lineId: cid,
+        lineNameSv: summary.nameSv,
+        lineNameEn: summary.nameEn,
+        routes: [...routes].sort((a, b) => Number(a) - Number(b)),
         sharedWith,
         open,
         city: !!st.city,
@@ -130,17 +160,13 @@ export function extractCatalog(): NetworkCatalog {
         passage: st.passage ?? null,
         artSv: artFor(svPlaques, raw.name),
         artEn: artFor(enPlaques, raw.name),
-      };
-    });
-    return {
-      id: line.id,
-      nameSv: nameSv(line),
-      nameEn: LINE_EN[line.id],
-      color: line.color,
-      routes: line.routes.map((r) => ({ number: r.number, inbound: r.inbound, outbound: r.outbound })),
-      stations,
-    };
-  });
+      });
+    }
+  }
+  const lines: LineSummary[] = [...mergedLines.values()].map((l) => ({
+    ...l,
+    routes: [...l.routes].sort((a, b) => Number(a.number) - Number(b.number)),
+  }));
 
   const uniqueMap = new Map<string, StationSummary>();
   for (const line of lines) {

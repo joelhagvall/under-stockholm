@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, setSystemTime, test } from 'bun:test';
-import type { Timetable } from '../server/gtfs';
+import { TIMETABLE_ROUTES, type Timetable } from '../server/gtfs';
 import { gtfsDepartures, type StaticTry, type TimetableStore } from '../server/gtfsFeed';
 
 const realFetch = globalThis.fetch;
@@ -96,7 +96,7 @@ test('an old timetable is used for as long as it has trips today, whatever a fai
 });
 
 test('a relay told to download less often keeps a day-old timetable without asking', async () => {
-  const table: Timetable = { version: '2026-10-01', fetched: Date.UTC(2026, 9, 1, 10), trips: [{ id: 'A', line: '11', direction: 1, destination: 'Akalla', dates: ['20261002'], stops: [[9001, 1, 43200, 43200]] }] };
+  const table: Timetable = { version: '2026-10-01', fetched: Date.UTC(2026, 9, 1, 10), routes: TIMETABLE_ROUTES, trips: [{ id: 'A', line: '11', direction: 1, destination: 'Akalla', dates: ['20261002'], stops: [[9001, 1, 43200, 43200]] }] };
   const store = { ...memoryStore(), read: async () => table };
   const calls = failingStatic();
   const failing = globalThis.fetch;
@@ -106,6 +106,19 @@ test('a relay told to download less often keeps a day-old timetable without aski
   await tick();
   expect(calls.length).toBe(0);
   await gtfsDepartures(keys, store, () => {})();
+  await tick();
+  expect(calls.length).toBe(1);
+});
+
+test('a stored timetable built for an older set of routes is refreshed at once while still serving existing lines', async () => {
+  const table: Timetable = { version: '2026-10-01', fetched: Date.UTC(2026, 9, 1, 10), routes: '10,11,13,14,17,18,19', trips: [{ id: 'A', line: '11', direction: 1, destination: 'Akalla', dates: ['20261001'], stops: [[9001, 1, 43200, 43200]] }] };
+  const store = { ...memoryStore(), read: async () => table };
+  const calls = failingStatic();
+  const failing = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => String(input).includes('TripUpdates') ? new Response(new Uint8Array()) : failing(input)) as typeof fetch;
+  setSystemTime(new Date(Date.UTC(2026, 9, 1, 11)));
+  // Fresh by age, but missing newly added routes: existing trips still serve while a fresh download starts.
+  expect(await gtfsDepartures(keys, store, () => {}, { every: 7 * 24 * HOUR })()).not.toBeNull();
   await tick();
   expect(calls.length).toBe(1);
 });

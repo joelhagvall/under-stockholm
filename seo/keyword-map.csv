@@ -1,0 +1,23 @@
+query,intent,monthly_volume,difficulty,target_url,status,current_position,last_checked
+under stockholm,navigational,unverified,unverified,https://understockholm.com/,live,GSC 238 clicks / 324 impr (3m),2026-12-01
+understockholm,navigational,unverified,unverified,https://understockholm.com/,live,GSC 123 clicks / 164 impr (3m),2026-12-01
+tunnelbana spel,transactional,unverified,unverified,https://understockholm.com/,live,GSC 65 clicks / 102 impr (3m),2026-12-01
+stockholms tunnelbana spel,transactional,unverified,unverified,https://understockholm.com/,live,observed top result (GSC aggregate 2.7),2026-12-01
+stockholm metro simulator,transactional,unverified,unverified,https://understockholm.com/en/driver-mode/,ready (undeployed),GSC 2 clicks / 20 impr on /en/ (3m),2026-12-01
+stockholm metro,informational,unverified,unverified,https://understockholm.com/en/,live,GSC 0 clicks / 11 impr (3m),2026-12-01
+100 stationer,informational,unverified,unverified,https://understockholm.com/stationer/,ready (undeployed),GSC 0 clicks / 4 impr (3m),2026-12-01
+alla stationer stockholms tunnelbana,informational,unverified,unverified,https://understockholm.com/stationer/,ready (undeployed),not indexed (404 live),2026-12-01
+all stockholm metro stations list,informational,unverified,unverified,https://understockholm.com/en/stations/,ready (undeployed),not indexed (404 live),2026-12-01
+stockholms pendeltag stationer lista,informational,unverified,unverified,https://understockholm.com/pendeltag/,ready (undeployed),not indexed (404 live),2026-12-01
+kymlinge spokstation,informational,unverified,unverified,https://understockholm.com/kymlinge/,ready (undeployed),not ranked,2026-12-01
+kymlinge ghost station stockholm,informational,unverified,unverified,https://understockholm.com/en/kymlinge/,ready (undeployed),not ranked,2026-12-01
+silverpilen tunnelbana,informational,unverified,unverified,https://understockholm.com/kymlinge/,ready (undeployed),not ranked,2026-12-01
+sl tag realtid karta 3d,transactional,unverified,unverified,https://understockholm.com/natet/,ready (undeployed),not ranked,2026-12-01
+stockholm metro 3d map live trains,transactional,unverified,unverified,https://understockholm.com/en/network/,ready (undeployed),not ranked,2026-12-01
+kora tunnelbana spel webblasare,transactional,unverified,unverified,https://understockholm.com/forarlage/,ready (undeployed),not ranked,2026-12-01
+drive stockholm metro c20 simulator,transactional,unverified,unverified,https://understockholm.com/en/driver-mode/,ready (undeployed),not ranked,2026-12-01
+pendeltag simulator webblasare stockholm,transactional,unverified,unverified,https://understockholm.com/pendeltag/,ready (undeployed),not ranked,2026-12-01
+stockholm commuter train game x60,transactional,unverified,unverified,https://understockholm.com/en/commuter-trains/,ready (undeployed),not ranked,2026-12-01
+konst i stockholms tunnelbana guide,informational,unverified,unverified,https://understockholm.com/konst/,ready (undeployed),not ranked,2026-12-01
+stockholm metro art walk stations,informational,unverified,unverified,https://understockholm.com/en/art-walk/,ready (undeployed),not ranked,2026-12-01
+skyddsrum under radhuset stockholm,informational,unverified,unverified,https://understockholm.com/radhuset/,gap,not ranked,2026-12-01

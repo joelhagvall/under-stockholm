@@ -68,6 +68,8 @@ try {
   if (!up) throw new Error('wrangler dev did not come up');
 
   console.log('browser security headers');
+  const distHeaders = await Bun.file(join(root, 'dist', '_headers')).text();
+  expect('_headers blocks indexing on *.workers.dev', distHeaders.includes('https://*.workers.dev/*\n  X-Robots-Tag: noindex, nofollow'), true);
   for (const path of ['/', '/en/', '/perf', '/errors', '/feeds/not-a-feed']) {
     const r = await fetch(`${base}${path}`, { headers: { accept: 'text/html', 'cf-connecting-ip': '192.0.2.251' } });
     expect(`${path} refuses embedding`, r.headers.get('x-frame-options'), 'DENY');
