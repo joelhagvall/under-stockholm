@@ -50,8 +50,9 @@ const headMaterial = new MeshBasicMaterial({ color: 0xfff6e0 });
 const tailMaterial = new MeshBasicMaterial({ color: 0xff2a1a });
 const ringHeadMaterial = new MeshBasicMaterial({ color: 0xf7fbff, side: DoubleSide });
 const ringTailMaterial = new MeshBasicMaterial({ color: 0xff2a7f, side: DoubleSide });
-/** The lit part of a C30's lamp strip. */
+/** The lit part of a C30's lamp strip, and the round lamp shared by every other look. */
 const stripLamp = new BoxGeometry(0.04, 0.5, 0.09);
+const roundLamp = new CylinderGeometry(0.078, 0.078, 0.04, 20).rotateZ(Math.PI / 2);
 // Transparent for the tinted window in the leaf (see `doorLeafTexture`); the rest of the leaf is opaque in the texture.
 const doorMaterial = new MeshLambertMaterial({ map: doorLeafTexture(), transparent: true });
 const interiorDoorMaterial = new MeshBasicMaterial({ map: doorLeafTexture(true), color: 0xe0e5e8, transparent: true });
@@ -162,7 +163,6 @@ export class Train {
   private readonly insideSign: CanvasSign;
   private readonly infoSign: CanvasSign;
   private readonly logoSign: CanvasSign;
-  private readonly roundLamp: BufferGeometry;
   private readonly frontSigns: Array<{ destination: Mesh; number: Mesh; end: number }> = [];
   private destText = '';
   private insideText = '';
@@ -214,13 +214,10 @@ export class Train {
       this.group.add(tail);
     }
 
-    const lamp = new CylinderGeometry(0.078, 0.078, 0.04, 20);
-    lamp.rotateZ(Math.PI / 2);
-    this.roundLamp = lamp;
     for (const end of [-1, 1] as const) {
       const g = new Group();
       for (const z of [-1, 1]) {
-        const m = new Mesh(lamp, headMaterial);
+        const m = new Mesh(roundLamp, headMaterial);
         m.position.set(end * (L + NOSE + 0.04), 1.73, z);
         g.add(m);
       }
@@ -530,7 +527,7 @@ export class Train {
     for (const g of this.heads) {
       for (const child of g.children as Mesh[]) {
         if (child.userData.ring) { child.visible = c30Front; continue; }
-        child.geometry = c30Front ? stripLamp : this.roundLamp;
+        child.geometry = c30Front ? stripLamp : roundLamp;
         child.position.y = c30Front ? C30_LAMP.y : 1.73;
         child.position.z = Math.sign(child.position.z) * (c30Front ? C30_LAMP.z : 0.83);
       }
