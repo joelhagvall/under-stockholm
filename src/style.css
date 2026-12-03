@@ -428,7 +428,7 @@ kbd {
 .menu-credit {
   margin: 8px 0 0;
   font-size: 0.88rem;
-  line-height: 1.55;
+  line-height: 1.85;
   color: var(--muted);
 }
 
@@ -436,6 +436,12 @@ kbd {
 .menu-note > span:not([aria-hidden]),
 .menu-credit > a {
   white-space: nowrap;
+}
+
+.menu-credit > a {
+  display: inline-block;
+  padding: 4px 0;
+  line-height: 1.25;
 }
 
 .menu-note [aria-hidden],
