@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { STATION_SPACING } from '../src/game/layout';
-import { RealSchedule } from '../src/game/realService';
+import { STATION_SPACING, TRAIN_HALF_L, TRAIN_NOSE } from '../src/game/layout';
+import { NETWORK, networkServices } from '../src/game/line';
+import { RealSchedule, SIGNAL_HOLD } from '../src/game/realService';
 import type { Sighting } from '../src/game/sl';
 import { Timetable } from '../src/game/timetable';
 
@@ -109,4 +110,124 @@ test('a journey with no time on the route yet never hides the next train on the 
   const next = schedule.nextDeparture(1, 1, T0);
   expect(next?.journey.id).toBe(1);
   expect(next?.departs).toBe(60 + GAP);
+});
+
+const TRAIN_LEN = 2 * (TRAIN_HALF_L + TRAIN_NOSE);
+
+/** Steps a multi-route schedule and checks every same-track pair stays clear and every clock stays monotonic. */
+function checkSafety(schedule: RealSchedule, timetables: readonly Timetable[], slots: number, from: number, to: number, step = 0.5) {
+  let minDist = Infinity;
+  const prevClock = new Map<number, number>();
+  for (let t = from; t <= to; t += step) {
+    schedule.update(t);
+    const active: Array<{ id: number; x: number; y: number; z: number; phase: string }> = [];
+    for (let s = 0; s < slots; s++) {
+      const c = schedule.slot(s, t);
+      if (!c) continue;
+      const prev = prevClock.get(c.journey.id);
+      if (prev !== undefined) expect(c.clock).toBeGreaterThanOrEqual(prev - 1e-9);
+      prevClock.set(c.journey.id, c.clock);
+      const st = timetables[c.route].stateAt(c.clock);
+      active.push({ id: c.journey.id, x: st.x, y: st.y, z: st.z, phase: st.phase });
+    }
+    for (let i = 0; i < active.length; i++) {
+      for (let j = i + 1; j < active.length; j++) {
+        const a = active[i];
+        const b = active[j];
+        if (Math.abs(a.z - b.z) < 2 && Math.abs(a.y - b.y) < 2) {
+          minDist = Math.min(minDist, Math.abs(a.x - b.x));
+        }
+      }
+    }
+  }
+  return minDist;
+}
+
+test('a following train stops at a red signal behind a delayed train and never overlaps it', () => {
+  const schedule = new RealSchedule(timetable, 6);
+  // Two westbound trains 90 s apart; the leader is then delayed by 3 minutes at station 1.
+  schedule.store.update([...westbound(1, T0), ...westbound(2, T0 + 90)], T0 - 600);
+  const minBefore = checkSafety(schedule, [timetable], 6, T0 - 200, T0 + GAP - 10);
+  schedule.store.update([
+    sighting(1, 1, 1, T0 + GAP + 180),
+    sighting(1, 1, 2, T0 + 2 * GAP + 180),
+    sighting(1, 1, 3, T0 + 3 * GAP + 180),
+  ], T0 + GAP - 10);
+  const minAfter = checkSafety(schedule, [timetable], 6, T0 + GAP - 9.5, T0 + 3 * GAP + 360);
+  expect(Math.min(minBefore, minAfter)).toBeGreaterThanOrEqual(SIGNAL_HOLD - 1);
+  expect(Math.min(minBefore, minAfter)).toBeGreaterThan(TRAIN_LEN);
+  // Both trains eventually clear the line without deadlocking.
+  expect(schedule.slot(0, T0 + 3 * GAP + 360)).toBeNull();
+  expect(schedule.slot(1, T0 + 3 * GAP + 360)).toBeNull();
+});
+
+test('a train blocked right outside a platform keeps its doors open without jumping backwards', () => {
+  const schedule = new RealSchedule(timetable, 6);
+  // Two trains only 25 s apart: the follower wants to leave station 0 while the leader is still clearing the block.
+  schedule.store.update([...westbound(1, T0), ...westbound(2, T0 + 25)], T0 - 600);
+  const minDist = checkSafety(schedule, [timetable], 6, T0 - 200, T0 + 3 * GAP + 240);
+  expect(minDist).toBeGreaterThanOrEqual(SIGNAL_HOLD - 1);
+});
+
+test('cold-start mid-journey replay separates bunched trains on the very first frame', () => {
+  const schedule = new RealSchedule(timetable, 6);
+  // First seen right when both trains would otherwise occupy station 1 together.
+  schedule.store.update([...westbound(1, T0), ...westbound(2, T0 + 10)], T0 + GAP - 5);
+  const minDist = checkSafety(schedule, [timetable], 6, T0 + GAP - 5, T0 + 3 * GAP + 180);
+  expect(minDist).toBeGreaterThanOrEqual(SIGNAL_HOLD - 1);
+});
+
+test('commuter trains with 6 to 10 minute real hops and converging branches never collide at stations', () => {
+  const services = networkServices(NETWORK);
+  const commLi = NETWORK.lines.findIndex((l) => l.id === 'commuter');
+  const line = NETWORK.lines[commLi];
+  const ls = services[commLi];
+  const routes = line.routes.map((r) => r.number);
+  const byName = (name: string) => NETWORK.stations.findIndex((s) => s.lines.includes(commLi) && s.name === name);
+  const schedule = new RealSchedule(ls.timetables, 20, routes);
+
+  const mk = (journey: number, lineNum: string, direction: 1 | 2, dest: string, stops: Array<[string, number]>): Sighting[] =>
+    stops.map(([name, offset]) => ({ journey, line: lineNum, direction, destination: dest, station: byName(name), time: T0 + offset, atStop: false }));
+
+  // Reproduces the real SL pattern that used to collide:
+  // 1) Northbound 40 (Stuvsta -> Älvsjö) and 43 (Farsta strand -> Älvsjö, 360 s hop) 180 s apart at Älvsjö.
+  // 2) Southbound 41 (Rosersberg -> Upplands Väsby) and 40 (Arlanda C -> Upplands Väsby, 600 s hop) converging at Upplands Väsby.
+  // 3) Southbound 41 (Solna -> Odenplan -> City) and 43 (Sundbyberg -> Odenplan -> City) 120 s apart at Odenplan.
+  const sightings: Sighting[] = [
+    ...mk(101, '40', 2, 'Uppsala C', [['Stuvsta', 0], ['Älvsjö', 240], ['Årstaberg', 420], ['Stockholms södra', 600], ['Stockholm City', 900], ['Stockholm Odenplan', 1020]]),
+    ...mk(102, '43', 2, 'Kungsängen', [['Farsta strand', 60], ['Älvsjö', 420], ['Årstaberg', 600], ['Stockholms södra', 780], ['Stockholm City', 1080], ['Stockholm Odenplan', 1200]]),
+    ...mk(201, '41', 1, 'Södertälje centrum', [['Rosersberg', 0], ['Upplands Väsby', 300], ['Rotebro', 540], ['Solna', 1560], ['Stockholm Odenplan', 1800], ['Stockholm City', 2100]]),
+    ...mk(202, '40', 1, 'Södertälje centrum', [['Arlanda C', 0], ['Upplands Väsby', 600], ['Rotebro', 840], ['Solna', 1860], ['Stockholm Odenplan', 2100], ['Stockholm City', 2400]]),
+    ...mk(301, '43', 1, 'Västerhaninge', [['Sundbyberg', 1620], ['Stockholm Odenplan', 1920], ['Stockholm City', 2220], ['Stockholms södra', 2400], ['Årstaberg', 2580], ['Älvsjö', 2760]]),
+  ];
+  schedule.store.update(sightings, T0 - 300);
+  // Gap estimator preserves real 600 s commuter hops instead of capping them at 300 s.
+  expect(schedule.store.gap(byName('Arlanda C'), byName('Upplands Väsby'))).toBe(600);
+
+  const minDist = checkSafety(schedule, ls.timetables, 20, T0 - 120, T0 + 2900, 0.5);
+  expect(minDist).toBeGreaterThanOrEqual(SIGNAL_HOLD - 1);
+  expect(minDist).toBeGreaterThan(TRAIN_LEN);
+});
+
+test('a train approaching a stacked lower-level platform stops clear of a delayed train standing there', () => {
+  const services = networkServices(NETWORK);
+  const redLi = NETWORK.lines.findIndex((l) => l.id === 'red');
+  const line = NETWORK.lines[redLi];
+  const ls = services[redLi];
+  const routes = line.routes.map((r) => r.number);
+  const byName = (name: string) => NETWORK.stations.findIndex((s) => s.lines.includes(redLi) && s.name === name);
+  const schedule = new RealSchedule(ls.timetables, 10, routes);
+
+  // Track 1 (outbound toward Norsborg/Fruängen) drops to the lower level at T-Centralen across STACK.portal.
+  const stops = ['Östermalmstorg', 'T-Centralen', 'Gamla stan', 'Slussen'];
+  const trip = (id: number, lineNum: string, start: number, tcDelay = 0): Sighting[] =>
+    stops.map((name, i) => ({
+      journey: id, line: lineNum, direction: 1, destination: lineNum === '13' ? 'Norsborg' : 'Fruängen',
+      station: byName(name), time: T0 + start + i * 110 + (i >= 1 ? tcDelay : 0), atStop: false,
+    }));
+
+  schedule.store.update([...trip(1, '13', 0, 180), ...trip(2, '14', 60, 0)], T0 - 300);
+  const minDist = checkSafety(schedule, ls.timetables, 10, T0 - 120, T0 + 700, 0.5);
+  expect(minDist).toBeGreaterThanOrEqual(SIGNAL_HOLD - 1);
+  expect(minDist).toBeGreaterThan(TRAIN_LEN);
 });

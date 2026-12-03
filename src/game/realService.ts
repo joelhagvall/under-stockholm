@@ -1,3 +1,4 @@
+import { TRAIN_HALF_L, TRAIN_NOSE } from './layout';
 import { covers, fetchDepartures, JourneyStore, parseDepartures, STALE, type Journey } from './sl';
 import { DEPARTURE_HOLD, DOOR_SLIDE, DOOR_WARNING, type Timetable, type Track } from './timetable';
 
@@ -18,18 +19,28 @@ import { DEPARTURE_HOLD, DOOR_SLIDE, DOOR_WARNING, type Timetable, type Track } 
  *
  * Plans only change where a real train would absorb it: once a train has
  * left a station its run to the next one is fixed, and new data only moves
- * its departure while it stands at a platform. A rider never feels a jump.
+ * its departure while it stands at a platform. A train catching up to another
+ * on the same track slows and holds behind it, as at a red signal, so closely
+ * spaced or delayed journeys never run into each other. A rider never feels a jump.
  */
 
 /** Extra seconds at the first station of a run: outbound trains wait at the inbound terminal, inbound ones pull straight in. */
 const FIRST_WAIT: Record<Track, number> = { 1: 90, 2: 10 };
 /** At most this much extra standing time at a station; beyond it the tunnel run slows down instead. */
 const DWELL_EXTRA = 25;
-/** How much a tunnel run may be stretched or squeezed compared with the timetable. */
-const MAX_STRETCH = 3;
+/** How much a tunnel run may be stretched or squeezed compared with the timetable (commuter hops reach ~9x). */
+const MAX_STRETCH = 10;
 const MIN_STRETCH = 0.75;
 /** Beyond this the clock pauses in the middle of the dwell, just before the doors start closing. */
 const CLOSE_LEAD = DEPARTURE_HOLD + DOOR_WARNING + DOOR_SLIDE + 0.05;
+/** Center-to-center distance where a following train stops behind the train ahead, as at a red signal. */
+export const SIGNAL_HOLD = 2 * (TRAIN_HALF_L + TRAIN_NOSE) + 40;
+/** From this far behind the train ahead a moving train eases off smoothly to a stop at `SIGNAL_HOLD`. */
+const SIGNAL_EASE = SIGNAL_HOLD + 260;
+/** Clear distance ahead of a platform needed before a stopped train closes its doors to depart. */
+const SIGNAL_LEAVE = SIGNAL_HOLD + 35;
+/** Largest live step integrated at once, so long pauses or coarse ticks still brake smoothly behind trains ahead. */
+const MAX_STEP = 0.5;
 const POLL = 30_000;
 
 export interface RealClock {
@@ -37,7 +48,7 @@ export interface RealClock {
   clock: number;
   /** Index of the route (and timetable) the journey runs on. */
   route: number;
-  /** Timetable seconds per real second right now (0 while held at a platform). */
+  /** Timetable seconds per real second right now (0 while held at a platform or red signal). */
   rate: number;
   journey: Journey;
 }
@@ -46,6 +57,10 @@ class Run {
   pos = 0;
   moving = false;
   hopReal = 0;
+  /** Effective seconds elapsed along the current hop (lags wall time while held at a red signal). */
+  elapsed = 0;
+  /** Signal throttle in [0, 1] while moving. */
+  throttle = 1;
   /** Extra seconds held at the current stop, fixed once the doors start closing. */
   pause: number | null = null;
   ended = false;
@@ -54,12 +69,27 @@ class Run {
   constructor(readonly journey: Journey, readonly tt: Timetable, readonly route: number, readonly seq: number[], readonly base: number, public since: number) {}
 }
 
+interface RunPose {
+  run: Run;
+  x: number;
+  y: number;
+  z: number;
+  dir: 1 | -1;
+  nextStation: number;
+  nextPose: { x: number; y: number; z: number } | null;
+  hopLen: number;
+  rem: number;
+}
+
+const mod = (a: number, n: number) => ((a % n) + n) % n;
+
 export class RealSchedule {
   readonly store = new JourneyStore();
   private readonly runs = new Map<number, Run>();
   private readonly finished = new Set<number>();
   private readonly slots: (Run | null)[];
   private readonly timetables: Timetable[];
+  private lastTime: number | null = null;
 
   /**
    * @param timetables one per route
@@ -91,6 +121,27 @@ export class RealSchedule {
 
   /** Advances every run to `time`, starts runs for journeys that have begun and frees finished ones. */
   update(time: number): void {
+    const from = this.lastTime ?? time;
+    this.lastTime = Math.max(from, time);
+    if (this.runs.size && time > from) {
+      let cur = from;
+      // Cap sub-steps when a tab resumes after a long pause so one frame never spins for seconds.
+      const step = Math.max(MAX_STEP, (time - from) / 120);
+      while (cur < time) {
+        const next = Math.min(time, cur + step);
+        this.stepLive(cur, next);
+        cur = next;
+      }
+      for (const run of this.runs.values()) {
+        if (!run.ended) continue;
+        this.slots[run.slot] = null;
+        this.runs.delete(run.journey.id);
+        this.finished.add(run.journey.id);
+      }
+    }
+
+    // Spawn new journeys leading-first so any following train backs up behind its leader on cold start.
+    const candidates: Array<{ run: Run; lead: number }> = [];
     for (const j of this.store.journeys.values()) {
       if (this.runs.has(j.id) || this.finished.has(j.id)) continue;
       const route = this.routeOf(j);
@@ -101,21 +152,18 @@ export class RealSchedule {
       const run = new Run(j, tt, route, seq, tt.cycle * (j.id % 50021), 0);
       run.since = this.target(run, 0) - tt.stopDuration(seq[0]);
       if (!Number.isFinite(run.since) || run.since > time) continue;
-      // First seen mid-journey: replay it from the cavern with what is known now.
-      this.advance(run, time, false);
+      this.replay(run, time);
       if (run.ended) { this.finished.add(j.id); continue; }
+      candidates.push({ run, lead: this.target(run, 1) });
+    }
+    candidates.sort((a, b) => (a.lead - b.lead) || (a.run.journey.id - b.run.journey.id));
+    for (const { run } of candidates) {
       const free = this.slots.indexOf(null);
-      if (free < 0) continue;
+      if (free < 0) break;
+      if (!this.placeClear(run, time)) continue;
       run.slot = free;
       this.slots[free] = run;
-      this.runs.set(j.id, run);
-    }
-    for (const run of this.runs.values()) {
-      this.advance(run, time, true);
-      if (!run.ended) continue;
-      this.slots[run.slot] = null;
-      this.runs.delete(run.journey.id);
-      this.finished.add(run.journey.id);
+      this.runs.set(run.journey.id, run);
     }
     for (const id of this.finished) if (!this.store.journeys.has(id)) this.finished.delete(id);
   }
@@ -210,20 +258,22 @@ export class RealSchedule {
     return Math.min(game * MAX_STRETCH, Math.max(game * MIN_STRETCH, real));
   }
 
-  /**
-   * Steps a run through its stops up to `time`. `live` runs are advanced
-   * frame by frame: if new data asks a train to leave earlier than it already
-   * has waited, it starts closing its doors now rather than jumping.
-   */
-  private advance(run: Run, time: number, live: boolean): void {
+  /** Replays a newly seen journey from its starting cavern up to `time`. */
+  private replay(run: Run, time: number): void {
     const tt = run.tt;
     while (!run.ended) {
       const k = run.seq[run.pos];
       if (run.moving) {
-        if (time < run.since + run.hopReal) return;
+        if (time < run.since + run.hopReal) {
+          run.elapsed = time - run.since;
+          run.throttle = 1;
+          return;
+        }
         run.since += run.hopReal;
         run.pos++;
         run.moving = false;
+        run.elapsed = 0;
+        run.throttle = 1;
         run.pause = null;
         // Reaching the far cavern ends the run: the train goes on out of the game, or out of service.
         if (run.pos === run.seq.length - 1) run.ended = true;
@@ -234,13 +284,171 @@ export class RealSchedule {
         const wanted = Math.max(0, this.target(run, run.pos) - (run.since + held)) || 0;
         const waited = time - run.since - this.pausePoint(tt, k);
         if (!(waited >= wanted)) return;
-        run.pause = live ? Math.max(wanted, waited) : wanted;
+        run.pause = wanted;
       }
       const depart = run.since + held + run.pause;
       if (time < depart) return;
       run.hopReal = this.plannedHop(run, depart);
       run.since = depart;
+      run.elapsed = 0;
+      run.throttle = 1;
       run.moving = true;
+    }
+  }
+
+  /** World pose and next-stop geometry of a run at `time`, for signal spacing checks. */
+  private poseOf(run: Run, time: number): RunPose {
+    const tt = run.tt;
+    const st = tt.stateAt(this.clockOf(run, time).clock);
+    const dir: 1 | -1 = run.journey.direction === 1 ? 1 : -1;
+    if (run.pos + 1 < run.seq.length) {
+      const a = tt.stops[run.seq[run.pos]];
+      const b = tt.stops[run.seq[run.pos + 1]];
+      const hopLen = mod(b.u - a.u, tt.loopLength);
+      const rem = run.moving ? mod(b.u - st.u, tt.loopLength) : hopLen;
+      return {
+        run, x: st.x, y: st.y, z: st.z, dir,
+        nextStation: b.kind === 'station' ? b.station : -1,
+        nextPose: tt.pose(b.u), hopLen, rem,
+      };
+    }
+    return { run, x: st.x, y: st.y, z: st.z, dir, nextStation: -1, nextPose: null, hopLen: 0, rem: 0 };
+  }
+
+  /** Strict total order breaking exact-distance ties so a leader always moves first. */
+  private yieldsTo(me: Run, other: Run): boolean {
+    if (me.moving !== other.moving) return me.moving;
+    const tm = this.target(me, me.pos + (me.moving ? 1 : 0));
+    const to = this.target(other, other.pos + (other.moving ? 1 : 0));
+    if (tm !== to) return tm > to;
+    return me.journey.id > other.journey.id;
+  }
+
+  /** Distance in meters that `b` lies ahead of `a` along `a`'s track (including across portals and branch merges). */
+  private aheadDistance(a: RunPose, b: RunPose): number {
+    if (a.run === b.run || a.dir !== b.dir) return Infinity;
+    let best = Infinity;
+    const take = (d: number) => {
+      if (d > 0 || (d === 0 && this.yieldsTo(a.run, b.run))) best = Math.min(best, d);
+    };
+    if (Math.abs(a.z - b.z) < 2 && Math.abs(a.y - b.y) < 2) {
+      take((b.x - a.x) * a.dir);
+    }
+    if (a.nextPose && Math.abs(a.nextPose.z - b.z) < 2 && Math.abs(a.nextPose.y - b.y) < 2) {
+      const offset = (b.x - a.nextPose.x) * a.dir;
+      // Stacked level portals keep x continuous across the full hop; branch portals join at the midpoint.
+      const minOffset = a.y !== a.nextPose.y ? -a.hopLen : -a.hopLen / 2;
+      if (offset >= minOffset && offset <= SIGNAL_EASE) take(a.rem + offset);
+    }
+    if (a.run.moving && b.run.moving && a.nextStation >= 0 && a.nextStation === b.nextStation) {
+      if (Math.min(a.rem, b.rem) <= Math.max(a.hopLen, b.hopLen) / 2 + SIGNAL_EASE) {
+        take(a.rem - b.rem);
+      }
+    }
+    return best;
+  }
+
+  private minAhead(me: RunPose, all: readonly RunPose[]): number {
+    let best = Infinity;
+    for (const other of all) best = Math.min(best, this.aheadDistance(me, other));
+    return best;
+  }
+
+  private signalThrottle(ahead: number): number {
+    const throttle = Math.sqrt(Math.max(0, Math.min(1, (ahead - SIGNAL_HOLD) / (SIGNAL_EASE - SIGNAL_HOLD))));
+    return throttle < 0.05 ? 0 : throttle;
+  }
+
+  /**
+   * Ensures a newly spawned run is at least `SIGNAL_HOLD` clear of every active run on its track.
+   * A mid-journey run that replayed into a train ahead is backed up into the approach tunnel; a train
+   * still blocked in its starting cavern waits to spawn on a later tick.
+   */
+  private placeClear(run: Run, time: number): boolean {
+    const active = [...this.runs.values()].map((r) => this.poseOf(r, time));
+    if (!active.length) return true;
+    const minBehind = (me: RunPose) => {
+      let best = Infinity;
+      for (const other of active) best = Math.min(best, this.aheadDistance(other, me));
+      return best;
+    };
+    let backedUp = false;
+    for (let tries = 0; tries < 240; tries++) {
+      const me = this.poseOf(run, time);
+      const ahead = this.minAhead(me, active);
+      if (ahead >= SIGNAL_HOLD) {
+        if (minBehind(me) < SIGNAL_HOLD) return false;
+        if (backedUp && run.moving) run.throttle = this.signalThrottle(ahead);
+        return true;
+      }
+      backedUp = true;
+      if (!run.moving) {
+        if (run.pos === 0) return false;
+        run.pos--;
+        run.moving = true;
+        run.hopReal = this.hopGame(run.tt, run.seq[run.pos]);
+        run.elapsed = run.hopReal;
+        run.pause = null;
+        run.throttle = 0;
+        continue;
+      }
+      const step = Math.max(0.5, run.hopReal * 0.05);
+      if (run.elapsed > step) {
+        run.elapsed -= step;
+      } else if (run.pos > 0) {
+        run.pos--;
+        run.hopReal = this.hopGame(run.tt, run.seq[run.pos]);
+        run.elapsed = run.hopReal;
+        run.pause = null;
+        run.throttle = 0;
+      } else {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /** Advances every active run across `[from, to]` with red-signal spacing between trains on the same track. */
+  private stepLive(from: number, to: number): void {
+    const dt = to - from;
+    const snaps = [...this.runs.values()].map((run) => this.poseOf(run, from));
+    for (const snap of snaps) {
+      const run = snap.run;
+      const tt = run.tt;
+      const k = run.seq[run.pos];
+      if (run.moving) {
+        const throttle = this.signalThrottle(this.minAhead(snap, snaps));
+        run.throttle = throttle;
+        run.elapsed += dt * throttle;
+        if (run.elapsed >= run.hopReal) {
+          const overshoot = throttle > 0 ? (run.elapsed - run.hopReal) / throttle : 0;
+          run.pos++;
+          run.moving = false;
+          run.elapsed = 0;
+          run.throttle = 1;
+          run.pause = null;
+          run.since = to - overshoot;
+          if (run.pos === run.seq.length - 1) run.ended = true;
+        }
+        continue;
+      }
+      const held = tt.stopDuration(k);
+      if (run.pause === null) {
+        const wanted = Math.max(0, this.target(run, run.pos) - (run.since + held)) || 0;
+        const waited = to - run.since - this.pausePoint(tt, k);
+        if (waited >= wanted && this.minAhead(snap, snaps) >= SIGNAL_LEAVE) {
+          run.pause = Math.max(wanted, waited);
+        }
+      }
+      if (run.pause === null) continue;
+      const depart = run.since + held + run.pause;
+      if (to < depart) continue;
+      run.hopReal = this.plannedHop(run, depart);
+      run.since = depart;
+      run.moving = true;
+      const throttle = this.signalThrottle(this.minAhead(snap, snaps));
+      run.throttle = throttle;
+      run.elapsed = (to - depart) * throttle;
     }
   }
 
@@ -249,16 +457,15 @@ export class RealSchedule {
     const k = run.seq[run.pos];
     if (run.moving) {
       const game = this.hopGame(tt, k);
-      const f = Math.min(1, Math.max(0, (time - run.since) / run.hopReal));
-      return { clock: run.base + this.dep(tt, k) + f * game, rate: game / run.hopReal };
+      const f = Math.min(1, Math.max(0, run.elapsed / run.hopReal));
+      return { clock: run.base + this.dep(tt, k) + f * game, rate: (game / run.hopReal) * run.throttle };
     }
     const held = tt.stopDuration(k);
     const pausePoint = this.pausePoint(tt, k);
-    const extra = run.pause ?? (Math.max(0, this.target(run, run.pos) - (run.since + held)) || 0);
     const e = time - run.since;
     if (e < pausePoint) return { clock: run.base + tt.arrival(k) + e, rate: 1 };
-    if (e < pausePoint + extra) return { clock: run.base + tt.arrival(k) + pausePoint, rate: 0 };
-    return { clock: run.base + tt.arrival(k) + Math.min(held, e - extra), rate: 1 };
+    if (run.pause === null || e < pausePoint + run.pause) return { clock: run.base + tt.arrival(k) + pausePoint, rate: 0 };
+    return { clock: run.base + tt.arrival(k) + Math.min(held, e - run.pause), rate: 1 };
   }
 }
 

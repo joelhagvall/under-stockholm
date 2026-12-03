@@ -141,6 +141,6 @@ export class JourneyStore {
       const tb = j.times[hi];
       if (ta !== undefined && tb !== undefined && ta !== tb) gaps.push(Math.abs(tb - ta));
     }
-    return gaps.length ? Math.max(55, Math.min(300, median(gaps))) : DEFAULT_GAP;
+    return gaps.length ? Math.max(55, Math.min(720, median(gaps))) : DEFAULT_GAP;
   }
 }
