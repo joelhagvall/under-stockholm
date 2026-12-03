@@ -114,3 +114,39 @@ test('startup prepares the chosen view across slices and leaves distant stations
     else Reflect.deleteProperty(globalThis, 'document');
   }
 });
+
+test('a paused distant build is cancelled, freed and re-queued when the player moves far away', () => {
+  const world = Object.assign(Object.create(World.prototype) as World, {
+    group: new Group(), lazy: [], built: [], building: null, paused: [], recording: null,
+    extents: new Map(), shownAt: Number.NaN, shownCount: 0, openRanges: [], warm: null, ahead: null,
+  });
+  let builds = 0;
+  let disposed = 0;
+  let released = 0;
+  const later = (World.prototype as unknown as { later(x0: number, x1: number, build: () => Generator<void, void>, release?: () => void): void }).later;
+  later.call(world, 6000, 6100, function* (this: World) {
+    builds++;
+    const geo = new BoxGeometry(20, 20, 20);
+    geo.addEventListener('dispose', () => disposed++);
+    const mesh = new Mesh(geo, new MeshBasicMaterial());
+    mesh.position.x = 6050;
+    yield* (World.prototype as unknown as { add(g: Mesh): Generator<void, void> }).add.call(world, mesh);
+    // Pause mid-build before finishing.
+    yield;
+    yield;
+  }.bind(world), () => released++);
+  // Start building near 6050, leaving the generator suspended mid-way.
+  (World.prototype as unknown as { buildNear(x: number, reach: number): boolean }).buildNear.call(world, 6050, 1000);
+  expect(builds).toBe(1);
+  expect(world.group.children.length).toBe(1);
+  // Teleport far away: the paused build is cancelled, its geometry freed, and it is queued again.
+  world.ensureBuilt(0);
+  expect(world.group.children.length).toBe(0);
+  expect(disposed).toBe(1);
+  expect(released).toBe(1);
+  expect(world.hasPendingBuild(6050)).toBe(true);
+  // Returning rebuilds it cleanly.
+  world.ensureBuilt(6050);
+  expect(builds).toBe(2);
+  expect(world.group.children.length).toBe(1);
+});

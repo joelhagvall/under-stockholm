@@ -927,11 +927,21 @@ export class World {
     }
   }
 
-  /** Takes down what was built for stretches far from `x`, frees its memory and queues it to be built again. */
+  /** Takes down what was built (or paused mid-build) for stretches far from `x`, frees its memory and queues it again. */
   private evict(x: number): void {
     for (const entry of [...this.built]) {
       const off = (at: number) => Math.max(0, entry.x0 - at, at - entry.x1);
-      if (this.building?.entry === entry || this.paused.some((p) => p.entry === entry) || off(x) < EVICT_REACH || (this.ahead !== null && off(this.ahead) < EVICT_REACH)) continue;
+      if (off(x) < EVICT_REACH || (this.ahead !== null && off(this.ahead) < EVICT_REACH)) continue;
+      if (this.building?.entry === entry) {
+        this.building.steps.return(undefined);
+        this.building = this.paused.pop() ?? null;
+      } else {
+        const paused = this.paused.findIndex((p) => p.entry === entry);
+        if (paused >= 0) {
+          this.paused[paused].steps.return(undefined);
+          this.paused.splice(paused, 1);
+        }
+      }
       for (const group of entry.groups) {
         this.group.remove(group);
         this.extents.delete(group);
