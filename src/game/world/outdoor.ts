@@ -1,4 +1,5 @@
 import { buildViaduct } from './canopy';
+import { oldFacadeTexture } from './city';
 import { ConeGeometry, CylinderGeometry, Matrix4, SphereGeometry, type Texture, Vector3 } from 'three';
 import { hash01 } from '../clock';
 import { mix, rgb, type RGB } from '../gfx/color';
@@ -6,10 +7,11 @@ import { fbm3, noise3 } from '../gfx/noise';
 import { cached, canvas, finish } from '../gfx/textures';
 import { TRACK_Z, TUBE_BOTTOM, TUBE_HALF_W, TUBE_TOP, TUBE_WALL_H } from '../layout';
 import type { Physics } from '../physics';
-import { buildOsm, nearBuilding, type OsmPatch } from './osm';
+import { buildOsm, nearBuilding, OSM_REACH, type OsmPatch } from './osm';
 import { addTrack, PAINT } from './parts';
 import type { Section } from './section';
 import { archHole, wallWithHoles, type ProfilePoint } from './shapes';
+import { openStreetGround, streetBase } from './streetOsm';
 
 /**
  * The open air: most of the red and green lines' suburban stretches run on
@@ -75,7 +77,7 @@ export function openGround(s: Section, physics: Physics, x0: number, x1: number,
       for (let x = xa; x < xb; x += GROUND_STEP) {
         const x2 = Math.min(xb, x + GROUND_STEP);
         const [ya, yb] = [-0.3 + ground(x), -0.3 + ground(x2)];
-        s.lit.gridQuad(new Vector3(x, ya, za), new Vector3(x2, yb, za), new Vector3(x2, yb, zb), new Vector3(x, ya, zb), GRASS, 20);
+        s.lit.gridQuad(new Vector3(x, ya, za), new Vector3(x2, yb, za), new Vector3(x2, yb, zb), new Vector3(x, ya, zb), baseAt(osm, (x + x2) / 2), 20);
       }
     };
     let from = x0;
@@ -98,8 +100,29 @@ export function openGround(s: Section, physics: Physics, x0: number, x1: number,
     physics.box({ x: x0, y: -1, z: Math.min(zf, zf + side) }, { x: x1, y: 4, z: Math.max(zf, zf + side) });
   }
   scenery(s, x0, x1, seed, osm, osmClear, ground, F);
-  for (const patch of osm) buildOsm(s, s.artLayer(facadeTexture()), patch, x0, x1, OPEN.reach, osmClear, ground);
+  for (const patch of osm) {
+    buildOsm(s, s.artLayer(patch.street?.urban ? oldFacadeTexture() : facadeTexture()), patch, x0, x1, OPEN.reach, osmClear, ground);
+    // The streets, parks and trees round it, on flat ground: under a viaduct the ground falls away along x.
+    const keep = { x0: Math.max(x0, patch.x0), x1: Math.min(x1, patch.x1), z0: -OSM_REACH, z1: OSM_REACH };
+    if (!patch.street || keep.x1 <= keep.x0 || !flatOver(ground, keep.x0, keep.x1)) continue;
+    openStreetGround(s, patch.street, patch.cx, keep, [{ x0: x0 - 1, x1: x1 + 1, z0: -F, z1: F }, ...osmClear], -0.3, patch.roof);
+  }
 }
+
+/** The ground's paint at `x`: a station's street file's own within its reach (paved in the city), else grass. */
+function baseAt(osm: readonly OsmPatch[], x: number): (p: Vector3) => RGB {
+  const patch = osm.find((p) => p.street && x >= p.x0 && x < p.x1);
+  return patch?.street ? streetBase(patch.street) : GRASS;
+}
+
+/** Does the ground lie at its usual level all the way from `x0` to `x1`? */
+function flatOver(ground: Ground, x0: number, x1: number): boolean {
+  for (let x = x0; x < x1; x += GROUND_STEP) if (ground(x) !== 0) return false;
+  return ground(x1) === 0;
+}
+
+/** Is `x` within the reach of a station whose street file lays its own trees? */
+const streetTreesAt = (osm: readonly OsmPatch[], x: number) => osm.some((p) => p.street && x >= p.x0 && x < p.x1);
 
 /** Trees near the fences and buildings further off, the same wherever the same stretch is built; none where `osm` has real ones. */
 function scenery(s: Section, x0: number, x1: number, seed: number, osm: readonly OsmPatch[], clear: readonly Clearing[] = [], ground: Ground = FLAT, fenceZ = OPEN.fenceZ): void {
@@ -126,7 +149,7 @@ function scenery(s: Section, x0: number, x1: number, seed: number, osm: readonly
       if (x < x0 || x > x1) continue;
       // Trees, one in two cells, a little way from the fence.
       const z = side * (fenceZ + 4 + r(3) * 26);
-      if (r(2) < 0.55 && !nearBuilding(osm, x, z, 2.5) && !inClearing(clear, x, z, 2.5)) {
+      if (r(2) < 0.55 && !streetTreesAt(osm, x) && !nearBuilding(osm, x, z, 2.5) && !inClearing(clear, x, z, 2.5)) {
         const isBirch = r(4) < 0.45;
         const g = ground(x);
         s.lit.geometry(trunk, m.makeTranslation(x, 1 + g, z), isBirch ? rgb(0xe8e4d8) : rgb(0x5a4632));

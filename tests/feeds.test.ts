@@ -264,3 +264,22 @@ test('a short SL outage, and a relay without keys, tell nobody', async () => {
   for (let t = 0; t < 30 * 60; t += 60) { advance(60); await sl(keyless); }
   expect(alerts).toEqual([]);
 });
+
+test('upstream relay fetches explicitly send Accept-Encoding: gzip', async () => {
+  const seenHeaders: Array<Record<string, string>> = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const h = new Headers(init?.headers);
+    seenHeaders.push({
+      acceptEncoding: h.get('accept-encoding') ?? '',
+      userAgent: h.get('user-agent') ?? '',
+    });
+    return Response.json([]);
+  }) as typeof fetch;
+  const local = createFeeds({ log: () => {}, waitUntil });
+  const res = await local.handle(new URL('http://relay/feeds/deviations'));
+  await settle();
+  expect(res!.status).toBe(200);
+  expect(seenHeaders.length).toBe(1);
+  expect(seenHeaders[0].acceptEncoding).toContain('gzip');
+  expect(seenHeaders[0].userAgent).toContain('under-stockholm');
+});

@@ -56,6 +56,8 @@ import { keepPaintings } from './gfx/textures';
 import { ShownScene } from './gfx/shownScene';
 import { HallLife } from './hallLife';
 import { RushHour } from './rush';
+import { CoyoteTarget, DoorGrace, HITSTOP, Hitstop, ImpactFlash, resolveDoorway, type FlashKind } from './feel';
+import type { Interactable } from './world/zones';
 import { Hud } from './hud';
 import { planTrip, TripGuide, tripSummary, waitText, type Leg, type TripView, type Wait } from './trip';
 import { cabinSeats, nearestSeat } from './journey';
@@ -151,6 +153,8 @@ interface Service {
   brake: BrakeOverride | null;
   /** Its place among its line's trains, which is its slot for real journeys. */
   slot: number;
+  /** Boarding grace window right after this train's doors close past the passable threshold. */
+  doorGrace: DoorGrace;
 }
 
 const format = (template: string, values: Record<string, string | number>) => template.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key]));
@@ -371,7 +375,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     const spare = !!slots[index].spare;
     if (spare) train.setActive(false);
     scene.add(train.group);
-    services.push({ index, train, timetable: tt, offset, clock: time + offset, rate: 1, route: slots[index].route, line: slots[index].line, journey: null, state: null, active: !spare, delay: 0, brake: null, slot });
+    services.push({ index, train, timetable: tt, offset, clock: time + offset, rate: 1, route: slots[index].route, line: slots[index].line, journey: null, state: null, active: !spare, delay: 0, brake: null, slot, doorGrace: new DoorGrace() });
     setProgress(0.7 + 0.15 * (index + 1) / POOL);
     if (performance.now() - trainSlice >= LOADING_SLICE_MS) {
       await nextFrame();
@@ -512,9 +516,35 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   await settle(0.91);
   let motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   try { const saved = localStorage.getItem('under-stockholm:motion'); if (saved !== null) motion = saved === 'on'; } catch { /* Keep system preference. */ }
+  player.motion = motion;
   hud.setMotion(motion);
+  const hitstop = new Hitstop();
+  const impactFlash = new ImpactFlash();
+  const interactCoyote = new CoyoteTarget<Interactable>();
+  const climbCoyote = new CoyoteTarget<{ station: number; z: number; y: number }>();
+  let pendingStrike: string | null = null;
+  const triggerFlash = (kind: FlashKind) => {
+    if (!motion) return;
+    impactFlash.trigger(kind);
+    hud.setFlash(kind);
+  };
+  const clearCoyote = () => {
+    interactCoyote.clear();
+    climbCoyote.clear();
+  };
   const toggleMotion = () => {
     motion = !motion;
+    player.motion = motion;
+    if (!motion) {
+      hitstop.clear();
+      impactFlash.clear();
+      hud.setFlash(null);
+      if (pendingStrike) {
+        const msg = pendingStrike;
+        pendingStrike = null;
+        beginRespawn(msg);
+      }
+    }
     hud.setMotion(motion);
     hud.say(motion ? text.motionOn : text.motionOff, 2);
     try { localStorage.setItem('under-stockholm:motion', motion ? 'on' : 'off'); } catch { /* Session preference still works. */ }
@@ -555,6 +585,17 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       say: (message, seconds) => hud.say(message, seconds),
       speak: (message, pitch, rate) => audio.speak(message, pitch, rate),
       lurch: (strength) => player.lurch(strength),
+      impact: (kind) => {
+        if (!motion) return;
+        if (kind === 'punch') {
+          hitstop.trigger(HITSTOP.punch);
+          player.jolt(0.6);
+        } else {
+          hitstop.trigger(HITSTOP.hitBack);
+          player.jolt(1.4);
+          triggerFlash('hit');
+        }
+      },
       escort: (to, yaw) => { void hud.blackout(() => player.teleport(to, yaw)); },
     }, touchMode);
     world.interactables.push(rush.interactable);
@@ -646,7 +687,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       const s = world.nearestStation(from.x);
       player.teleport(new Vector3(s.hallX(17.5), s.hall.y, 0), s.exitDir > 0 ? Math.PI / 2 : -Math.PI / 2);
       hud.say(text.key.alarm, 7);
-    }).then(() => (respawning = false));
+    }).catch((err) => reportError(err, false)).finally(() => { respawning = false; });
   };
   tallies.push(() => (staffKey.has ? text.key.held : ''));
   // The plaques are the blue line's art: a station of another line with the same name (T-Centralen, Fridhemsplan) has none.
@@ -785,6 +826,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     hud.setPaused(value);
     touch?.setEnabled(!value);
     if (value) {
+      impactFlash.clear(); hud.setFlash(null); clearCoyote();
       player.resetInput(); audio.suspend(); hud.setTicket(pauseStatus()); bag.showCollection(lost.kinds, LOST_KINDS);
       hud.setTripHere(world.nearestStation(player.feet.x).name);
     }
@@ -1122,7 +1164,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     hud.setScreensaver(true);
     const out = audio.output;
     if (out) { showMusic ??= new Music(out); showMusic.play(true); }
-    void hud.blackout(lifeStage).then(() => { if (life) life.cutting = false; });
+    void hud.blackout(lifeStage).catch((err) => reportError(err, false)).finally(() => { if (life) life.cutting = false; });
   };
   function stopLife(): void {
     if (!life) return;
@@ -1158,7 +1200,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       void hud.blackout(() => stopLife());
       return;
     }
-    void hud.blackout(() => { l.index++; lifeStage(); }).then(() => { l.cutting = false; });
+    void hud.blackout(() => { l.index++; lifeStage(); }).catch((err) => reportError(err, false)).finally(() => { l.cutting = false; });
   }
   hud.lifeButton.addEventListener('click', (event) => { event.stopPropagation(); startLife(); });
 
@@ -1216,7 +1258,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     }
     if (action === 'sit') interactSeat();
     if (action === 'punch') for (const rush of rushes) rush.punch();
-    if (action === 'use') { if (world.canClimb(player.feet)) climb(); else use(); }
+    if (action === 'use') { if (climbTarget()) climb(); else use(); }
   });
 
   // A gamepad, polled every frame: it can also resume from the menu without the mouse.
@@ -1224,7 +1266,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     move: (forward, side, running) => player.setPadMovement(forward, side, running),
     look: (dx, dy) => { if (player.enabled) player.look(dx, dy); },
     jump: () => player.jump(),
-    use: () => { if (world.canClimb(player.feet)) climb(); else use(); },
+    use: () => { if (climbTarget()) climb(); else use(); },
     sit: () => interactSeat(),
     map: () => hud.toggleMap(),
     help: () => hud.toggleHelp(),
@@ -1329,6 +1371,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       svc.brake = new BrakeOverride(svc.timetable, time, svc.clock, svc.state);
       brakeReady = time + 240;
       player.jolt(2.5);
+      if (motion) hitstop.trigger(HITSTOP.brake);
       const out = audio.output;
       if (out) {
         noiseBurst(out, out.cabin, { type: 'bandpass', frequency: 2600, sweepTo: 1400, q: 5, volume: 0.35, attack: 0.05, decay: 3.2 });
@@ -1499,7 +1542,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         player.teleport(at.feet, at.yaw);
       }
       tripIntro = { waiting: !seated };
-    }).then(() => { respawning = false; updateTrip(); });
+    }).catch((err) => reportError(err, false)).finally(() => { respawning = false; updateTrip(); });
   }
   function stopTrip(): void {
     trip = null;
@@ -1552,29 +1595,62 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   };
   hud.onTripCancel = () => stopTrip();
 
+  const interactValid = (it: Interactable): boolean => {
+    if (it.enabled && !it.enabled()) return false;
+    const dx = it.pos.x - player.feet.x;
+    const dy = (it.pos.y - player.feet.y - 1) * 0.6;
+    const dz = it.pos.z - player.feet.z;
+    return Math.hypot(dx, dy, dz) <= it.radius + 1.5;
+  };
+  const climbValid = (spot: { station: number; z: number; y: number }): boolean => {
+    const s = world.stations[spot.station];
+    if (!s || Math.abs(player.feet.x - s.cx) > PLATFORM_HALF_L + 1) return false;
+    return player.feet.y < spot.y - 0.3 && player.feet.y > spot.y - 2.6 && Math.abs(player.feet.z - spot.z) < 3.2;
+  };
+  const climbTarget = () => world.canClimb(player.feet) ?? climbCoyote.peek(climbValid);
+  const useTarget = () => world.interactableNear(player.feet) ?? interactCoyote.peek(interactValid);
+
   function climb(): void {
-    const spot = world.canClimb(player.feet);
+    const spot = climbTarget();
     if (!spot) return;
+    clearCoyote();
     player.teleport(new Vector3(player.feet.x, spot.y + 0.05, spot.z));
   }
 
   function use(): void {
-    const it = world.interactableNear(player.feet);
+    const it = useTarget();
     if (!it) return;
+    interactCoyote.clear();
     const message = it.act();
     if (message) hud.say(message, Math.max(4, message.length / 14));
   }
 
-  function respawn(message: string): void {
-    if (respawning) return;
-    respawning = true;
+  function beginRespawn(message: string): void {
     void hud
       .blackout(() => {
+        clearCoyote();
         const s = world.nearestStation(player.feet.x);
         player.teleport(s.spawn, s.exitDir > 0 ? -Math.PI / 2 : Math.PI / 2);
         hud.say(message, 6);
       })
-      .then(() => (respawning = false));
+      .catch((err) => reportError(err, false))
+      .finally(() => { respawning = false; });
+  }
+
+  function respawn(message: string, strike = false): void {
+    if (respawning) return;
+    respawning = true;
+    clearCoyote();
+    if (strike && motion) {
+      hitstop.trigger(HITSTOP.strike);
+      triggerFlash('strike');
+      player.jolt(2.6);
+      player.lurch(1.3);
+      if (listening && audio.output) thump(audio.output, 0.85, 85);
+      pendingStrike = message;
+      return;
+    }
+    beginRespawn(message);
   }
 
   /** Something else has taken over the player: no radio meanwhile. */
@@ -1601,7 +1677,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       touch?.setDriving(true);
       hud.setDriverButton(true);
       hud.say(touchMode ? text.driver.introTouch : text.driver.intro, 9);
-    }).then(() => (respawning = false));
+    }).catch((err) => reportError(err, false)).finally(() => { respawning = false; });
   }
 
   function stopDriving(): void {
@@ -1617,22 +1693,28 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       touch?.setDriving(false);
       hud.setDriverButton(false);
       player.teleport(station.spawn, station.exitDir > 0 ? -Math.PI / 2 : Math.PI / 2);
-    }).then(() => (respawning = false));
+    }).catch((err) => reportError(err, false)).finally(() => { respawning = false; });
   }
 
-  /** Keeps the player from being trapped in a closing doorway. */
-  function clearDoorway(train: Train): void {
-    if (train.doorsOpen <= 0 || train.doorsOpen > 0.7) return;
-    const lx = player.feet.x - train.position.x;
+  /** Keeps the player from being trapped in a closing doorway, with a short boarding grace window. */
+  function clearDoorway(train: Train, graceActive: boolean): void {
     const lz = player.feet.z - train.position.z;
     const side = train.openSide;
-    if (Math.sign(lz) !== side || Math.abs(lz) < TRAIN_HALF_W - 0.45 || Math.abs(lz) > TRAIN_HALF_W + 0.45) return;
+    const action = resolveDoorway({
+      doorsOpen: train.doorsOpen,
+      graceActive,
+      side,
+      lz,
+      intentZ: player.intent.z,
+      trainHalfW: TRAIN_HALF_W,
+    });
+    if (!action) return;
     // Measured from the train's own rails: at a two-level station the lower one's lie under the other's.
     const up = player.feet.y - train.position.y;
     if (up < PLATFORM_Y - 0.3 || up > PLATFORM_Y + 0.5) return;
+    const lx = player.feet.x - train.position.x;
     if (!train.stock.doors.some((d) => Math.abs(lx - d) < DOOR_HALF_W + 0.35)) return;
-    const inside = Math.abs(lz) < TRAIN_HALF_W;
-    const nz = train.position.z + side * (inside ? TRAIN_HALF_W - 0.5 : TRAIN_HALF_W + 0.5);
+    const nz = train.position.z + side * (action === 'in' ? TRAIN_HALF_W - 0.5 : TRAIN_HALF_W + 0.5);
     player.teleport(new Vector3(player.feet.x, player.feet.y + 0.02, nz));
   }
 
@@ -1777,7 +1859,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
 
   /** Moves all timetable trains to the current time, marking who is in service. */
   let trainFrame = 0;
-  function updateTrains(allowChime: boolean): void {
+  function updateTrains(allowChime: boolean, dt = 0): void {
     trainFrame++;
     for (const svc of services) {
       // Out of sight and far off, a train is worked out every fourth frame, in turns: the whole network's trains
@@ -1815,7 +1897,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       svc.active = active;
       const tr = svc.train;
       tr.setActive(active);
-      if (!active) { tr.place(st.x, st.z, st.y); continue; }
+      if (!active) { svc.doorGrace.reset(); tr.place(st.x, st.z, st.y); continue; }
       const dx = Math.abs(st.x - player.feet.x);
       tr.setNear(tr === riding || dx < 400);
       tr.setInView(tr === riding || Math.abs(st.x - player.camera.position.x) < player.camera.far + TRAIN_VIEW_MARGIN);
@@ -1834,7 +1916,8 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         const onThisPlatform = !riding && location.station === stoppedAt.station && (location.area === 'platform' || location.area === 'track');
         audio.chime(riding === tr ? 1 : onThisPlatform ? 0.6 : 0);
       }
-      clearDoorway(tr);
+      const grace = svc.doorGrace.update(dt, tr.doorsOpen, st.phase === 'closing' && st.speed < 0.5);
+      clearDoorway(tr, grace);
     }
   }
 
@@ -1884,7 +1967,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         const s = world.nearestStation(Math.max(world.stationX[0], Math.min(world.stationX[world.stationX.length - 1], player.feet.x)));
         player.teleport(s.spawn, s.exitDir > 0 ? -Math.PI / 2 : Math.PI / 2);
         hud.say(text.real.moved, 4);
-      }).then(() => (respawning = false));
+      }).catch((err) => reportError(err, false)).finally(() => { respawning = false; });
     }
   }
 
@@ -1923,7 +2006,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       if (realWanted) { realWanted = false; real.setEnabled(false); }
       hud.loopButton.hidden = false;
       hud.say(text.loop.wake, 9);
-    }).then(() => (respawning = false));
+    }).catch((err) => reportError(err, false)).finally(() => { respawning = false; });
   }
   function wakeUp(): void {
     if (!loopOffset) return;
@@ -2001,6 +2084,18 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       }
       telemetry?.frame(frameMs, workMs, settings.value.battery);
     }
+    if (hitstop.step(dt)) {
+      player.tremor(dt);
+      hud.setFlash(impactFlash.step(dt));
+      renderer.render(scene, player.camera);
+      workMs = performance.now() - now;
+      return;
+    }
+    if (pendingStrike) {
+      const msg = pendingStrike;
+      pendingStrike = null;
+      beginRespawn(msg);
+    }
     if (!freezeTimetable) time += dt;
     if (followClock || (realOn && !fixedClock)) {
       // Follow the wall clock (or the shared relay clock): slew gently, jump if far off.
@@ -2020,7 +2115,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     riding = trainUnderFeet();
     const wasRiding = riding;
 
-    updateTrains(true);
+    updateTrains(true, dt);
     updateSilver();
     updateExpress();
     if (driving) driver.update(dt);
@@ -2033,7 +2128,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         const s = world.nearestStation(wasRiding.position.x);
         player.teleport(s.spawn, s.exitDir > 0 ? -Math.PI / 2 : Math.PI / 2);
         hud.say(text.clock.depot, 6);
-      }).then(() => (respawning = false));
+      }).catch((err) => reportError(err, false)).finally(() => { respawning = false; });
     }
 
     // Only the static boxes near the player are switched on (`FOCUS`): Rapier's step pays for every one that is.
@@ -2109,8 +2204,8 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         audio.announce(text.brake.onward, () => hud.say(text.brake.onward, 6), () => {}, true);
       }
     }
-    const usable = driving ? null : world.interactableNear(player.feet);
-    const climbable = !driving && !!world.canClimb(player.feet);
+    const usable = driving ? null : interactCoyote.update(world.interactableNear(player.feet), dt, interactValid);
+    const climbable = !driving && !!climbCoyote.update(world.canClimb(player.feet), dt, climbValid);
     touch?.setContext(player.seated, !!availableSeat, climbable, !!usable);
     const prompt = usable ? (typeof usable.prompt === 'function' ? usable.prompt() : usable.prompt) : '';
     const usablePrompt = usable ? (touchMode ? prompt.replace(/^E · /, '') : rebindPrompt(prompt)) : null;
@@ -2183,7 +2278,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     // Hazards.
     if (player.feet.y < FALL_Y) respawn('Du föll. Tillbaka på perrongen.');
     if (services.some((s) => s.active && s.train.hits(player.feet)) || (expressState && expressTrain.hits(player.feet))) {
-      respawn('Du blev påkörd. Håll dig borta från spåret.');
+      respawn('Du blev påkörd. Håll dig borta från spåret.', true);
     }
     const onTrack = !riding && !driving && player.feet.y < PLATFORM_Y - 0.3 && (here.area === 'track' || here.area === 'tunnel');
     if (onTrack) {
@@ -2297,7 +2392,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     const open = street ? world.streetOpen(here.station!, player.camera.position)
       : here.area === 'hall' || here.area === 'escalator' || here.area === 'service' ? 0 : world.outdoorAt(player.camera.position);
     // Up the side stairs from a hall under the tracks, the second flight climbs in an open cut.
-    const sideStairs = here.area === 'hall' && !!upHall!.exit.across && upHall!.exit.across * player.feet.z > HALL_HALF_W + 0.5;
+    const sideStairs = here.area === 'hall' && !!upHall!.exit.across && (upHall!.exit.both ? Math.abs(player.feet.z) : upHall!.exit.across * player.feet.z) > HALL_HALF_W + 0.5;
     const skyAbove = here.area === 'hall' && (upHall!.exit.open > 0 || sideStairs);
     // There, in a hall whose stairs open to the sky and in one with a door straight out (onto the street in the open,
     // or onto the square beside the tracks under a viaduct), the city and the sky show as they are outside, with no
@@ -2473,6 +2568,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     }
 
     lap('boards');
+    hud.setFlash(impactFlash.step(dt));
     renderer.render(scene, player.camera);
     lap('render');
     workMs = performance.now() - now;
@@ -2729,6 +2825,17 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         info() {
           return { renderer: renderer.info.render, memory: renderer.info.memory, feet: player.feet.toArray(), riding: riding?.id ?? null, where: world.locate(player.feet), clock: formatClock(time), open: serviceOpen(time), silverpilen: silverState };
         },
+        feel: {
+          hitstop,
+          impactFlash,
+          rushes,
+          setMotion(on: boolean) {
+            if (on !== motion) toggleMotion();
+          },
+          get motion() {
+            return motion;
+          },
+        },
       },
     });
   }
@@ -2750,6 +2857,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       if (cutSeen !== cut.start) {
         cutSeen = cut.start;
         cutTalk = 0;
+        if (open < 0.7) triggerFlash('power');
         if (out) { thump(out, 0.35, 90); tone(out, out.bus, 120, 0.05, 1.8, { glideTo: 40 }); }
         hud.say(text.power.out, 6);
       }

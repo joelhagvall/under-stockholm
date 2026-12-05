@@ -11,13 +11,20 @@ const TWO_PASSES = new Set(['src/game/train.ts: Silverpilen\'s body, a closed sh
 
 test('see-through double-sided materials are drawn in one pass', async () => {
   const missing: string[] = [];
+  let scanned = 0;
+  let checkedMaterials = 0;
   for await (const file of new Glob('src/game/**/*.ts').scan('.')) {
+    scanned++;
     const lines = (await Bun.file(file).text()).split('\n');
     lines.forEach((line, i) => {
-      if (!/transparent: true/.test(line) || !/side: DoubleSide/.test(line) || /forceSinglePass: true/.test(line)) return;
+      if (!/transparent: true/.test(line) || !/side: DoubleSide/.test(line)) return;
+      checkedMaterials++;
+      if (/forceSinglePass: true/.test(line)) return;
       const known = [...TWO_PASSES].some((k) => k.startsWith(`${file}:`)) && /MeshLambertMaterial/.test(line);
       if (!known) missing.push(`${file}:${i + 1}`);
     });
   }
+  expect(scanned).toBeGreaterThan(0);
+  expect(checkedMaterials).toBeGreaterThan(0);
   expect(missing).toEqual([]);
 });

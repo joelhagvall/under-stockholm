@@ -68,7 +68,7 @@ import { buildCanopy, buildCutting, buildDeck, buildGlobe, buildLanterns, buildV
 import { TILED_WALL_H, TILED_TOP, VAULT_WALL_H, VAULT_TOP } from '../lines/theme';
 import { archHole, archProfile, extrudeRockSteps, profileLength, rectHole, wallWithHoles, type ProfilePoint } from './shapes';
 import { place, textSign } from './signage';
-import { buildStreet, type Street } from './street';
+import { buildStreet, signName, type Street } from './street';
 import { hasStreetFile } from './streetLayers';
 import { streetKey } from './osmKey';
 import { buildServiceAccess, SERVICE_DOOR } from './service';
@@ -162,6 +162,8 @@ export interface StreetExit {
   cut: number;
   /** The way out goes across the tracks' line instead, to this side, up stairs out of a hall under a station in the open. */
   across?: 1 | -1;
+  /** And to the other side too, as out of a passage under the whole station. */
+  both?: boolean;
 }
 
 /** A passage off the ticket hall toward the commuter trains, with a spot for a busker. */
@@ -651,15 +653,16 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
       hallY: under ? flight.base : hallY,
       incline: !outdoor && !!plan.incline,
       exits: plan.exits ?? def.exits,
-      /** The side a hall under the tracks has its stairs up on (see `underHall`). */
+      /** The side a hall under the tracks has its (main) stairs up on, and all of them with their squares (see `underHall`). */
       across: under?.across,
-      square: under ? { ...under.square, x0: cx + under.square.x0, x1: cx + under.square.x1 } : undefined,
+      both: (under?.sides.length ?? 0) > 1,
+      squares: (under?.sides ?? []).map((u) => ({ across: u.across, square: { ...u.square, x0: cx + u.square.x0, x1: cx + u.square.x1 } })),
       // Under the ground a hall is lit as underground, not by the sky.
       section: down ? new Section(`${def.name}-under-${k + 1}`, theme.ambient, dry) : k === 0 ? s : new Section(`${def.name}-hall-${k + 1}`, outdoor ? OPEN_AMBIENT : theme.ambient, dry, outdoor),
     };
   });
   /** Where a hall under the tracks has its stairs come up: a square beside them, bare of grass and trees. */
-  const squares: Clearing[] = ways.flatMap((w) => (w.square ? [w.square] : []));
+  const squares: Clearing[] = ways.flatMap((w) => w.squares.map((u) => u.square));
   /** Where escalators go down from the island to a hall under the tracks, the island and its trackbed open round them. */
   const openings = ways.filter((w) => w.down).map((w) => {
     const { wx, base } = w.flight;
@@ -1367,11 +1370,11 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
     // The main hall has the walkway to the other line and the passage; the second hall only its gates and stairs.
     const main = k === 0;
     const hall = buildHall(way.section, hallPhysics, line, def, index, hx, hallY, d, upIslands.filter((z) => z !== 0), main && partners.some((p) => p.named || !def.passage) ? doorA : null,
-      { main, exits: way.exits, mouth: hallMouth(way), incline: way.incline, across: way.across, level: viaduct });
+      { main, exits: way.exits, mouth: hallMouth(way), incline: way.incline, across: way.across, both: way.both, level: viaduct });
     if (main) passage = hall.passage;
     if (way.across) {
       // Its stairs come up on a little square beside the tracks, beyond the fence.
-      buildSquare(s, physics, squares[ways.filter((w) => w.down).indexOf(way)], way.across, def.name, viaduct, mark);
+      for (const u of way.squares) buildSquare(s, physics, u.square, u.across, def.name, viaduct, mark);
     } else {
       // Up the stairs from the hall, the street: a section of its own in the open air, shown only at the station. In
       // the open the hall's door opens straight onto it.
@@ -1588,9 +1591,11 @@ export interface UnderHall {
   /** Where the hall starts, at their foot, and which way it runs on from there. */
   hx: number;
   dir: 1 | -1;
-  /** The side of the tracks its stairs come up on, and the square there. */
+  /** The side of the tracks its (main) stairs come up on, and the square there. */
   across: 1 | -1;
   square: Clearing;
+  /** Every side its stairs come up on, the main one first, and the square on each. */
+  sides: Array<{ across: 1 | -1; square: Clearing }>;
 }
 
 /**
@@ -1605,11 +1610,15 @@ export function underHall(plan: HallDef, k: number): UnderHall {
   const top = up * plan.from!;
   const hx = top - up * escalatorRun(UNDERPASS_DEPTH);
   const dir = -up as 1 | -1;
-  const across = (plan.beside === 2 ? -1 : plan.beside === 1 ? 1 : k === 0 ? 1 : -1) as 1 | -1;
+  const across = (plan.beside === 2 ? -1 : plan.beside === 1 || plan.beside === 'both' ? 1 : k === 0 ? 1 : -1) as 1 | -1;
   const x = hx + dir * (ACROSS.a0 + ACROSS.a1) / 2;
   const out = HALL_HALF_W + 0.5 + SIDE_STAIRS_OUT + SQUARE.beyond;
-  const [z0, z1] = [across * OPEN.fenceZ, across * out].sort((p, q) => p - q);
-  return { top, hx, dir, across, square: { x0: x - SQUARE.halfX, x1: x + SQUARE.halfX, z0, z1 } };
+  const squareOn = (side: 1 | -1): Clearing => {
+    const [z0, z1] = [side * OPEN.fenceZ, side * out].sort((p, q) => p - q);
+    return { x0: x - SQUARE.halfX, x1: x + SQUARE.halfX, z0, z1 };
+  };
+  const sides = (plan.beside === 'both' ? [across, -across as 1 | -1] : [across]).map((side) => ({ across: side, square: squareOn(side) }));
+  return { top, hx, dir, across, square: sides[0].square, sides };
 }
 
 /**
@@ -1776,7 +1785,7 @@ function buildSquare(s: Section, physics: Physics, square: Clearing, side: 1 | -
   s.light(mid + half + 2, Y + 4, lampZ, rgb(0xfff2d8), 1, 12);
   s.lit.box({ x: mid - half - 1 - 0.05, y: Y, z: lampZ - 0.05 }, { x: mid - half - 1 + 0.05, y: Y + 2.6, z: lampZ + 0.05 }, rgb(0x3b4046));
   if (!s.dry) {
-    const sign = textSign(`${mark}  ${name}`, 768, 128, '#1c63c4', '#ffffff');
+    const sign = textSign(signName(mark, name), 768, 128, '#1c63c4', '#ffffff');
     for (const f of [-1, 1]) place(s, sign, 2.4, 0.4, new Vector3(mid - half - 1 + f * 0.06, Y + 2.9, lampZ), new Vector3(f, 0, 0));
   }
 }
@@ -1836,7 +1845,7 @@ function hallWalkwaySide(passage: boolean, across: 1 | -1 | undefined): 1 | -1 {
 }
 
 function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['stations'][number], index: number, hx: number, hallY: number, e: 1 | -1, wings: number[], walkwayDoor: number | null,
-  opts: { main: boolean; exits: string; mouth: Array<[number, number, number]>; incline?: boolean; across?: 1 | -1; level?: boolean }): HallBuild {
+  opts: { main: boolean; exits: string; mouth: Array<[number, number, number]>; incline?: boolean; across?: 1 | -1; both?: boolean; level?: boolean }): HallBuild {
   const Y = hallY;
   const HALL_WALL = hallWall(Y);
   const W = HALL_HALF_W;
@@ -1852,6 +1861,8 @@ function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['st
   // The ceiling, open over the top of the exit stairs underground (see below). Above ground the hall is a building of
   // its own, and its roof stays whole; so does the ceiling of a hall under the tracks, whose stairs go out at its side.
   const across = opts.across;
+  /** The sides its stairs go out at, the main one first. */
+  const outs: Array<1 | -1> = across ? (opts.both ? [across, -across as 1 | -1] : [across]) : [];
   const well = !s.outdoor && !across;
   // The slab stops at the stairwell's walls, which run down through it: no two faces in one plane.
   box(0, well ? OPEN_A - 0.3 : HALL_LEN, Y + HALL_H, Y + HALL_H + 0.5, -W, W, rgb(0xe9e6de));
@@ -1876,18 +1887,17 @@ function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['st
   }
   // The side walls left whole. Beside a wing, a side wall starts behind the wing's end wall, so their faces do not share its plane.
   for (const side of [1, -1] as const) {
-    if (side === across || (side === 1 && cityPassage) || (walkwayDoor !== null && side === walkSide)) continue;
+    if (outs.includes(side) || (side === 1 && cityPassage) || (walkwayDoor !== null && side === walkSide)) continue;
     wall(side, wing(side) ? ARM + 0.5 : 0, HALL_LEN, Y, Y + HALL_H);
   }
   // Out at the side: a door in the side wall onto stairs that climb away from the tracks, up to the ground beside them.
-  const side = across ?? 0;
-  if (across) {
+  for (const side of outs) {
     const [z0, z1] = [Math.min(side * W, side * (W + 0.5)), Math.max(side * W, side * (W + 0.5))];
     box(0, ACROSS.a0, Y, Y + HALL_H, z0, z1, HALL_WALL);
     box(ACROSS.a1, HALL_LEN, Y, Y + HALL_H, z0, z1, HALL_WALL);
     box(ACROSS.a0, ACROSS.a1, Y + ACROSS.door, Y + HALL_H, z0, z1, HALL_WALL);
     // Under a viaduct the hall stands on the ground, and its door opens straight out onto the square.
-    if (!opts.level) buildSideStairs(s, physics, X, Y, W + 0.5, across);
+    if (!opts.level) buildSideStairs(s, physics, X, Y, W + 0.5, side);
   }
   // Underground the end wall is open over the landing, where the stairs go on up to the street; in the open a door in it
   // opens onto the street, level with the landing. With the way out at the side, it is whole.
@@ -1964,7 +1974,7 @@ function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['st
     s.extras.add(glass);
   }
 
-  if (opts.main) buildKiosk(s, physics, (a) => X(a + kioskShift(across)), Y);
+  if (opts.main) buildKiosk(s, physics, (a) => X(a + kioskShift({ across, both: opts.both })), Y);
 
   // Stairs up to a landing; underground a second flight goes on up to the street, in the open doorway a painted street.
   const steps = across ? 0 : 20;
@@ -2030,7 +2040,7 @@ function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['st
       passages: Array.from({ length: 10 }, (_, k) => -6.75 + k * 1.5), halfWidth: 0.575, flapHeight: 0.92,
     },
     exit: across
-      ? { street: null, x: X((ACROSS.a0 + ACROSS.a1) / 2), dir: e, sillY: Y + (opts.level ? 0 : STREET.above), halfWidth: 2.2, height: 3, stairX: X(ACROSS.a0), open: 0, top: Y + (opts.level ? 0 : STREET.above) + 3, cut: 0, across }
+      ? { street: null, x: X((ACROSS.a0 + ACROSS.a1) / 2), dir: e, sillY: Y + (opts.level ? 0 : STREET.above), halfWidth: 2.2, height: 3, stairX: X(ACROSS.a0), open: 0, top: Y + (opts.level ? 0 : STREET.above) + 3, cut: 0, across, both: opts.both }
       : { street: null, x: doorX, dir: e, sillY: Y + 3.4, halfWidth: 2.2, height: top - (Y + 3.4), stairX: X(19), open: well ? HALL_LEN - OPEN_A : 0, top, cut: well ? STREET.stairTop - HALL_LEN : 0 },
     passage,
   };

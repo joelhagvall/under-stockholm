@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs';
 import data from './data/osm-entrances.json';
 import { hallDir, isOutdoor, NETWORK } from '../src/game/line';
 import { streetKey } from '../src/game/world/osmKey';
+import { OPEN } from '../src/game/world/outdoor';
+import { underHall } from '../src/game/world/station';
 import { hallStreetX } from '../src/game/world/world';
 
 /**
@@ -34,6 +36,23 @@ describe('halls on the side of the real entrances', () => {
         if (Math.abs(x) > CLEAR) expect(halls.some((h) => Math.sign(h) === Math.sign(x)), `an entrance ${Math.round(x)} m out, and no hall that way`).toBe(true);
       }
       for (const h of halls) expect(entrances.some(([x]) => Math.sign(h) * x > -MIDDLE), `a hall at ${Math.round(h)} m, and no entrance that way`).toBe(true);
+    });
+  }
+  // A hall under the tracks in the open comes up on one side of them (`beside`): on a side where there is a way in.
+  // Each entrance counts for the nearest such hall only, so two halls, one each side, each answer for their own.
+  const ACROSS_KNOWN: Record<string, string> = {
+    'commuter:Sollentuna': 'the station plan has the outbound hall\'s stairs on the +z side; OSM marks only an entrance on the other',
+  };
+  for (const [i, s] of NETWORK.stations.entries()) {
+    const key = `${NETWORK.lines[s.line].id}:${s.name}`;
+    const down = (s.halls ?? []).flatMap((h, k) => (h.down ? [{ x: hallStreetX(NETWORK, i, h, k), sides: underHall(h, k).sides.map((u) => u.across) }] : []));
+    const entrances = (ENTRANCES[key] ?? []).filter(([, z]) => Math.abs(z) > OPEN.fenceZ + 1 && Math.abs(z) < 160);
+    if (!down.length || !entrances.length || ACROSS_KNOWN[key]) continue;
+    test(`${key}: stairs up on a side with a way in`, () => {
+      for (const hall of down) {
+        const own = entrances.filter(([x]) => Math.abs(x - hall.x) < 100 && down.every((h) => Math.abs(x - h.x) >= Math.abs(x - hall.x)));
+        if (own.length) expect(own.some(([, z]) => hall.sides.includes(Math.sign(z) as 1 | -1)), `the hall at ${Math.round(hall.x)} m comes up on ${hall.sides.map((a) => (a > 0 ? '+z' : '-z')).join(' and ')}, its entrances are all on the other side`).toBe(true);
+      }
     });
   }
   test('every station the game builds has its entrances listed', () => {

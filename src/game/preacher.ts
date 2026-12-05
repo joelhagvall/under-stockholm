@@ -450,7 +450,7 @@ export class Preacher {
     a = Math.max(AREA.a0, Math.min(AREA.a1, a));
     let z = Math.max(-AREA.halfW, Math.min(AREA.halfW, this.pos.z));
     if (a > 18.6 && Math.abs(z) < 2.9) z = z < 0 ? -2.9 : 2.9;
-    const k = kioskShift(s.exit.across);
+    const k = kioskShift(s.exit);
     if (a > 20.2 + k && a < 25.8 + k && z < -6) z = -6;
     this.pos.x = this.x(a);
     this.pos.y = s.hall.y;

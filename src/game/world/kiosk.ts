@@ -22,7 +22,7 @@ export const KIOSK = { a0: 20.6, a1: 25.4, wallZ: -8.95, counterZ: -6.75, counte
  * How much further along the hall the kiosk stands: past the door in its wall where a hall under the tracks has its
  * way out on the kiosk's side (`across`, see `world/station.ts`), so it does not stand in the way.
  */
-export const kioskShift = (across?: 1 | -1): number => (across === -1 ? 6 : 0);
+export const kioskShift = (exit: { across?: 1 | -1; both?: boolean }): number => (exit.across === -1 || exit.both ? 6 : 0);
 
 let neon: ReturnType<typeof createCanvasSign> | null = null;
 

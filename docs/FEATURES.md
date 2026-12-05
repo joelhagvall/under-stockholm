@@ -2,7 +2,7 @@
 
 Overview in [README.md](../README.md); controls in [GAMEPLAY.md](GAMEPLAY.md); visual references in [DESIGN.md](DESIGN.md).
 
-[The network](#the-network) · [Live Stockholm](#live-stockholm) · [The service](#the-service) · [The platform](#the-platform) · [The train](#the-train) · [Places to find](#places-to-find) · [Beyond the platform](#beyond-the-platform) · [How it is built](#how-it-is-built) · [Project structure](#project-structure)
+[The network](#the-network) · [Live Stockholm](#live-stockholm) · [The service](#the-service) · [The platform](#the-platform) · [The train](#the-train) · [Places to find](#places-to-find) · [Beyond the platform](#beyond-the-platform) · [Project structure](#project-structure)
 
 ## The network
 
@@ -10,7 +10,7 @@ Overview in [README.md](../README.md); controls in [GAMEPLAY.md](GAMEPLAY.md); v
 - **Commuter trains (pendeltåg).** All 54 stations across routes 40 (Uppsala C to Södertälje centrum via Arlanda), 41 (Märsta to Södertälje centrum), 43 (Bålsta to Nynäshamn) and 48 (Gnesta). X60 trains run under an overhead catenary (rigid conductor rail underground), with glass platform screen doors at Citybanan's Stockholm City and Odenplan, and walkways linking Stockholm City, Odenplan, Sundbyberg and Farsta strand to the metro.
 - **Real station depths and layouts.** Each underground station sits at its real depth (30 m escalators at Kungsträdgården, Husby and Duvbo; 33 m at Västra skogen). Ticket halls, multiple entrances, long passages, under-track suburban halls and inclined lifts (*snedbanehissar*) follow each station's plan.
 - **Shared and stacked stations.** T-Centralen, Gamla stan and Slussen are shared across the red and green lines for cross-platform transfers. T-Centralen's red and green platforms sit on two stacked levels, one per direction, linked by stairs through the upper island. Walkways join the blue line at T-Centralen (*Blå gången*) and Fridhemsplan.
-- **Open-air stretches and Riddarfjärden.** Above-ground stations feature real canopy types and colours, viaducts, rock cuttings, OpenStreetMap building footprints, real sun position, rain and snow. Between T-Centralen and Slussen, trains cross Riddarfjärden in daylight past Gamla stan, Riddarholmen, Centralbron and the City Hall tower.
+- **Open-air stretches and Riddarfjärden.** Above-ground stations feature real canopy types and colours, viaducts, rock cuttings, OpenStreetMap building footprints with the station houses of the railways, the real streets, squares, parks and trees round them, the other tracks of a railway yard, real sun position, rain and snow. Between T-Centralen and Slussen, trains cross Riddarfjärden in daylight past Gamla stan, Riddarholmen, Centralbron and the City Hall tower.
 - **Station art.** Every station has its own generated look after photos and descriptions: Kungsträdgården's green vault and terrazzo, T-Centralen's blue leaves, Rådhuset's terracotta rock, Stadion's rainbow, Tekniska högskolan's dodecahedron, Hötorget's neon loops, Bagarmossen's glass band, Solna centrum's red sky and forest, Hallonbergen's drawings and open-air platform sculptures.
 - **Streaming world.** Layout, colliders and zones initialize behind the loading screen; stations and tunnels build lazily as you approach and evict behind you.
 
@@ -57,42 +57,14 @@ Overview in [README.md](../README.md); controls in [GAMEPLAY.md](GAMEPLAY.md); v
 - **3D network view (`?natet`).** Every line at its real depth under Stockholm's DEM terrain and OSM buildings, live trains, cross-section cut, time scrubber, schematic morph, generative sound and print-size long-exposure day posters. See [NETWORK.md](NETWORK.md).
 - **A life on the blue line (`?liv`).** A three-minute ride from Kungsträdgården to Akalla where each station spans the years 1975 to 2050, with ageing passengers, trains and posters.
 
-## How it is built
-
-- **Rendering.** Procedural geometry and canvas textures with vertex-baked point lighting so each station draws in a handful of draw calls. Open-air sections scale baked sky light at runtime with sun position. Adaptive resolution keeps frame rates smooth, with retro pixel mode (`P`) and a 30 fps *Batteriläge* option.
-- **Physics.** Rapier kinematic character controller with static colliders focused near the player.
-- **Two languages, one world.** Menus, prompts, captions and the discovery book switch live between Swedish and English; in-world signs, boards and speech stay Swedish.
-- **Persistence and PWA.** Saves last position (*Fortsätt där du var*), discoveries, settings, bindings and card state locally; installable via web app manifest.
-
 ## Project structure
 
-```
-index.html, en/index.html   Bilingual landing pages
-docs/                       Documentation and README clip
-src/
-  main.ts                   Tiny landing entry; lazy-loads game and network view
-  landing/                  Live line map and shared line metadata (no three.js)
-  game/
-    boot.ts                 Game setup, main loop, HUD wiring and live train state
-    lines/                  Red, green and commuter line definitions, themes and canopies
-    gfx/                    Mesh builder, light baking, textures, painted vaults, signs, posters
-    world/                  Stations, tunnels, canopies, walkways, OSM streets, Kymlinge, service rooms
-    i18n/                   Swedish and English text tables
-    *.ts                    Domain modules (clock, timetable, routes, realService, silverpilen,
-                            weather, audio, driver, fares, regulars, powerCut, life, ghosts, etc.)
-  network/                  3D network view, DEM terrain, OSM city tiles and long-exposure posters
-server/                     Bun dev/prod relay and shared Worker logic (pose, feeds, GTFS, limits, headers)
-worker/                     Cloudflare Worker entrypoint plus hub and feeds Durable Objects
-scripts/                    Build, quality gates (check, fps, mem, load), OSM/DEM fetchers, SEO and deploy
-tests/                      Unit and integration tests
-```
-
-## Adding a station
-
-Stations are data entries in `src/game/line.ts` (blue) or `src/game/lines/` (red, green, commuter), mirrored in `src/landing/lines.ts` (`tests/line-map.test.ts` checks they match). World geometry, tunnels, timetables, signage and departure boards generate automatically from station metadata (`map`, `riders`, `sl`, `rise`, `halls`, `open`, `shared`, `stacked`, `theme`).
+- `index.html`, `en/index.html`, `src/main.ts`, `src/landing/`: bilingual landing pages and live line map (no three.js).
+- `src/game/`: first-person metro game (`boot.ts`, `lines/`, `gfx/`, `world/`, `i18n/`).
+- `src/network/`: 3D network view, DEM terrain, OSM city tiles and long-exposure posters.
+- `server/`, `worker/`: Bun local relay and Cloudflare Worker Durable Objects ([DRIFT.md](DRIFT.md)).
+- `scripts/`, `tests/`: build, quality gates, OSM/DEM fetchers, SEO generator and unit tests.
 
 ## Debug and the relay
 
-Add `?debug` to skip pointer lock and expose `window.__us` (`goto(i)`, `kymlinge()`, `summonSilverpilen()`, `drive()`, `setWeather(kind)`, `lifeScene(i)`, `step(s, rate)`, `info()`, writable `time`). URL params: `t=<sec>`, `clock=HH:MM` (or ISO), `weather=snow|rain|sleet|cloudy|clear`, `silverpilen`, `stromavbrott`, `liv`, `freeze`, `touch`, `tidtabell`. Under `?natet&debug`, `window.__net` exposes `step` and `dive`.
-
-In development, `bun run dev` starts `server/ghosts.ts` and proxies `/ghosts`, `/feeds`, `/notes`, `/perf` and `/errors` on the same origin. In production, the Cloudflare Worker serves the same paths ([DRIFT.md](DRIFT.md)). Override with `VITE_GHOSTS_URL=wss://<host>/ghosts` or disable with `VITE_GHOSTS_URL=off`. Staff board notes are assembled from fixed phrases in `src/game/notePhrases.ts` and moderated via `DELETE /notes/:id` with `Authorization: Bearer $NOTES_ADMIN_TOKEN`.
+Add `?debug` to skip pointer lock and expose `window.__us` (see `src/game/boot.ts`; `?natet&debug` exposes `window.__net`). `bun run dev` runs the local relay (`server/ghosts.ts`); production routes the same paths through the Cloudflare Worker ([DRIFT.md](DRIFT.md)). Override with `VITE_GHOSTS_URL=wss://<host>/ghosts` or `VITE_GHOSTS_URL=off`.

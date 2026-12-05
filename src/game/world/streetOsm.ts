@@ -1,13 +1,14 @@
 import { ConeGeometry, CylinderGeometry, DoubleSide, Matrix4, Mesh, MeshBasicMaterial, ShapeUtils, SphereGeometry, Vector2, Vector3 } from 'three';
 import { hash01 } from '../clock';
-import { MeshBuilder } from '../gfx/builder';
+import { MeshBuilder, type Paint } from '../gfx/builder';
 import { mix, rgb, type RGB } from '../gfx/color';
 import { fbm3 } from '../gfx/noise';
-import { STREET } from '../layout';
+import { PLATFORM_Y, STREET } from '../layout';
 import type { Physics, StaticCollider } from '../physics';
 import { oldFacadeTexture } from './city';
 import { facadeTexture } from './outdoor';
 import type { Section } from './section';
+import { PAINT } from './parts';
 import { place, textSign } from './signage';
 import type { Rect, StreetFrame } from './street';
 
@@ -37,7 +38,14 @@ export interface StreetFile {
   buildings: Array<Array<number | null>>;
   roads: number[][];
   areas: number[][];
+  /** In the open, at a railway station: the tracks of the yard beside the line, each a line of points. */
+  rails?: number[][];
+  /** And its platforms reaching past the fences, each an outline. */
+  platforms?: number[][];
 }
+
+/** The colours of a station's own roof, for the roofs over its yard's platforms (see `CanopyDef`). */
+export interface YardRoof { under?: number; eaves?: number; posts?: number }
 
 
 export interface StreetPlace {
@@ -71,7 +79,7 @@ const GROUND_REACH = 420;
  * Heights of the ground's layers under the paving, each kind a layer of its own: two kinds at one height flicker
  * where they overlap (a car park on a square, a pedestrian street across a road).
  */
-const LAYER = { base: -0.25, grass: -0.2, wood: -0.18, paved: -0.16, asphalt: -0.145, sand: -0.13, water: -0.115, path: -0.09, pedestrian: -0.07, road: -0.05 };
+const LAYER = { base: -0.25, grass: -0.2, wood: -0.18, paved: -0.16, asphalt: -0.145, sand: -0.13, water: -0.115, ballast: -0.1, path: -0.09, pedestrian: -0.07, road: -0.05, rail: -0.01 };
 const PAVING = (p: Vector3): RGB => mix(rgb(0xa8a49c), rgb(0xc4c0b6), fbm3(p.x * 0.4, 0, p.z * 0.4, 2, 601));
 const ASPHALT = (p: Vector3): RGB => mix(rgb(0x37383b), rgb(0x4b4c50), fbm3(p.x * 0.3, 0, p.z * 0.3, 3, 602));
 const PLINTH = (p: Vector3): RGB => mix(rgb(0x6c665e), rgb(0x857e74), fbm3(p.x * 0.3, p.y * 0.3, p.z * 0.3, 2, 603));
@@ -82,6 +90,181 @@ const GRAVEL = (p: Vector3): RGB => mix(rgb(0xa89c86), rgb(0xc2b8a2), fbm3(p.x *
 const SAND = (p: Vector3): RGB => mix(rgb(0xd2c29a), rgb(0xe2d6b2), fbm3(p.x * 0.5, 0, p.z * 0.5, 2, 605));
 /** By area kind (see the file's `format`): paint and height. */
 const GROUNDS: Array<[(p: Vector3) => RGB, number]> = [[GRASS, LAYER.grass], [WOOD, LAYER.wood], [WATER, LAYER.water], [PAVING, LAYER.paved], [ASPHALT, LAYER.asphalt], [SAND, LAYER.sand]];
+/** By road kind (see the file's `format`: a road, a pedestrian street, a path): paint and height. */
+const ROAD_PAINT = [ASPHALT, PAVING, GRAVEL];
+const ROAD_Y = [LAYER.road, LAYER.pedestrian, LAYER.path];
+
+/** The ground's base where nothing else is mapped: paved in the city, else grass. */
+export const streetBase = (file: StreetFile): ((p: Vector3) => RGB) => (file.urban ? PAVING : GRASS);
+
+interface StreetRoad {
+  kind: number;
+  width: number;
+  /** Its name's index in the file's `names`, or -1. */
+  name: number;
+  line: Vector2[];
+  /** A strip along each piece of it, x then z, wound to face up, reaching past each inner end by half the width so a bend has no gap. */
+  strips: Vector2[][];
+}
+
+/** A file's roads, pedestrian streets and paths, as `at` lays them. */
+function streetRoads(file: StreetFile, at: Laid): StreetRoad[] {
+  return file.roads.map((road) => {
+    const width = road[1] / 10;
+    const line = points(road, 3, (road.length - 3) / 2, at);
+    return { kind: road[0], width, name: road[2], line, strips: strips(line, width) };
+  });
+}
+
+/** A strip `width` wide along each piece of `line`, x then z, wound to face up, reaching past each inner end by half the width so a bend has no gap. */
+function strips(line: Vector2[], width: number): Vector2[][] {
+  const w = width / 2;
+  const out: Vector2[][] = [];
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = line[i], b = line[i + 1];
+    const d = b.clone().sub(a);
+    const len = d.length();
+    if (len < 0.01) continue;
+    d.divideScalar(len);
+    const ext = i + 2 < line.length ? w : 0;
+    const pre = i > 0 ? w : 0;
+    const [ax, az] = [a.x - d.x * pre, a.y - d.y * pre];
+    const [bx, bz] = [b.x + d.x * ext, b.y + d.y * ext];
+    const [nx, nz] = [-d.y * w, d.x * w];
+    const p = [new Vector2(ax + nx, az + nz), new Vector2(bx + nx, bz + nz), new Vector2(bx - nx, bz - nz), new Vector2(ax - nx, az - nz)];
+    const up = (p[1].y - p[0].y) * (p[2].x - p[0].x) - (p[1].x - p[0].x) * (p[2].y - p[0].y) >= 0;
+    out.push(up ? p : [p[3], p[2], p[1], p[0]]);
+  }
+  return out;
+}
+
+/** The way across `line` at its `i`th point, a unit vector: square to the pieces either side of it, on average. */
+function normalAt(line: Vector2[], i: number): Vector2 {
+  const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
+  const d = b.clone().sub(a).normalize();
+  return new Vector2(-d.y, d.x);
+}
+
+/** A tree where OSM has one: a pine now and then out of town, else a broad crown, at ground level `G`. */
+function streetTree(s: Section, t: Vector2, G: number, urban: boolean, r: (salt: number) => number, shapes: TreeShapes): void {
+  const m = new Matrix4();
+  s.lit.geometry(shapes.trunk, m.makeTranslation(t.x, G + 1.2, t.y), rgb(0x4e3e30));
+  if (!urban && r(73) < 0.3) s.lit.geometry(shapes.pine, m.makeTranslation(t.x, G + 5.4, t.y), mix(rgb(0x1f4028), rgb(0x345a34), r(74)));
+  else s.lit.geometry(shapes.crown, m.makeScale(1, 1.15, 1).setPosition(t.x, G + 4.8, t.y), mix(rgb(0x4a7a30), rgb(0x86a846), r(74)));
+}
+
+interface TreeShapes { trunk: CylinderGeometry; crown: SphereGeometry; pine: ConeGeometry }
+const treeShapes = (): TreeShapes => ({ trunk: new CylinderGeometry(0.18, 0.26, 2.8, 5), crown: new SphereGeometry(2.4, 7, 5), pine: new ConeGeometry(2.1, 7.5, 7) });
+const disposeTrees = (t: TreeShapes) => { t.trunk.dispose(); t.crown.dispose(); t.pine.dispose(); };
+
+/**
+ * The ground of an open-air station's street file under the open sky beside its tracks: its parks, woods, water and
+ * squares, its roads and paths, and its trees, laid as the buildings along the tracks are (`streetOrigin`), within
+ * `keep` and out of each of `holes` (the track bed, the squares the stairs come up on), on a base at `y` that the
+ * caller lays (`streetBase`). Nothing of it can be walked on, so it has no colliders.
+ */
+export function openStreetGround(s: Section, file: StreetFile, cx: number, keep: Rect, holes: readonly Rect[], y: number, roof: YardRoof = {}): void {
+  if (s.dry) return;
+  // As `streetOrigin` lays a file without an entrance.
+  const laid: Laid = { ox: cx, oz: 0, turn: 0 };
+  const tri = (a: Vector2, b: Vector2, c: Vector2, h: number, paint: Paint) => {
+    let pieces = [clipTo([a, b, c].map((v) => new Vector3(v.x, h, v.y)), keep)].filter((p) => p.length >= 3);
+    for (const hole of holes) pieces = pieces.flatMap((p) => (hits(hole, ...extent(p)) ? cutOut(p, hole) : [p]));
+    for (const p of pieces) for (let i = 1; i + 1 < p.length; i++) s.lit.tri(p[0], p[i], p[i + 1], paint);
+  };
+  // The street level a base at `y` lies under, as round a square.
+  const G = y - LAYER.base;
+  for (const area of file.areas) {
+    const [paint, dy] = GROUNDS[area[0]] ?? GROUNDS[0];
+    const [outer, ...inner] = areaRings(area, laid);
+    if (outer.length < 3) continue;
+    const all = [...outer, ...inner.flat()];
+    for (const [i, j, k] of ShapeUtils.triangulateShape(outer, inner)) {
+      const [a, b, c] = [all[i], all[j], all[k]];
+      if ((b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y) >= 0) tri(a, b, c, G + dy, paint);
+      else tri(a, c, b, G + dy, paint);
+    }
+  }
+  for (const { kind, strips } of streetRoads(file, laid)) {
+    for (const [a, b, c, d] of strips) {
+      tri(a, b, c, G + ROAD_Y[kind], ROAD_PAINT[kind]);
+      tri(a, c, d, G + ROAD_Y[kind], ROAD_PAINT[kind]);
+    }
+  }
+  // The yard's tracks: a bed of ballast, and the two rails on it.
+  for (const rail of file.rails ?? []) {
+    const line = points(rail, 0, rail.length / 2, laid);
+    for (const [w, off, dy, paint] of [[1.6, 0, LAYER.ballast, PAINT.ballast], [0.04, -0.75, LAYER.rail, RAIL], [0.04, 0.75, LAYER.rail, RAIL]] as const) {
+      for (const [a, b, c, d] of strips(line.map((v, i) => v.clone().add(normalAt(line, i).multiplyScalar(off))), w)) {
+        tri(a, b, c, G + dy, paint);
+        tri(a, c, d, G + dy, paint);
+      }
+    }
+  }
+  // The yard's platforms beyond the track bed (`holes[0]`), as high as the game's, under a flat roof on posts down
+  // their middle: cut off either side of a square the stairs come up on (the rest of `holes`), which they would cover.
+  const [bed, ...squares] = holes;
+  for (const outline of file.platforms ?? []) {
+    const ring = points(outline, 0, outline.length / 2, laid).map((v) => new Vector3(v.x, 0, v.y));
+    for (const side of [-1, 1]) {
+      let pieces = [clip(clipTo(ring, { ...keep, z0: -Infinity, z1: Infinity }), (v) => side * v.z - (side > 0 ? bed.z1 : -bed.z0) - 0.5)];
+      for (const q of squares) {
+        pieces = pieces.flatMap((p) => (p.length >= 3 && hits(grown(q, 2), ...extent(p))
+          ? [clip(p, (v) => q.x0 - 2 - v.x), clip(p, (v) => v.x - q.x1 - 2)]
+          : [p]));
+      }
+      for (const piece of pieces) if (piece.length >= 3) yardPlatform(s, piece, y, roof);
+    }
+  }
+  const shapes = treeShapes();
+  for (const [k, t] of points(file.trees, 0, file.trees.length / 2, laid).entries()) {
+    if (!within(keep, t.x, t.y) || holes.some((q) => within(q, t.x, t.y, 2.5))) continue;
+    streetTree(s, t, y, file.urban, (salt) => hash01(Math.round(cx) * 7919 + k, salt), shapes);
+  }
+  disposeTrees(shapes);
+}
+
+const PLATFORM_EDGE = rgb(0x8a8a86);
+const PLATFORM_TOP = (p: Vector3): RGB => mix(rgb(0x8c8c88), rgb(0xa2a29c), fbm3(p.x * 0.5, 0, p.z * 0.5, 2, 606));
+/** A yard platform's roof: its height over the platform, and how far in from the platform's edges it stops. */
+const YARD_ROOF = { height: 3.6, inset: 0.6, post: 12 };
+
+/** A platform of a station's yard, its outline `ring` (x, z) on ground at `y`: a slab up to the game's platform height, and a roof over it. */
+function yardPlatform(s: Section, ring: Vector3[], y: number, roof: YardRoof): void {
+  const top = PLATFORM_Y;
+  const contour = ring.map((v) => new Vector2(v.x, v.z));
+  if (Math.abs(ShapeUtils.area(contour)) < 8) return;
+  // Wound counterclockwise seen from above, so the walls face out.
+  const ccw = ShapeUtils.area(contour) < 0 ? contour : [...contour].reverse();
+  for (let i = 0; i < ccw.length; i++) {
+    const p = ccw[i], q = ccw[(i + 1) % ccw.length];
+    if (p.distanceTo(q) < 0.05) continue;
+    s.lit.quad(new Vector3(p.x, y, p.y), new Vector3(q.x, y, q.y), new Vector3(q.x, top, q.y), new Vector3(p.x, top, p.y), PLATFORM_EDGE);
+  }
+  for (const [i, j, k] of ShapeUtils.triangulateShape(ccw, [])) {
+    const [a, b, c] = [ccw[i], ccw[j], ccw[k]].map((v) => new Vector3(v.x, top, v.y));
+    if ((b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) >= 0) s.lit.tri(a, b, c, PLATFORM_TOP);
+    else s.lit.tri(a, c, b, PLATFORM_TOP);
+  }
+  // The roof over the platform's middle, along x, where it is wide enough to stand under: posts every so often.
+  const xs = ccw.map((v) => v.x), zs = ccw.map((v) => v.y);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  if (z1 - z0 < 3 || x1 - x0 < 10) return;
+  const [ra, rb, za, zb] = [x0 + 2, x1 - 2, z0 + YARD_ROOF.inset, z1 - YARD_ROOF.inset];
+  const yr = top + YARD_ROOF.height;
+  s.lit.box({ x: ra, y: yr, z: za }, { x: rb, y: yr + 0.25, z: zb }, rgb(roof.eaves ?? 0x2a2e32), ['ny']);
+  // Its underside, facing down.
+  s.lit.quad(new Vector3(ra, yr, za), new Vector3(rb, yr, za), new Vector3(rb, yr, zb), new Vector3(ra, yr, zb), rgb(roof.under ?? 0xb8bcbe));
+  const zm = (z0 + z1) / 2;
+  for (let x = ra + 4; x < rb - 2; x += YARD_ROOF.post) s.lit.box({ x: x - 0.12, y: top, z: zm - 0.12 }, { x: x + 0.12, y: yr, z: zm + 0.12 }, rgb(roof.posts ?? 0x2a2e32), ['py', 'ny']);
+}
+
+/** The part of a flat convex polygon within `r`. */
+function clipTo(poly: Vector3[], r: Rect): Vector3[] {
+  return clip(clip(clip(clip(poly, (v) => v.x - r.x0), (v) => r.x1 - v.x), (v) => v.z - r.z0), (v) => r.z1 - v.z);
+}
+
+const extent = (p: Vector3[]): [number, number, number, number] => [Math.min(...p.map((v) => v.x)), Math.max(...p.map((v) => v.x)), Math.min(...p.map((v) => v.z)), Math.max(...p.map((v) => v.z))];
 /** Inner city plaster, as on the square's own houses; the suburbs' blocks of flats; villas. */
 const PLASTER = [0xe0bf6a, 0xebdcbc, 0xd08a4a, 0xd9a090, 0xc6bfae, 0xe6cf98, 0xb86a4a, 0xd8d0bc];
 const FLATS = [0xe8dcc0, 0xc86a4a, 0xf0e2a8, 0xe6e6e0, 0xb8c4c8, 0xd8c8a8, 0xb86a4a];
@@ -94,6 +277,7 @@ const GLASS = { old: { tile: 3.2, u0: 1.05, u1: 2.15, v0: 0.75, v1: 2.65 }, flat
 /** A stone ground floor with shop windows, in the city. */
 const PLINTH_H = 3.8;
 const LAMP = rgb(0xffe2b0);
+const RAIL = rgb(0x6e6a66);
 
 /** Where a file's map is laid: its origin in world x and z, turned by `turn` about it. */
 interface Laid { ox: number; oz: number; turn: number }
@@ -324,28 +508,13 @@ export function* streetOsmSteps(s: Section, physics: Physics, file: StreetFile, 
 
   yield;
   // Roads, pedestrian streets and paths: a strip along each, overlapping at the bends.
-  const roadPaint = [ASPHALT, PAVING, GRAVEL];
-  const roadY = [LAYER.road, LAYER.pedestrian, LAYER.path];
-  const roads = file.roads.map((road) => ({ kind: road[0], width: road[1] / 10, name: road[2], line: points(road, 3, (road.length - 3) / 2, laid) }));
-  for (const { kind, width, line } of roads) {
-    const y = G + roadY[kind];
-    const w = width / 2;
-    for (let i = 0; i + 1 < line.length; i++) {
-      const a = line[i], b = line[i + 1];
-      const d = b.clone().sub(a);
-      const len = d.length();
-      if (len < 0.01) continue;
-      d.divideScalar(len);
-      // Reaching past each end by half the width, so a bend has no gap.
-      const ext = i + 2 < line.length ? w : 0;
-      const pre = i > 0 ? w : 0;
-      const [ax, az] = [a.x - d.x * pre, a.y - d.y * pre];
-      const [bx, bz] = [b.x + d.x * ext, b.y + d.y * ext];
-      const [nx, nz] = [-d.y * w, d.x * w];
-      const p = [new Vector3(ax + nx, y, az + nz), new Vector3(bx + nx, y, bz + nz), new Vector3(bx - nx, y, bz - nz), new Vector3(ax - nx, y, az - nz)];
-      const up = (p[1].z - p[0].z) * (p[2].x - p[0].x) - (p[1].x - p[0].x) * (p[2].z - p[0].z) >= 0;
-      const cells = within(walk, (ax + bx) / 2, (az + bz) / 2, 40) ? 4 : 30;
-      groundQuad(up ? p : [p[3], p[2], p[1], p[0]], roadPaint[kind], cells);
+  const roads = streetRoads(file, laid);
+  for (const { kind, strips } of roads) {
+    const y = G + ROAD_Y[kind];
+    for (const strip of strips) {
+      const p = strip.map((v) => new Vector3(v.x, y, v.y));
+      const mid = strip[0].clone().add(strip[2]).multiplyScalar(0.5);
+      groundQuad(p, ROAD_PAINT[kind], within(walk, mid.x, mid.y, 40) ? 4 : 30);
     }
   }
 
@@ -442,19 +611,12 @@ export function* streetOsmSteps(s: Section, physics: Physics, file: StreetFile, 
   yield;
 
   // Trees where OSM has them, clear of the square.
-  const m = new Matrix4();
-  const trunk = new CylinderGeometry(0.18, 0.26, 2.8, 5);
-  const crown = new SphereGeometry(2.4, 7, 5);
-  const pine = new ConeGeometry(2.1, 7.5, 7);
+  const shapes = treeShapes();
   for (const [k, t] of points(file.trees, 0, file.trees.length / 2, laid).entries()) {
     if ([SQ, ...at.clear].some((q) => within(q, t.x, t.y, 1))) continue;
-    s.lit.geometry(trunk, m.makeTranslation(t.x, G + 1.2, t.y), rgb(0x4e3e30));
-    if (!file.urban && r(k, 73) < 0.3) s.lit.geometry(pine, m.makeTranslation(t.x, G + 5.4, t.y), mix(rgb(0x1f4028), rgb(0x345a34), r(k, 74)));
-    else s.lit.geometry(crown, m.makeScale(1, 1.15, 1).setPosition(t.x, G + 4.8, t.y), mix(rgb(0x4a7a30), rgb(0x86a846), r(k, 74)));
+    streetTree(s, t, G, file.urban, (salt) => r(k, salt), shapes);
   }
-  trunk.dispose();
-  crown.dispose();
-  pine.dispose();
+  disposeTrees(shapes);
 
   // Street lamps along the roads one can walk to, every 28 m, on alternate sides.
   let lamps = 0;
@@ -545,19 +707,20 @@ function streetSigns(s: Section, roads: Array<{ kind: number; width: number; nam
  * along x and then across z, each turning the way the polygon does.
  */
 function cutOut(poly: Vector3[], r: Rect): Vector3[][] {
-  /** The part where `side` is not negative. */
-  const clip = (p: Vector3[], side: (v: Vector3) => number): Vector3[] => {
-    const out: Vector3[] = [];
-    for (let i = 0; i < p.length; i++) {
-      const a = p[(i + p.length - 1) % p.length], b = p[i];
-      const sa = side(a), sb = side(b);
-      if ((sa >= 0) !== (sb >= 0)) out.push(a.clone().lerp(b, sa / (sa - sb)));
-      if (sb >= 0) out.push(b);
-    }
-    return out;
-  };
   const between = clip(clip(poly, (v) => v.x - r.x0), (v) => r.x1 - v.x);
   return [clip(poly, (v) => r.x0 - v.x), clip(poly, (v) => v.x - r.x1), clip(between, (v) => r.z0 - v.z), clip(between, (v) => v.z - r.z1)].filter((p) => p.length >= 3);
+}
+
+/** The part of a convex polygon where `side` is not negative. */
+function clip(p: Vector3[], side: (v: Vector3) => number): Vector3[] {
+  const out: Vector3[] = [];
+  for (let i = 0; i < p.length; i++) {
+    const a = p[(i + p.length - 1) % p.length], b = p[i];
+    const sa = side(a), sb = side(b);
+    if ((sa >= 0) !== (sb >= 0)) out.push(a.clone().lerp(b, sa / (sa - sb)));
+    if (sb >= 0) out.push(b);
+  }
+  return out;
 }
 
 /** A ring moved out by `by` at every corner (mitred, and never more than twice as far at a sharp one). */

@@ -590,6 +590,16 @@
   "life": "A life on the blue line",
   "network": "See the whole network",
   "modes": "Something else",
+  "modeHints": {
+    "trip": "Puts you on the right train",
+    "driver": "Practice train on its own track",
+    "guard": "Answer radio calls on the line",
+    "show": "Guided tour across the network",
+    "life": "Through the years, new spot",
+    "network": "All 154 stations in 3D",
+    "era": "Green 1975 trains here",
+    "saver": "Rides around on its own"
+  },
   "support": "Enjoying the game? Buy Joel a single ticket",
   "feedback": "Found a bug or have an idea? Email Joel",
   "unstuck": {

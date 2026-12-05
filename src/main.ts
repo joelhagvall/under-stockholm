@@ -10,8 +10,9 @@ langLink?.addEventListener('click', () => saveLang(langLink.dataset.lang as Lang
 // The live line map is a small separate chunk (the timetable, no three.js),
 // loaded once the page has settled so it never competes with first paint.
 const lineNow = document.getElementById('line-now')!;
+let openStation: ((station: string) => void) | undefined;
 const mountMap = () =>
-  import('./landing/lineMap').then(({ mountLineMap }) => mountLineMap(lineNow)).catch((err) => {
+  import('./landing/lineMap').then(({ mountLineMap }) => mountLineMap(lineNow, openStation)).catch((err) => {
     // Without its chunk (offline, say) the section would be dead buttons around an empty map: leave it out.
     console.error(err);
     lineNow.hidden = true;
@@ -108,6 +109,7 @@ function game(): void {
   start.addEventListener('click', () => void launch(false));
   tour.addEventListener('click', () => void launch(true));
   resume.addEventListener('click', () => void launch(false, true));
+  openStation = (station) => { if (!buttons[0].disabled) void launch(false, false, station); };
   // Loaded again for a newer build: what was being opened opens.
   const params = new URLSearchParams(location.search);
   const startStation = params.get('station') || undefined;

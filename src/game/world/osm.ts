@@ -3,7 +3,10 @@ import { hash01 } from '../clock';
 import { mix, rgb, type RGB } from '../gfx/color';
 import { fbm3 } from '../gfx/noise';
 import type { MeshBuilder } from '../gfx/builder';
+import { streetKey } from './osmKey';
 import type { Section } from './section';
+import { fetchStreetFile } from './streetLayers';
+import { streetBase, type StreetFile, type YardRoof } from './streetOsm';
 
 /**
  * The real buildings round a station in the open air, from OpenStreetMap
@@ -22,13 +25,19 @@ import type { Section } from './section';
 /** How far along the line either side of a station's middle its real buildings reach. */
 export const OSM_HALF_X = 230;
 /** How far out to either side the ground is laid under them. */
-const OSM_REACH = 285;
+export const OSM_REACH = 285;
 
 /** A station's buildings, in world coordinates. */
 export interface OsmPatch {
   x0: number;
   x1: number;
+  /** The station's middle, where its street file is laid from. */
+  cx: number;
   buildings: OsmBuilding[];
+  /** The ground round it, its roads, parks and trees, from the station's street file (`openStreetGround`), where it has one. */
+  street: StreetFile | null;
+  /** The station's own roof's colours, for those over its yard's platforms. */
+  roof: YardRoof;
 }
 
 interface OsmBuilding {
@@ -48,6 +57,8 @@ interface OsmBuilding {
 type OsmFile = Record<string, Array<Array<number | null>>>;
 
 const FACADES = [0xe8dcc0, 0xc86a4a, 0xf0e2a8, 0xe6e6e0, 0xb8c4c8, 0xd8c8a8, 0xb86a4a];
+/** In a town's stone city, plaster as on the streets out of its exits (see `streetOsm.ts`). */
+const CITY_FACADES = [0xe0bf6a, 0xebdcbc, 0xd08a4a, 0xd9a090, 0xc6bfae, 0xe6cf98, 0xb86a4a, 0xd8d0bc];
 /** Villas and terraced houses: Falu red, ochre, white, pale grey and sand. */
 const HOUSE_FACADES = [0x9a3a2c, 0xe0c886, 0xeeeae2, 0xc9d0d2, 0xd8b890, 0x8e3428];
 const ROOF = rgb(0x3a3634);
@@ -65,6 +76,8 @@ function fileUrls(): Record<string, string> {
 export class OsmData {
   /** Each line's stations, or null while its file is on the way. */
   private readonly files = new Map<string, OsmFile | null>();
+  /** Each open station's street file, by key (see `osmKey.ts`): here, on the way (null), or none to be had (false). */
+  private readonly streets = new Map<string, StreetFile | null | false>();
   private urls: Record<string, string> | null = null;
 
   /** Are `line`'s buildings here (or is there nothing to fetch)? Starts fetching them if not. */
@@ -84,10 +97,21 @@ export class OsmData {
     return false;
   }
 
+  /** Is the street file round the open station `name` of `line` here (or none to be had)? Starts fetching it if not. */
+  streetReady(line: string, name: string): boolean {
+    const key = streetKey(line, name, null);
+    const known = this.streets.get(key);
+    if (known !== undefined) return known !== null;
+    this.streets.set(key, null);
+    void fetchStreetFile(key).then((f) => this.streets.set(key, f));
+    return false;
+  }
+
   /** The real buildings round the station `name` of `line` at `cx`, or null where there are none (or not yet). */
-  patch(line: string, name: string, cx: number): OsmPatch | null {
+  patch(line: string, name: string, cx: number, roof: YardRoof = {}): OsmPatch | null {
     const raw = this.files.get(line)?.[name];
     if (!raw) return null;
+    const street = this.streets.get(streetKey(line, name, null)) || null;
     const buildings = raw.map((b): OsmBuilding => {
       // Decimeters: the first corner from the station's middle, each next from the one before.
       const ring: number[] = [];
@@ -120,7 +144,7 @@ export class OsmData {
       }
       return { height, colour: b[1], pitched, ring, min: [Math.min(...xs), Math.min(...zs)], max: [Math.max(...xs), Math.max(...zs)] };
     });
-    return { x0: cx - OSM_HALF_X, x1: cx + OSM_HALF_X, buildings };
+    return { x0: cx - OSM_HALF_X, x1: cx + OSM_HALF_X, cx, buildings, street, roof };
   }
 }
 
@@ -156,7 +180,7 @@ export function buildOsm(s: Section, facade: MeshBuilder, patch: OsmPatch, x0: n
       for (let x = ga; x < gb; x += 48) {
         const x2 = Math.min(gb, x + 48);
         const [ya, yb] = [-0.3 + ground(x), -0.3 + ground(x2)];
-        s.lit.gridQuad(new Vector3(x, ya, p), new Vector3(x2, yb, p), new Vector3(x2, yb, q), new Vector3(x, ya, q), GRASS, 16);
+        s.lit.gridQuad(new Vector3(x, ya, p), new Vector3(x2, yb, p), new Vector3(x2, yb, q), new Vector3(x, ya, q), patch.street ? streetBase(patch.street) : GRASS, 16);
       }
     }
   }
@@ -172,7 +196,7 @@ export function buildOsm(s: Section, facade: MeshBuilder, patch: OsmPatch, x0: n
     if (clear.some((c) => bd.max[0] > c.x0 && bd.min[0] < c.x1 && bd.max[1] > c.z0 && bd.min[1] < c.z1)) return;
     const { ring } = bd;
     const pick = (list: number[], salt: number) => list[Math.floor(hash01(k * 13 + Math.round(patch.x0), salt) * list.length)];
-    const colour = rgb(bd.colour ?? pick(bd.pitched ? HOUSE_FACADES : FACADES, 71));
+    const colour = rgb(bd.colour ?? pick(bd.pitched ? HOUSE_FACADES : patch.street?.urban ? CITY_FACADES : FACADES, 71));
     const roof = bd.pitched && ring.length === 8 ? pitchedRoof(ring, bd.height) : null;
     const h = roof ? roof.eaves : bd.height;
     // Standing on lower ground the whole house moves down, its storeys where they were on its walls.

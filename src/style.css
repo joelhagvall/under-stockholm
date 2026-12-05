@@ -671,12 +671,46 @@ kbd {
   transform: translate(-50%, -50%);
 }
 
+.line-now.is-interactive .line-station {
+  cursor: pointer;
+  transition: background-color 0.12s ease, transform 0.12s ease;
+}
+
+.line-now.is-interactive .line-station:hover {
+  background: var(--amber);
+  transform: translate(-50%, -50%) scale(1.25);
+}
+
 .line-station-name {
   position: absolute;
   font-size: 0.74rem;
   font-weight: 600;
   white-space: nowrap;
   transform: translateX(-50%);
+}
+
+button.line-station-name {
+  appearance: none;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  font-family: inherit;
+  line-height: inherit;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button.line-station-name:hover {
+  color: var(--amber);
+  text-decoration: underline;
+}
+
+button.line-station-name:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 
 /* Names at the edges line up with them instead of running off the card. */
@@ -720,6 +754,7 @@ kbd {
   color: #fff;
   font: 700 0.65rem/1 var(--font);
   transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 
 .line-train.is-open {

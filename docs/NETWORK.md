@@ -20,15 +20,6 @@ A live 3D view of Stockholm's metro and commuter rail in `src/network/`, opened 
 - Drawn in Canvas 2D with additive blending and log tone mapping, in either schematic or geographic view.
 - Exports as a print-sized PNG (with date, run count, train-kilometers and first/last departure) via download or the Web Share API.
 
-## Modules
-
-Lazy-loaded via dynamic `import()` so the landing page bundle stays free of three.js:
-
-- `src/network/data.ts` and `geo.ts`: station coordinates, depths, schematic positions and coastline (no three.js, checked by `tests/network.test.ts`).
-- `src/network/terrain.ts` and `surface.ts`: Copernicus DEM ground mesh (`terrain.json`), OpenStreetMap building tiles (`city/`) and cross-section cut.
-- `src/network/view.ts`: 3D scene, instanced trains and stations, shader morph, orbit controls, audio and dive transition.
-- `src/network/exposure.ts`: Canvas 2D long-exposure poster renderer.
-
 ## Not built yet
 
 - Seamless single-canvas flight straight into a train seat without reloading the renderer.

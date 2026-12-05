@@ -49,7 +49,7 @@ export const COMMUTER_LINE: LineDef = {
   ],
   stations: [
     // Route 40 from Uppsala C, by Arlanda.
-    { name: 'Uppsala C', map: [-0.027, -0.935], sl: 6086, riders: 7100, architecture: 'tiles', exits: 'Uppsala C · Centralpassagen', halls: [{ end: 'outbound', from: -60, down: true, beside: 2, exits: 'Centralpassagen' }], branch: '40', open: true, transfer: text.announcements.longDistanceTransfer, theme: panels(0xe4e0d6, 0x6a5a48, 201) },
+    { name: 'Uppsala C', map: [-0.027, -0.935], sl: 6086, riders: 7100, architecture: 'tiles', exits: 'Uppsala C · Centralpassagen', halls: [{ end: 'inbound', from: 12, down: true, beside: 'both', exits: 'Centralpassagen' }], branch: '40', open: true, transfer: text.announcements.longDistanceTransfer, theme: panels(0xe4e0d6, 0x6a5a48, 201) },
     { name: 'Knivsta', map: [0.124, -0.67], sl: 6092, riders: 2500, gap: 1800, architecture: 'tiles', exits: 'Knivsta centrum', halls: [{ end: 'inbound', from: -60, down: true, beside: 1 }], branch: '40', open: true, theme: panels(0xe8dfb8, 0x7a6a3a, 202) },
     // Arlanda C (1999): a rock station under the airport's terminals.
     { name: 'Arlanda C', map: [0.304, -0.539], sl: 9511, riders: 2000, gap: 1800, rise: 16, architecture: 'tiles', exits: 'Arlanda · Terminal 2–5', halls: [{ end: 'inbound', exits: 'Sky City · Terminal 5' }, { end: 'outbound', exits: 'Terminal 2 · Terminal 3' }], branch: '40', transfer: text.announcements.airportTransfer, look: { ceiling: 'flat', floor: 0xc9a25a, columns: 'round', columnColor: 0x2c2c2e }, theme: arlanda },

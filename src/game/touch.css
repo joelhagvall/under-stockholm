@@ -41,10 +41,14 @@
 .pause-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
 .pause-modes { margin-top: 20px; padding-top: 14px; border-top: 1px solid #ffffff14; }
 .pause-modes h3 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; color: #9fc3ea; }
-.pause-mode-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.pause-mode-list .pause-option { min-height: 44px; padding: 8px 14px; border-color: #ffffff38; background: transparent; color: #fff; font-weight: 500; }
+.pause-mode-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pause-mode-list .pause-option { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-height: 48px; padding: 9px 12px; border-color: #ffffff38; background: transparent; color: #fff; font-weight: 500; text-align: left; }
+.pause-mode-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; }
+.pause-mode-title { font-weight: 600; }
+.pause-mode-hint { font-size: 12px; font-weight: 400; line-height: 1.3; color: var(--muted); }
 .pause-mode-list .pause-option[aria-pressed='true'] { border-color: #5b9cf0; background: #1765b333; }
 .pause-mode-list .pause-option strong { color: #9fc3ea; }
+@media (max-width: 420px) { .pause-mode-list { grid-template-columns: 1fr; } }
 .pause-touch-help { font-size: 14px; color: #d0d9e5; }
 @media (max-height: 500px) {
   .is-touch .hud-status { padding: 6px 10px; max-width: calc(100% - 200px); }

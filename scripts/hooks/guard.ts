@@ -22,6 +22,17 @@ const DEPLOY = [
   /\baws\s+s3\s+(sync|cp)\b[^;&|\n]*\bdist\b/,
 ];
 
+/** Deploys that would ship unapproved Utrop announcement clips. */
+const RECORDINGS = [
+  /\bdeploy(?:\.ts)?\b[^;&|\n]*--with-recordings\b/,
+  /\bRECORDINGS=1\b[^;&|\n]*\bdeploy\b/,
+];
+
+/** Package managers other than Bun. */
+const PKG = [
+  /(?:^|[;&|]\s*)(?:npm|npx|yarn|pnpm)\b/,
+];
+
 /** Ways around the pre-push gate. */
 const SKIP = [
   /\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(--no-verify|\s-n\b)/,
@@ -30,10 +41,16 @@ const SKIP = [
   /\bgit\s+config\b[^;&|\n]*\bcore\.hooksPath\b(?!\s+scripts\/hooks\b)/,
 ];
 
+/** Forbidden commit message trailers (also enforced by scripts/hooks/commit-msg). */
+export const FORBIDDEN_TRAILER = /^\s*(?:Co-Authored-By|Claude-Session)\s*:/im;
+
 /** Why a command may not run, or null when it may. `bun run deploy` matches nothing: it uploads in a process of its own. */
-export function blocked(command: string): 'deploy' | 'skip' | null {
+export function blocked(command: string): 'deploy' | 'recordings' | 'pkg' | 'skip' | 'trailer' | null {
   const run = executed(command);
   if (DEPLOY.some((re) => re.test(run))) return 'deploy';
+  if (RECORDINGS.some((re) => re.test(run))) return 'recordings';
+  if (PKG.some((re) => re.test(run))) return 'pkg';
   if (SKIP.some((re) => re.test(run))) return 'skip';
+  if (/\bgit\b[^;&|\n]*\bcommit\b/.test(run) && /(?:Co-Authored-By|Claude-Session)\s*:/i.test(command)) return 'trailer';
   return null;
 }

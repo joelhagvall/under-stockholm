@@ -34,6 +34,8 @@ export interface RushEvents {
   say(message: string, seconds: number): void;
   speak(message: string, pitch: number, rate: number): void;
   lurch(strength: number): void;
+  /** Fired on a landed blow: `'punch'` when the player lands one, `'hit'` when hit back. */
+  impact?(kind: 'punch' | 'hit'): void;
   /** The guards walk the player out to the ticket hall. */
   escort(to: Vector3, yaw: number): void;
 }
@@ -297,6 +299,7 @@ export class RushHour {
     this.anger[i] = 2;
     if (this.hothead(i) || i % 17 === 0) this.retaliate[i] = DOWN + 0.3;
     if (this.out) thump(this.out, 0.6, 240);
+    this.events.impact?.('punch');
     // Everyone around shrinks back, and a hothead friend steps in.
     let friend = false;
     for (let j = 0; j < R.count; j++) {
@@ -332,6 +335,7 @@ export class RushHour {
     this.kick.z += (dz / Math.max(0.1, d)) * 7;
     this.events.lurch(1.5);
     if (this.out) thump(this.out, 0.7, 200);
+    this.events.impact?.('hit');
     this.talk(i, sv.rush.hitBack, true);
   }
 

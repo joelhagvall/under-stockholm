@@ -1,0 +1,5 @@
+#!/bin/sh
+# Fast deterministic guardrails before every commit (architecture boundaries, AGENTS.md size ratchet,
+# em-dashes, markdown links, bash guard and i18n parity). Installed via `bun install` (`core.hooksPath`).
+[ -n "$SKIP_CHECK" ] && exit 0
+exec bun test tests/architecture.test.ts tests/docs.test.ts tests/guard.test.ts tests/i18n.test.ts

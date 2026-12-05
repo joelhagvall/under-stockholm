@@ -47,7 +47,9 @@ async function fetchStation(s: Station): Promise<Building[]> {
   for (const w of els) {
     const t = w.tags;
     if (w.type !== 'way' || !t?.building || !w.geometry || w.geometry.length < 4) continue;
-    if (t.building === 'roof' || t.building === 'train_station' || t.location === 'underground' || t.layer?.startsWith('-')) continue;
+    // A metro station's own building is the game's to build; a railway's station house stands beside its tracks, as
+    // Uppsala's of 1866 does, and is kept.
+    if (t.building === 'roof' || (t.building === 'train_station' && osmKinds(s.line).track !== 'rail') || t.location === 'underground' || t.layer?.startsWith('-')) continue;
     let ring: Pt[] = w.geometry.slice(0, -1).map((p) => toGame(p.lat, p.lon));
     const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
     const cx = xs.reduce((s, v) => s + v, 0) / xs.length;
@@ -56,7 +58,7 @@ async function fetchStation(s: Station): Promise<Building[]> {
     if (Math.min(...zs) < CLEAR_Z && Math.max(...zs) > -CLEAR_Z) continue;
     ring = simplify(ring, SIMPLIFY);
     const area = ringArea(ring);
-    out.push({ id: w.id, b: [Math.round(heightOf(t, area) * 10), colourOf(t), roofOf(t, area), ...packed(ring)] });
+    out.push({ id: w.id, b: [Math.round(heightOf(t, area) * 10), colourOf(t, w.id), roofOf(t, area), ...packed(ring)] });
   }
   out.sort((p, q) => p.id - q.id);
   console.log(`${s.name}: ${out.length} buildings, tracks at ${heading.toFixed(0)}° from east`);

@@ -18,6 +18,7 @@ import {
 import { createCanvasSign, fitText, FONT, MONO, redraw, type CanvasSign } from './gfx/signs';
 import { detailTexture, doorLeafTexture } from './gfx/textures';
 import { CAB_DEPTH, CABIN_DESIGN as I, DOOR_HALF_W, DOOR_TOP, TRAIN_ROOF, type Stock } from './layout';
+import { DOOR_PASSABLE } from './feel';
 import { C30_LAMP, c30LightRing, CAB_X, FLOOR, L, NOSE, seatBays, seatStyle, stockOf, trainModel, W, wallSegments, type SeatStyle, type TrainVariant } from './trainModel';
 import { headlightBeam } from './headlights';
 import { X60_DEST, X60_LAMP, X60_NUMBER } from './x60Front';
@@ -593,7 +594,7 @@ export class Train {
       }
     }
     this.leaves.instanceMatrix.needsUpdate = true;
-    for (const dc of this.doorColliders) dc.collider.setEnabled(this.solid && !(this.boardable && dc.side === side && o > 0.6));
+    for (const dc of this.doorColliders) dc.collider.setEnabled(this.solid && !(this.boardable && dc.side === side && o > DOOR_PASSABLE));
   }
 
   get doorsOpen(): number {

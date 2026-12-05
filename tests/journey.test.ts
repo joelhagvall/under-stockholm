@@ -76,7 +76,9 @@ test('terminal departures leave commuting passengers behind and sampling is dete
   const end = timetable.stopIndex(timetable.route[timetable.route.length - 1], 1);
   const time = timetable.arrival(end) + timetable.stopDuration(end) + 1;
   const poses = posesAt(time);
-  expect(poses.filter((p) => p.visible).every((p) => Math.abs(p.z) === C.waitZ)).toBe(true);
+  const visible = poses.filter((p) => p.visible);
+  expect(visible.length).toBeGreaterThan(0);
+  expect(visible.every((p) => Math.abs(p.z) === C.waitZ)).toBe(true);
   expect(posesAt(time)).toEqual(posesAt(time + timetable.cycle));
 });
 

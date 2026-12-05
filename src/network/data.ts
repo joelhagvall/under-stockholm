@@ -193,3 +193,28 @@ export function silverTrain(time: number): (MapTrain & { opacity: number }) | nu
     status: { kind: 'away' }, opacity: st.opacity,
   };
 }
+
+/** Camera bounds in scene units (1 unit = 100 m): wide enough to see from Uppsala C to Nynäshamn and Gnesta. */
+export const NET_CAMERA = { far: 4000, minDistance: 3, maxDistance: 1200 } as const;
+
+/** Fog density as a function of camera distance so close views keep depth while far commuter ends stay visible. */
+export function fogDensity(cameraDistance: number): number {
+  return Math.min(0.0014, 0.55 / Math.max(390, cameraDistance));
+}
+
+/** A visible station label's screen box in CSS pixels from the canvas's top-left corner. */
+export interface LabelBox {
+  index: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The station index whose visible label contains `(px, py)` (with `pad` px margin), or -1. */
+export function pickLabel(labels: readonly LabelBox[], px: number, py: number, pad = 4): number {
+  for (const b of labels) {
+    if (px >= b.x - pad && px <= b.x + b.width + pad && py >= b.y - pad && py <= b.y + b.height + pad) return b.index;
+  }
+  return -1;
+}

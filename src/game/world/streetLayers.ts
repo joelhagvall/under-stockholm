@@ -25,6 +25,13 @@ export function hasStreetFile(key: string): boolean {
   return key in fileUrls();
 }
 
+/** Fetches the street file for `key`: the file, or false where there is none or it cannot be had (offline, refused). */
+export function fetchStreetFile(key: string): Promise<StreetFile | false> {
+  const url = fileUrls()[key];
+  if (!url) return Promise.resolve(false);
+  return fetch(url).then((r) => (r.ok ? r.json() : false)).catch(() => false);
+}
+
 /**
  * The real city round each street, built when the player comes near (a lazy build in `World`): each street's file
  * fetched the first time it is wanted, used for one build and let go, and fetched again (from the browser's cache)
@@ -40,14 +47,13 @@ export class StreetLayers {
   ready(key: string): boolean {
     const known = this.files.get(key);
     if (known !== undefined) return known !== null;
-    const url = fileUrls()[key];
-    if (!url) {
+    if (!hasStreetFile(key)) {
       this.files.set(key, false);
       return true;
     }
     this.files.set(key, null);
     // Offline or refused: the square stands on its own, rather than a build that never comes.
-    fetch(url).then((r) => (r.ok ? r.json() : false)).catch(() => false).then((f: StreetFile | false) => this.files.set(key, f));
+    void fetchStreetFile(key).then((f) => this.files.set(key, f));
     return false;
   }
 

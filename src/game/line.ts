@@ -92,8 +92,11 @@ export interface HallDef {
    * beyond it, as at most suburban stations (`end` is still the way they climb back).
    */
   down?: boolean;
-  /** Which side of the tracks a hall under them has its stairs up on (1: +z, 2: -z), whichever track runs there. */
-  beside?: 1 | 2;
+  /**
+   * Which side of the tracks a hall under them has its stairs up on (1: +z, 2: -z), whichever track runs there; or
+   * both, as out of a passage under the whole station (Uppsala's Centralpassagen), the main way out on +z.
+   */
+  beside?: 1 | 2 | 'both';
   /** Meters of level passage from the top of the escalators to the hall, where the real walk is long. */
   corridor?: number;
   /** An inclined lift, a snedbanehiss, running beside the escalators. */

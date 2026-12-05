@@ -100,6 +100,9 @@ export function streetFrame({ hx, hallY, e, door, osm = false }: StreetAt) {
  * hall's stairs, and the square starts at the hall's end wall, `door` naming the station over it. `hall` is 0 for a
  * station's main hall and 1 for its second. With `osm` the real city stands round the square (see above).
  */
+/** A station's name on a sign at its way in: after the metro's T, and plain at the commuter trains, whose J is on the post. */
+export const signName = (mark: 'T' | 'J', name: string): string => (mark === 'T' ? `T  ${name}` : name);
+
 export function buildStreet(s: Section, physics: Physics, index: number, exits: string, hx: number, hallY: number, e: 1 | -1, door: string | null = null, hall = 0, osm = false, mark: 'T' | 'J' = 'T'): Street {
   const { square: SQ, road: R } = STREET;
   // The paving stops at the kerbs, whose tops lie level with it: two faces in one plane flicker.
@@ -279,7 +282,7 @@ export function buildStreet(s: Section, physics: Physics, index: number, exits: 
     box(s.lit, f0, f1 + 0.25, G + h, G + h + 0.4, -SQ.halfW, SQ.halfW, mix(plaster, rgb(0xf0ece2), 0.5), false, ['ny']);
     windowsOn(k, 'a1', f1, 0.04, -SQ.halfW, SQ.halfW, h);
     // The station's name over the door, as on SL's entrances.
-    const over = textSign(`${mark}  ${door}`, 1024, 128, '#1e5ab4', '#ffffff');
+    const over = textSign(signName(mark, door), 1024, 128, '#1e5ab4', '#ffffff');
     place(s, over, 4.6, 0.58, new Vector3(X(f1 + 0.03), top + 0.45, 0), new Vector3(e, 0, 0));
     // Among the real city the hall is a building of its own over the tracks: its sides and back plastered like its
     // front, a tin roof over them, and the ground below it out of sight.

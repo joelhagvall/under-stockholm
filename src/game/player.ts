@@ -1,6 +1,7 @@
 import type RAPIER from '@dimforge/rapier3d';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { RIDE_LAYOUT } from './layout';
+import { JumpTiming } from './feel';
 import { rideMotion } from './journey';
 import type { Seat } from './journey';
 import type { Physics } from './physics';
@@ -27,7 +28,7 @@ export class Player {
   enabled = false;
   private vy = 0;
   private grounded = false;
-  private jumpQueued = false;
+  private readonly jumpTiming = new JumpTiming();
   private readonly keys = new Set<string>();
   private touchForward = 0;
   private touchSide = 0;
@@ -53,6 +54,10 @@ export class Player {
   driveEye: Vector3 | null = null;
   /** Velocity from outside, e.g. a crowd pressing in. It goes through the controller, so walls still stop it. */
   readonly push = new Vector3();
+  /** Desired horizontal velocity from player input before collision (used by closing-door boarding grace). */
+  readonly intent = new Vector3();
+  /** Whether camera shake, lurch and ride sway are enabled (mirrors the motion toggle). */
+  motion = true;
   /** Walking speed factor, lowered while wading through a crowd. */
   pace = 1;
   private lurchAmount = 0;
@@ -66,7 +71,7 @@ export class Player {
     this.seated = true;
     this.seatYaw = seat.yaw;
     this.seatOffsetZ = seat.z;
-    this.jumpQueued = false;
+    this.jumpTiming.reset();
   }
 
   /** The seat's offset from the aisle, while seated. */
@@ -77,7 +82,7 @@ export class Player {
   stand(): void {
     this.seated = false;
     this.seatOffsetZ = 0;
-    this.jumpQueued = false;
+    this.jumpTiming.reset();
   }
 
   setRide(distance: number, speed: number, acceleration: number, enabled: boolean): void {
@@ -113,7 +118,7 @@ export class Player {
       if (e.target instanceof HTMLElement && e.target.closest('button, input, select, textarea, a')) return;
       this.keys.add(e.code);
       if (e.code === settings.key('jump') && !e.repeat) {
-        this.jumpQueued = true;
+        this.jumpTiming.queue();
         e.preventDefault();
       }
     });
@@ -153,12 +158,14 @@ export class Player {
     this.padRunning = running;
   }
 
-  jump(): void { if (this.enabled) this.jumpQueued = true; }
+  jump(): void { if (this.enabled) this.jumpTiming.queue(); }
 
   resetInput(): void {
     this.keys.clear();
     this.touchForward = this.touchSide = this.padForward = this.padSide = 0;
-    this.touchRunning = this.padRunning = this.jumpQueued = false;
+    this.touchRunning = this.padRunning = false;
+    this.jumpTiming.reset();
+    this.intent.set(0, 0, 0);
   }
 
   teleport(feet: Vector3, yaw?: number): void {
@@ -171,6 +178,8 @@ export class Player {
       this.pitch = 0;
     }
     this.vy = 0;
+    this.grounded = false;
+    this.intent.set(0, 0, 0);
     this.collider.setTranslation({ x: feet.x, y: feet.y + CENTER, z: feet.z });
   }
 
@@ -203,10 +212,12 @@ export class Player {
       const magnitude = Math.min(1, move.length());
       if (magnitude > 0) move.normalize().multiplyScalar(magnitude * (this.isRunning ? RUN : WALK) * this.pace);
     }
+    this.intent.copy(move);
     const walking = move.lengthSq() > 0;
-    if (this.enabled && !this.seated && !this.driveEye) move.add(this.push);
+    const canJump = this.enabled && !this.seated && !this.driveEye;
+    if (canJump) move.add(this.push);
 
-    if (this.jumpQueued && this.grounded && this.enabled && !this.seated && !this.driveEye) {
+    if (this.jumpTiming.step(dt, this.grounded, canJump)) {
       this.vy = JUMP;
       this.grounded = false;
     } else {
@@ -214,7 +225,6 @@ export class Player {
       // dead about once a second. Snapping to the ground keeps the feet on stairs and slopes going down.
       this.vy = this.grounded ? 0 : this.vy - GRAVITY * dt;
     }
-    this.jumpQueued = false;
     const desired = { x: move.x * dt, y: this.vy * dt, z: move.z * dt };
     this.controller.computeColliderMovement(this.collider, desired);
     const m = this.controller.computedMovement();
@@ -229,17 +239,25 @@ export class Player {
     this.running = this.isRunning;
 
     this.bob = walking && this.grounded ? this.bob + dt * (this.running ? 15 : 11) : this.bob * 0.9;
-    const bobY = Math.sin(this.bob) * 0.035;
     const blend = 1 - Math.exp(-dt * 9);
     this.eyeHeight += ((this.seated ? RIDE_LAYOUT.seatedEye : EYE) * this.eyeScale - this.eyeHeight) * blend;
     this.cameraSeatZ += (this.seatOffsetZ - this.cameraSeatZ) * blend;
+    this.applyCamera(dt, Math.sin(this.bob) * 0.035);
+  }
+
+  /** Keeps camera shake alive during a hitstop freeze without advancing movement. */
+  tremor(dt: number): void {
+    this.applyCamera(dt, Math.sin(this.bob) * 0.035);
+  }
+
+  private applyCamera(dt: number, bobY: number): void {
     const motion = rideMotion(this.ride.distance, this.ride.speed, this.ride.acceleration, this.yaw, this.ride.enabled);
     this.shakeTime += dt;
     this.shake *= Math.exp(-dt * 5);
-    const shake = this.ride.enabled ? this.shake : 0;
+    const shake = this.motion ? this.shake : 0;
     const jitter = shake * (Math.sin(this.shakeTime * 47) + Math.sin(this.shakeTime * 31) * 0.6);
     this.lurchAmount *= Math.exp(-dt * 3.5);
-    const lurch = this.lurchAmount * Math.sin(this.shakeTime * 8);
+    const lurch = this.motion ? this.lurchAmount * Math.sin(this.shakeTime * 8) : 0;
     if (this.driveEye) this.camera.position.copy(this.driveEye).y += motion.y;
     else this.camera.position.set(this.feet.x, this.feet.y + this.eyeHeight + bobY + motion.y + jitter * 0.012, this.feet.z + this.cameraSeatZ);
     this.camera.rotation.set(this.pitch + motion.pitch + lurch * 0.03, this.yaw, motion.roll + jitter * 0.01 + lurch * 0.07);

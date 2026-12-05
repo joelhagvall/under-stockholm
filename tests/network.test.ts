@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { CONNECTORS, NETWORK } from '../src/game/line';
 import { LINES } from '../src/landing/lines';
 import { GEO, project, SHARED_DEPTH, WATER } from '../src/network/geo';
-import { allRoutes, alongTrack, depthOf, LINE_POINTS, linePoints, STATIONS, trainPoint } from '../src/network/data';
+import { allRoutes, alongTrack, depthOf, fogDensity, LINE_POINTS, linePoints, NET_CAMERA, pickLabel, STATIONS, trainPoint } from '../src/network/data';
 import { decodeTerrain, extent, groundOf, type TerrainFile } from '../src/network/terrain';
 
 test('every station of every line has a place, and nothing else does', () => {
@@ -157,4 +157,31 @@ test('the commuter trains are one to the player, whatever lines the model splits
     expect(html, page).not.toContain('Pendeltåg 48');
     expect(html, page).not.toContain('Commuter 48');
   }
+});
+
+test('the 3D network camera and fog reach every station including Uppsala C and Nynäshamn', () => {
+  const unit = 100;
+  const maxOriginDist = Math.max(...STATIONS.map((s) => Math.hypot(s.geo.east, s.geo.north) / unit));
+  // Zoomed out to maxDistance over T-Centralen, every station stays well inside the far plane and visible through fog.
+  const worstDistance = Math.hypot(NET_CAMERA.maxDistance, maxOriginDist);
+  expect(worstDistance).toBeLessThan(NET_CAMERA.far * 0.75);
+  const densityAtMax = fogDensity(NET_CAMERA.maxDistance);
+  const visibilityAtMax = Math.exp(-((densityAtMax * worstDistance) ** 2));
+  expect(visibilityAtMax).toBeGreaterThan(0.45);
+  // From the default Stockholm overview (~243 units), Uppsala C stays visible instead of blacking out.
+  const uppsala = STATIONS.find((s) => s.name === 'Uppsala C')!;
+  const distFromStart = Math.hypot(uppsala.geo.east / unit - (-40), 0 - 150, -uppsala.geo.north / unit - 185);
+  expect(Math.exp(-((fogDensity(243) * distFromStart) ** 2))).toBeGreaterThan(0.25);
+});
+
+test('pickLabel hits visible station labels including their padding and ignores misses', () => {
+  const boxes = [
+    { index: 10, x: 100, y: 50, width: 64, height: 16 },
+    { index: 42, x: 220, y: 120, width: 80, height: 16 },
+  ];
+  expect(pickLabel(boxes, 130, 58)).toBe(10);
+  expect(pickLabel(boxes, 98, 50)).toBe(10);
+  expect(pickLabel(boxes, 260, 128)).toBe(42);
+  expect(pickLabel(boxes, 50, 50)).toBe(-1);
+  expect(pickLabel([], 130, 58)).toBe(-1);
 });

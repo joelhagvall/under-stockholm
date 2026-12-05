@@ -34,6 +34,9 @@ let forced: Cut | null = null;
 export function forceCut(start: number, seconds = 150): void {
   forced = { start, end: start + seconds };
 }
+export function clearForcedCut(): void {
+  forced = null;
+}
 
 const byDay = new Map<number, Cut | null>();
 function cutFor(epoch: number): Cut | null {

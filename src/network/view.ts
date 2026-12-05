@@ -15,7 +15,7 @@ import { realTrainsAvailable } from '../game/sl';
 import { LINES, type LandingLine } from '../landing/lines';
 import { fetchSightings, RealTrains } from '../landing/realTrains';
 import { gameTrains, layout, ROUTE_STATIONS, type MapTrain } from '../landing/trains';
-import { allRoutes, alongTrack, blend, depthOf, FLAT, lerp, linePoints, placeTrain, silverTrain, stationsOf, trainPoint, type Ground, type LinePoints, type NetPoint, type Relief } from './data';
+import { allRoutes, alongTrack, blend, depthOf, FLAT, fogDensity, lerp, linePoints, NET_CAMERA, pickLabel, placeTrain, silverTrain, stationsOf, trainPoint, type Ground, type LabelBox, type LinePoints, type NetPoint, type Relief } from './data';
 import { dayOf, posterFile, renderPoster, type ExposureDay, type ExposureView } from './exposure';
 import { cityGeometry, groundGeometry, groundTexture, section, sectionGeometry, type CityTile } from './surface';
 import { decodeTerrain, groundOf, type Terrain, type TerrainFile } from './terrain';
@@ -239,16 +239,17 @@ export async function mountNetwork(root: HTMLElement, options: NetworkOptions): 
   renderer.localClippingEnabled = true;
   const scene = new Scene();
   scene.background = new Color('#04060a');
-  scene.fog = new FogExp2('#04060a', 0.0028);
-  const camera = new PerspectiveCamera(50, 1, 0.1, 2000);
+  const fog = new FogExp2('#04060a', fogDensity(240));
+  scene.fog = fog;
+  const camera = new PerspectiveCamera(50, 1, 0.1, NET_CAMERA.far);
   camera.position.set(-40, 150, 185);
   const controls = new OrbitControls(camera, canvas);
   controls.target.set(-10, -4, 0);
   controls.enableDamping = !still;
   // The arrow keys move the view once the canvas has focus.
   controls.listenToKeyEvents(canvas);
-  controls.maxDistance = 520;
-  controls.minDistance = 3;
+  controls.maxDistance = NET_CAMERA.maxDistance;
+  controls.minDistance = NET_CAMERA.minDistance;
   controls.maxPolarAngle = Math.PI * 0.62;
   controls.update();
 
@@ -261,8 +262,8 @@ export async function mountNetwork(root: HTMLElement, options: NetworkOptions): 
     const d = camera.position.distanceTo(controls.target);
     return Math.min(STRETCH_FAR, Math.max(STRETCH_NEAR, STRETCH_NEAR * (d / 10) ** (Math.log(STRETCH_FAR / STRETCH_NEAR) / Math.log(30))));
   };
-  /** How big the tubes, stations and trains are drawn: smaller close by, where they would hide the city. */
-  const girth = () => Math.min(1, Math.max(0.15, camera.position.distanceTo(controls.target) / 200));
+  /** How big the tubes, stations and trains are drawn: smaller close by, larger when zoomed out over the county. */
+  const girth = () => Math.min(2.2, Math.max(0.15, camera.position.distanceTo(controls.target) / 200));
   let size = girth();
   const toScene = (p: NetPoint, out = new Vector3()) => out.set(p.east / UNIT, (p.y * stretch) / UNIT, -p.north / UNIT);
 
@@ -731,13 +732,16 @@ export async function mountNetwork(root: HTMLElement, options: NetworkOptions): 
     } catch { /* Cancelled. */ }
   }));
 
-  // Pointing and clicking: a station's name on hover, a click to go down there.
+  // Pointing and clicking: a station's name on hover, a click on its dot or visible label to go down there.
   const raycaster = new Raycaster();
   const pointer = new Vector2();
+  const placedLabels: LabelBox[] = [];
   let downAt: { x: number; y: number } | null = null;
   const pick = (e: PointerEvent): number => {
     const rect = canvas.getBoundingClientRect();
-    pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    pointer.set((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
     // Stations are small: test against a generous sphere around each.
     let best = -1;
@@ -748,7 +752,8 @@ export async function mountNetwork(root: HTMLElement, options: NetworkOptions): 
       const reach = (1.6 + camera.position.distanceTo(p) * 0.012) ** 2;
       if (d < reach && d < bestD) { bestD = d; best = i; }
     });
-    return best;
+    if (best >= 0) return best;
+    return pickLabel(placedLabels, px, py);
   };
   /** The firefly under the pointer, by id, or null. */
   const pickGhost = (e: PointerEvent): number | null => {
@@ -891,6 +896,7 @@ export async function mountNetwork(root: HTMLElement, options: NetworkOptions): 
       if (Math.abs(offset) < 2) { offset = 0; mode = 'live'; }
     }
     const time = now() + offset;
+    fog.density = fogDensity(camera.position.distanceTo(controls.target));
     const wanted = stretchWanted();
     size = girth();
     stretch += (wanted - stretch) * Math.min(1, dt * 5);
@@ -1044,7 +1050,8 @@ export async function mountNetwork(root: HTMLElement, options: NetworkOptions): 
     // Labels, the hovered one first, then the interchanges and ends, each left out where it would cover another.
     const w = viewW;
     const h = viewH;
-    const placed: Array<[number, number, number]> = [];
+    placedLabels.length = 0;
+    const labelHeight = 16;
     for (const i of labelOrder) {
       const el = labels[i];
       v.copy(stationPos[i]).project(camera);
@@ -1052,12 +1059,13 @@ export async function mountNetwork(root: HTMLElement, options: NetworkOptions): 
       const x = ((v.x + 1) / 2) * w + 8;
       const y = ((1 - v.y) / 2) * h - 8;
       const width = labelWidth[i] + (near || i === hovered ? depthWidth[i] : 0);
-      let show = v.z < 1 && (always.has(i) || near || i === hovered);
+      const onScreen = v.z < 1 && x + width > 0 && x < w && y + labelHeight > 0 && y < h;
+      let show = onScreen && (always.has(i) || near || i === hovered);
       el.classList.toggle('is-near', near || i === hovered);
-      if (show && i !== hovered) show = !placed.some(([px, py, pw]) => Math.abs(py - y) < 15 && x < px + pw && px < x + width);
+      if (show && i !== hovered) show = !placedLabels.some((b) => Math.abs(b.y - y) < 15 && x < b.x + b.width && b.x < x + width);
       el.classList.toggle('is-on', show);
       if (!show) continue;
-      placed.push([x, y, width]);
+      placedLabels.push({ index: i, x, y, width, height: labelHeight });
       el.style.transform = `translate(${x}px, ${y}px)`;
     }
 
@@ -1114,6 +1122,12 @@ export async function mountNetwork(root: HTMLElement, options: NetworkOptions): 
         const p = new Vector3().copy(stationPos[STATIONS.findIndex((st) => st.name === name)]).project(camera);
         return { x: ((p.x + 1) / 2) * viewW, y: ((1 - p.y) / 2) * viewH };
       },
+      /** The screen box of a station's visible label, or null when not shown. */
+      label(name: string) {
+        const idx = STATIONS.findIndex((st) => st.name === name);
+        return placedLabels.find((b) => b.index === idx) ?? null;
+      },
+      fog,
     };
   }
 

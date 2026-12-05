@@ -1,14 +1,18 @@
 import { afterAll, afterEach, expect, setSystemTime, test } from 'bun:test';
 import { TIMETABLE_ROUTES, type Timetable } from '../server/gtfs';
-import { gtfsDepartures, type StaticTry, type TimetableStore } from '../server/gtfsFeed';
+import { gtfsDepartures, type GtfsOptions, type StaticTry, type TimetableStore } from '../server/gtfsFeed';
 
 const realFetch = globalThis.fetch;
-afterEach(() => { globalThis.fetch = realFetch; });
+const background = new Set<Promise<unknown>>();
+const waitUntil = (task: Promise<unknown>) => { background.add(task); void task.finally(() => background.delete(task)); };
+const settle = async () => { while (background.size) await Promise.all([...background]); };
+const open = (store: TimetableStore, options: GtfsOptions = {}) => gtfsDepartures(keys, store, () => {}, { waitUntil, ...options });
+
+afterEach(async () => { await settle(); globalThis.fetch = realFetch; });
 afterAll(() => { setSystemTime(); });
 
 const HOUR = 60 * 60 * 1000;
 const keys = { realtime: 'rt', static: 'static' };
-const tick = () => new Promise((r) => setTimeout(r, 1));
 
 /** A store in memory, as the Durable Object's storage outlives the object. */
 function memoryStore(): TimetableStore {
@@ -37,11 +41,11 @@ test('a month of failed timetable downloads stays inside the static quota of 250
   let clock = Date.UTC(2026, 9, 1);
   // Players ask every 15 s; the object sleeps and wakes again (a fresh closure on the same storage) every hour.
   for (let hour = 0; hour < 31 * 24; hour++) {
-    const sl = gtfsDepartures(keys, store, () => {});
+    const sl = open(store);
     for (let i = 0; i < 4; i++) {
       setSystemTime(new Date(clock));
       expect(await sl()).toBeNull();
-      await tick();
+      await settle();
       clock += 15 * 60 * 1000;
     }
   }
@@ -56,12 +60,12 @@ test('a restart keeps the pause instead of downloading again at once', async () 
   const calls = failingStatic();
   const store = memoryStore();
   setSystemTime(new Date(Date.UTC(2026, 9, 1)));
-  await gtfsDepartures(keys, store, () => {})();
-  await tick();
+  await open(store)();
+  await settle();
   expect(calls.length).toBe(1);
   setSystemTime(new Date(Date.UTC(2026, 9, 1) + 10 * 60 * 1000));
-  await gtfsDepartures(keys, store, () => {})();
-  await tick();
+  await open(store)();
+  await settle();
   expect(calls.length).toBe(1);
 });
 
@@ -69,12 +73,23 @@ test('the status says what the store holds and how the downloads went, without s
   const calls = failingStatic();
   const store = memoryStore();
   setSystemTime(new Date(Date.UTC(2026, 9, 1)));
-  expect(await gtfsDepartures(keys, store, () => {}).status()).toEqual({ version: null, fetched: null, tried: null, failures: 0, loading: false });
+  expect(await open(store).status()).toEqual({ version: null, fetched: null, tried: null, failures: 0, loading: false });
   expect(calls.length).toBe(0);
-  const sl = gtfsDepartures(keys, store, () => {});
-  await sl();
-  expect((await sl.status()).loading).toBe(true);
-  await tick();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const innerFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    await gate;
+    return innerFetch(input, init);
+  }) as typeof fetch;
+  const sl = open(store);
+  try {
+    await sl();
+    expect((await sl.status()).loading).toBe(true);
+  } finally {
+    release();
+  }
+  await settle();
   expect(await sl.status()).toEqual({ version: null, fetched: null, tried: Date.UTC(2026, 9, 1), failures: 1, loading: false });
 });
 
@@ -87,12 +102,12 @@ test('an old timetable is used for as long as it has trips today, whatever a fai
   globalThis.fetch = (async (input: RequestInfo | URL) => String(input).includes('TripUpdates') ? new Response(new Uint8Array()) : failing(input)) as typeof fetch;
   // Thirteen days after it came, a day it still runs: served, while a new one is tried for.
   setSystemTime(new Date(Date.UTC(2026, 9, 14, 10)));
-  expect(await gtfsDepartures(keys, store, () => {})()).not.toBeNull();
-  await tick();
+  expect(await open(store)()).not.toBeNull();
+  await settle();
   expect(calls.length).toBe(1);
   // The day after its last: none.
   setSystemTime(new Date(Date.UTC(2026, 9, 15, 10)));
-  expect(await gtfsDepartures(keys, store, () => {})()).toBeNull();
+  expect(await open(store)()).toBeNull();
 });
 
 test('a relay told to download less often keeps a day-old timetable without asking', async () => {
@@ -102,11 +117,11 @@ test('a relay told to download less often keeps a day-old timetable without aski
   const failing = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => String(input).includes('TripUpdates') ? new Response(new Uint8Array()) : failing(input)) as typeof fetch;
   setSystemTime(new Date(Date.UTC(2026, 9, 2, 12)));
-  await gtfsDepartures(keys, store, () => {}, { every: 7 * 24 * HOUR })();
-  await tick();
+  await open(store, { every: 7 * 24 * HOUR })();
+  await settle();
   expect(calls.length).toBe(0);
-  await gtfsDepartures(keys, store, () => {})();
-  await tick();
+  await open(store)();
+  await settle();
   expect(calls.length).toBe(1);
 });
 
@@ -118,8 +133,8 @@ test('a stored timetable built for an older set of routes is refreshed at once w
   globalThis.fetch = (async (input: RequestInfo | URL) => String(input).includes('TripUpdates') ? new Response(new Uint8Array()) : failing(input)) as typeof fetch;
   setSystemTime(new Date(Date.UTC(2026, 9, 1, 11)));
   // Fresh by age, but missing newly added routes: existing trips still serve while a fresh download starts.
-  expect(await gtfsDepartures(keys, store, () => {}, { every: 7 * 24 * HOUR })()).not.toBeNull();
-  await tick();
+  expect(await open(store, { every: 7 * 24 * HOUR })()).not.toBeNull();
+  await settle();
   expect(calls.length).toBe(1);
 });
 
@@ -131,8 +146,8 @@ test('the first failed download of a row is told, and so is the one that ends it
   let clock = Date.UTC(2026, 9, 1);
   for (let i = 0; i < 3; i++) {
     setSystemTime(new Date(clock));
-    await gtfsDepartures(keys, store, () => {}, { alert })();
-    await tick();
+    await open(store, { alert })();
+    await settle();
     clock += 7 * HOUR;
   }
   expect(told).toEqual(['Under Stockholm: SL timetable download failed']);
@@ -149,8 +164,8 @@ test('a row of failed downloads is told again once the timetable in has two serv
   // Every 7 h from the 2nd to the 10th: the first failure is told, then the first with two days or fewer left (the 8th).
   for (let clock = Date.UTC(2026, 9, 2, 10); clock < Date.UTC(2026, 9, 10, 20); clock += 7 * HOUR) {
     setSystemTime(new Date(clock));
-    await gtfsDepartures(keys, store, () => {}, { alert })();
-    await tick();
+    await open(store, { alert })();
+    await settle();
   }
   expect(calls.length).toBeGreaterThan(20);
   expect(told.length).toBe(2);

@@ -12,6 +12,7 @@ import { buildBridge } from '../src/game/world/city';
 import { escalatorSteps } from '../src/game/world/escalator';
 import { Section } from '../src/game/world/section';
 import { archProfile, extrudeRock } from '../src/game/world/shapes';
+import { buildStation } from '../src/game/world/station';
 
 function triCount(mesh: { geometry: { index: { count: number } | null; getAttribute(name: string): { count: number } } }): number {
   return (mesh.geometry.index ? mesh.geometry.index.count : mesh.geometry.getAttribute('position').count) / 3;
@@ -125,6 +126,44 @@ test('train models stay within exterior, interior and glass triangle budgets', (
       expect(interiorTris, `${variant} interior triangles`).toBeLessThanOrEqual(32_000);
       expect(glassTris, `${variant} glass triangles`).toBeLessThanOrEqual(600);
     }
+  } finally {
+    if (prev === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document?: unknown }).document = prev;
+  }
+});
+
+test('dry-pass station build allocates zero meshes and full underground station stays within mesh budget', () => {
+  const noop = () => {};
+  const makeCtx = () => {
+    const state: Record<string, unknown> = { font: '16px sans-serif', fillStyle: '#000', strokeStyle: '#000', textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, globalAlpha: 1 };
+    return new Proxy(state, {
+      get(target, prop: string) {
+        if (prop in target) return target[prop];
+        if (prop === 'measureText') return (s: string) => ({ width: String(s).length * 8 });
+        if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop: noop });
+        if (prop === 'createImageData' || prop === 'getImageData') return (_a: number, _b: number, w = 1, h = 1) => ({ data: new Uint8ClampedArray(Math.max(1, w * h * 4)) });
+        return noop;
+      },
+      set(target, prop: string, val) { target[prop] = val; return true; },
+    });
+  };
+  const prev = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 256, height: 128, getContext: () => makeCtx() }),
+  };
+  const countMeshes = (root: { traverse(fn: (o: unknown) => void): void }) => {
+    let n = 0;
+    root.traverse((o) => { if ((o as { isMesh?: boolean }).isMesh) n++; });
+    return n;
+  };
+  try {
+    const dry = withoutSigns(() => buildStation(new Physics(), NETWORK, 0, 0, [-1, 1], null, true));
+    expect(countMeshes(dry.group)).toBe(0);
+    for (const g of dry.extra) expect(countMeshes(g)).toBe(0);
+
+    const built = buildStation(new Physics(), NETWORK, 0, 0, [-1, 1], null, false);
+    expect(countMeshes(built.group)).toBeGreaterThan(0);
+    expect(countMeshes(built.group)).toBeLessThanOrEqual(65);
   } finally {
     if (prev === undefined) delete (globalThis as { document?: unknown }).document;
     else (globalThis as { document?: unknown }).document = prev;

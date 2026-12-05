@@ -63,6 +63,8 @@ export interface GtfsOptions {
    * timetable in WARN_DAYS or fewer service days, and that one came in again.
    */
   alert?: (title: string, text: string) => void;
+  /** Keeps a background static timetable download alive after the triggering request finishes (Cloudflare Workers ctx.waitUntil). */
+  waitUntil?: (task: Promise<unknown>) => void;
 }
 
 /** The last service day a timetable has trips on, YYYY-MM-DD. */
@@ -75,7 +77,7 @@ const lastDay = (timetable: Timetable) => {
  * Every station's departures from GTFS, or null until a timetable is in (the feed is unavailable until then), and
  * again once it has no trips today.
  */
-export function gtfsDepartures(keys: GtfsKeys, store: TimetableStore, log: (message: string) => void, { every = STATIC_EVERY, alert }: GtfsOptions = {}): GtfsFeed {
+export function gtfsDepartures(keys: GtfsKeys, store: TimetableStore, log: (message: string) => void, { every = STATIC_EVERY, alert, waitUntil }: GtfsOptions = {}): GtfsFeed {
   let timetable: Timetable | null = null;
   let stored: Promise<void> | null = null;
   let tried: StaticTry = { at: 0, failures: 0 };
@@ -109,6 +111,7 @@ export function gtfsDepartures(keys: GtfsKeys, store: TimetableStore, log: (mess
         const held = timetable ? `The one in (export ${timetable.version}) has trips until ${lastDay(timetable)}, and then every line keeps to the timetable.` : 'There is none in, so every line keeps to the timetable.';
         alert?.('Under Stockholm: SL timetable download failed', `${reason}. ${held} Tried again within ${Math.round(staticPause(1) / 60_000)} min, doubling to ${STATIC_PAUSE_MAX / 3_600_000} h.`);
       }).finally(() => { loading = null; });
+      waitUntil?.(loading);
     }
     return timetable && runsToday(timetable, now / 1000) ? timetable : null;
   }

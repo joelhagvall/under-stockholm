@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { stockholmEpoch } from '../src/game/clock';
-import { COAST, cutClock, cutOn, cutRate, forceCut, powerOut } from '../src/game/powerCut';
+import { clearForcedCut, COAST, cutClock, cutOn, cutRate, forceCut, powerOut } from '../src/game/powerCut';
 
 test('a couple of cuts a year, by day and a few minutes long', () => {
   let cuts = 0;
@@ -36,4 +36,13 @@ test('the clock runs down, stands, winds up and catches up without a jump', () =
   }
   // Back on time in the end.
   expect(cutClock(start + 300 + COAST + 300 / 0.08 + 10)).toBe(start + 300 + COAST + 300 / 0.08 + 10);
+});
+
+test('clearForcedCut restores normal clock and does not leak between tests', () => {
+  const start = stockholmEpoch(2031, 6, 15, 12);
+  forceCut(start, 300);
+  expect(powerOut(start + 60)).not.toBeNull();
+  clearForcedCut();
+  expect(powerOut(start + 60)).toBeNull();
+  expect(cutClock(start + 60)).toBe(start + 60);
 });

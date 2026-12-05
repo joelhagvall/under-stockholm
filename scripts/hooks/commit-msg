@@ -1,0 +1,8 @@
+#!/bin/sh
+# Reject forbidden Co-Authored-By / Claude-Session trailers in commit messages.
+msg_file="$1"
+[ -f "$msg_file" ] || exit 0
+if grep -Eiq '^[[:space:]]*(Co-Authored-By|Claude-Session)[[:space:]]*:' "$msg_file"; then
+  echo "Blocked: commit messages must not contain Co-Authored-By or Claude-Session trailers." >&2
+  exit 1
+fi

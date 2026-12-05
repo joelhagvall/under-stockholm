@@ -74,7 +74,8 @@ export const OPEN_ROOFS: Record<string, CanopyDef> = {
   // of the station's own over part of the platform, the hall at one end; the small stations south of Västerhaninge and
   // on the way to Gnesta have no roof at all, only lamp posts and glass shelters. Farsta strand's is in its entry, as
   // the green line's station of that name has its own here.
-  'Uppsala C': { roof: 'flat', cover: [0, 0.8], under: 0xb8bcbe, eaves: 0x2a2e32, posts: 0x2a2e32, floor: 0x8a8a86, building: 0xd8c8a0 },
+  // Uppsala's of 2010: a timber ceiling under a flat roof on grey steel columns.
+  'Uppsala C': { roof: 'flat', cover: [0, 0.8], under: 0xb07a48, eaves: 0x2a2e32, posts: 0x6e7378, floor: 0x8a8a86, building: 0xd8c8a0 },
   Knivsta: { roof: 'flat', cover: [0.3, 0.6], under: 0x9a8a70, eaves: 0x3a3a3a, posts: 0x3a3a3a, floor: 0x8c8c88, building: 0xe0c060 },
   Märsta: { roof: 'flat', cover: [0, 0.5], under: 0xd0d4d6, eaves: 0x2f6a72, posts: 0x2f6a72, floor: 0x8a8a86, building: 0x4a8aa0 },
   Rosersberg: { roof: 'flat', cover: [0.3, 0.6], under: 0xb0b4b6, eaves: 0x1e3a6a, posts: 0x1e3a6a, floor: 0x8c8c88, building: 0x4a8a5a },

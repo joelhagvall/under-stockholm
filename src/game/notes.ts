@@ -13,6 +13,7 @@ import { cleanNote } from './notePhrases';
 
 const LOCAL_KEY = 'under-stockholm:notes';
 const PAPERS = ['#fff7b0', '#ffffff', '#cfe8ff', '#ffd6d6', '#d9f5d0', '#ffe3b8'];
+const POST_TIMEOUT_MS = 8_000;
 
 export interface SharedNote { id: number; text: string; at: number }
 
@@ -22,11 +23,20 @@ export function notesUrl(): string | null {
   return base ? `${base}/notes` : null;
 }
 
-class SharedNotes {
+export class SharedNotes {
   private notes: SharedNote[] = [];
   private sign: CanvasSign | null = null;
   private fetched = 0;
-  private readonly url = typeof location === 'undefined' ? null : notesUrl();
+  private readonly url: string | null;
+
+  constructor(url?: string | null) {
+    this.url = url !== undefined ? url : (typeof location === 'undefined' ? null : notesUrl());
+  }
+
+  /** Currently displayed notes, newest first. */
+  current(): readonly SharedNote[] {
+    return this.notes;
+  }
 
   /** The board's texture, shared by every staff room. */
   board(): CanvasSign {
@@ -49,25 +59,48 @@ class SharedNotes {
     }).catch(() => { /* Keep what is up. */ });
   }
 
-  /** Puts up a note. Returns a caption for how it went. */
+  /** Puts up a note optimistically, reconciling from the POST response and rolling back on failure. */
   async post(raw: string): Promise<string> {
     const note = cleanNote(raw);
     if (!note) return text.notes.refused;
+    const now = Date.now();
+    const pending: SharedNote = { id: now, text: note, at: now };
     if (!this.url) {
-      this.notes = [{ id: Date.now(), text: note, at: Date.now() }, ...this.notes].slice(0, 12);
+      this.notes = [pending, ...this.notes].slice(0, 12);
       try { localStorage.setItem(LOCAL_KEY, JSON.stringify(this.notes)); } catch { /* Session only. */ }
       this.draw();
       return text.notes.local;
     }
+    const previous = this.notes;
+    this.notes = [pending, ...previous].slice(0, 12);
+    this.draw();
+    const rollback = (caption: string) => {
+      this.notes = previous;
+      this.draw();
+      return caption;
+    };
     try {
-      const r = await fetch(this.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: note }) });
-      if (r.status === 429) return text.notes.slow;
-      if (!r.ok) return text.notes.refused;
-      this.fetched = 0;
-      this.refresh();
+      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(POST_TIMEOUT_MS)
+        : undefined;
+      const r = await fetch(this.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: note }),
+        signal,
+      });
+      if (r.status === 429) return rollback(text.notes.slow);
+      if (!r.ok) return rollback(text.notes.refused);
+      const body = (await r.json().catch(() => null)) as { note?: SharedNote } | null;
+      const saved = body?.note && cleanNote(body.note.text) ? body.note : null;
+      if (saved) {
+        this.notes = this.notes.map((n) => (n === pending ? saved : n));
+        this.draw();
+      }
+      this.fetched = Date.now();
       return text.notes.posted;
     } catch {
-      return text.notes.offline;
+      return rollback(text.notes.offline);
     }
   }
 
@@ -92,8 +125,8 @@ class SharedNotes {
         const x = 14 + col * 188, y = 52 + row * 152;
         ctx.save();
         ctx.translate(x + 85, y + 68);
-        ctx.rotate(((note.id * 37) % 9 - 4) * 0.01);
-        ctx.fillStyle = PAPERS[note.id % PAPERS.length];
+        ctx.rotate(((Math.abs(note.id) * 37) % 9 - 4) * 0.01);
+        ctx.fillStyle = PAPERS[Math.abs(note.id) % PAPERS.length];
         ctx.fillRect(-82, -64, 164, 132);
         ctx.fillStyle = '#c0392b';
         ctx.beginPath();

@@ -9,7 +9,12 @@ import type { Train } from '../src/game/train';
 import type { StationInfo } from '../src/game/world/station';
 
 // Her sign is painted on a canvas; the tests only need one to exist.
-const context = new Proxy({}, { get: (_, key) => (key === 'measureText' ? () => ({ width: 10 }) : () => {}), set: () => true });
+const context = new Proxy({}, {
+  get: (_, key) => (key === 'measureText' ? () => ({ width: 10 })
+    : key === 'createRadialGradient' || key === 'createLinearGradient' ? () => ({ addColorStop: () => {} })
+      : () => {}),
+  set: () => true,
+});
 (globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => context }) };
 
 // A deep station, as the blue line's T-Centralen is: its hall lies 21 m over the platform.

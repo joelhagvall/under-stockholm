@@ -31,6 +31,11 @@ export function relayUrl(): string | null {
 
 let relayDownUntil = 0;
 
+/** Clears the relay backoff timer (for tests). */
+export function resetRelayBackoff(): void {
+  relayDownUntil = 0;
+}
+
 /** Fetches `url`, giving up after a few seconds or when `signal` aborts. */
 export async function fetchWithTimeout(url: string, signal?: AbortSignal, ms = TIMEOUT): Promise<Response> {
   const controller = new AbortController();

@@ -24,7 +24,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { streetKey } from '../src/game/world/osmKey';
-import { colourOf, heightOf, LICENSE, osmKinds, overpass, packed, pause, roofOf, simplify, stationFrame, stationQuery, stations as allStations, writeJson, type Pt, type Station } from './osm-lib';
+import { colourOf, heightOf, LICENSE, osmKinds, overpass, packed, pause, roofOf, simplify, stationFrame, stationQuery, stations as allStations, writeJson, type El, type Pt, type Station } from './osm-lib';
 
 const OUT = 'src/game/world/osm/streets';
 /**
@@ -39,6 +39,12 @@ const OPEN = { x: 250, z: 300 };
 /** How far out along its way an exit may lie: further, and it is likely the next station's. */
 const EXIT_REACH = 280;
 const SIMPLIFY = 0.6;
+/**
+ * Stations in the middle of a town whose closest surroundings read as sparse to the density test (`urban`): the wide
+ * yard, the squares and the bus streets round a central station leave little built within 150 m, though the town is
+ * paved stone city all round.
+ */
+const TOWN_CENTRES = new Set(['commuter:Uppsala C']);
 
 /** Kinds of ground, as the game paints them. */
 const AREA = { grass: 0, wood: 1, water: 2, paved: 3, asphalt: 4, sand: 5 } as const;
@@ -238,12 +244,57 @@ async function entrancesOf(s: Station) {
   const bothEnds = own.some(({ p }) => p[0] < -30) && own.some(({ p }) => p[0] > 30);
   const entrances = (kinds.track === 'rail' && bothEnds ? own : all).map(({ p }) => p);
   found.set(`${s.line}:${s.name}`, entrances);
-  return { ...frame, entrances };
+  return { ...frame, entrances, rails: kinds.track === 'rail' ? yardTracks(first, frame.toGame) : [] };
+}
+
+/** How steeply across the tracks a piece of track may run and still be a track of the yard beside the line. */
+const YARD_SLOPE = 0.06;
+/** A platform of the yard reaches further than this from the line's middle: within it the game's own island and fences stand. */
+const YARD_CLEAR = 11;
+
+/**
+ * A railway station's other tracks, the yard beside the line the game builds: the pieces of every main-line track
+ * that run along the line (a track curving away is the line itself, bending where the game's runs straight, or a
+ * switch) and reach out past its fences. The game lays them beyond the fences only.
+ */
+function yardTracks(els: El[], toGame: (lat: number, lon: number) => Pt): Pt[][] {
+  const out: Pt[][] = [];
+  for (const w of els) {
+    if (w.type !== 'way' || w.tags?.railway !== 'rail' || !w.geometry) continue;
+    const g = w.geometry.map((p) => toGame(p.lat, p.lon));
+    let run: Pt[] = [];
+    const flush = () => {
+      if (run.length > 1 && run.some(([, z]) => Math.abs(z) > 10)) out.push(simplify(run, SIMPLIFY));
+      run = [];
+    };
+    for (let i = 0; i + 1 < g.length; i++) {
+      const [a, b] = [g[i], g[i + 1]];
+      if (Math.abs(b[1] - a[1]) > YARD_SLOPE * Math.abs(b[0] - a[0])) { flush(); continue; }
+      if (!run.length) run.push(a);
+      run.push(b);
+    }
+    flush();
+  }
+  return out;
 }
 
 async function fetchStation(s: Station): Promise<Array<{ exit: Exit; data: Record<string, unknown> }>> {
   const tag = `streets-${s.line}-${s.site}`;
-  const { toGame, heading, entrances } = await entrancesOf(s);
+  const { toGame, heading, entrances, rails } = await entrancesOf(s);
+  // At a railway station in the open, the platforms of its yard: those beside the line the game builds.
+  const platforms: Pt[][] = [];
+  if ((s.open || s.city) && osmKinds(s.line).track === 'rail') {
+    await pause();
+    const els = await overpass(`${stationQuery(s)}(way[railway=platform](around.s:350);way[public_transport=platform][train=yes](around.s:350););out geom tags;`, `streets-${s.line}-${s.site}-p`);
+    for (const w of els) {
+      if (w.type !== 'way' || !w.geometry || w.geometry.length < 4 || w.tags?.area === 'no') continue;
+      const ring = w.geometry.map((p) => toGame(p.lat, p.lon));
+      // Closed outlines reaching out past the fences: the game keeps the part beyond them (its own island is its own).
+      if (Math.hypot(ring[0][0] - ring[ring.length - 1][0], ring[0][1] - ring[ring.length - 1][1]) > 0.1) continue;
+      if (Math.max(...ring.map(([, z]) => Math.abs(z))) < YARD_CLEAR) continue;
+      platforms.push(simplify(ring.slice(0, -1), SIMPLIFY));
+    }
+  }
   const exits: Exit[] = [];
   if (s.open || s.city) exits.push({ key: streetKey(s.line, s.name, null), entrance: null, entrances: [], region: { cx: 0, cz: 0, hx: OPEN.x, hz: OPEN.z, round: false } });
   else {
@@ -306,7 +357,7 @@ async function fetchStation(s: Station): Promise<Array<{ exit: Exit; data: Recor
         if (ring.length < 3 || !within(mid(ring))) continue;
         const simple = simplify(ring, SIMPLIFY);
         if (Math.hypot(...mid(simple).map((v, k) => v - (k ? cz : cx)) as Pt) < 150) built += Math.abs(area(simple));
-        buildings.push({ id: e.id, b: [Math.round(heightOf(t) * 10), colourOf(t), roofOf(t), ...packed(simple)] });
+        buildings.push({ id: e.id, b: [Math.round(heightOf(t) * 10), colourOf(t, e.id), roofOf(t), ...packed(simple)] });
       }
     }
     buildings.sort((p, q) => p.id - q.id);
@@ -358,13 +409,15 @@ async function fetchStation(s: Station): Promise<Array<{ exit: Exit; data: Recor
 
     const trees = els.filter((e) => e.type === 'node' && e.tags?.natural === 'tree').map((e) => toGame(e.lat!, e.lon!)).filter(within).slice(0, 600);
     // Dense enough to be the city: paved between the houses; else grass.
-    const urban = built / (Math.PI * 150 * 150) > 0.24;
+    const urban = built / (Math.PI * 150 * 150) > 0.24 || TOWN_CENTRES.has(`${s.line}:${s.name}`);
     results.push({
       exit,
       data: {
         entrance: exit.entrance && exit.entrance.map((v) => Math.round(v * 10)),
         ...(exit.entrances.length ? { entrances: exit.entrances.map((p) => p.map((v) => Math.round(v * 10))) } : {}),
         urban,
+        ...(exit.entrance === null && rails.length ? { rails: rails.flatMap((r) => clipLine(r, x0, x1, z0, z1)).map(packed) } : {}),
+        ...(exit.entrance === null && platforms.length ? { platforms: platforms.map(packed) } : {}),
         names,
         trees: packed(trees),
         buildings: buildings.map((b) => b.b),
@@ -417,7 +470,7 @@ if (!chosen.length) {
 }
 const FORMAT = 'bun scripts/osm-streets.ts. In decimeters from the station\'s middle with x along the tracks; a list of points is [x, z, then each next as dx, dz]. '
   + 'entrance: where the stairs come up (underground); entrances: others the same way, further in, for more halls at that end. buildings: [height, facade colour or null, roof (0 flat, 1 pitched), ...outline]. '
-  + 'roads: [kind (0 road, 1 pedestrian, 2 path), width, index in names or -1, ...line]. areas: [kind (0 grass, 1 wood, 2 water, 3 paved, 4 asphalt, 5 sand), then per ring (outer first, then holes) its count of points and the points]. trees: points.';
+  + 'roads: [kind (0 road, 1 pedestrian, 2 path), width, index in names or -1, ...line]. rails (in the open, at a railway station): the tracks of the yard beside the line, each a line; platforms: its platforms reaching past the fences, each an outline. areas: [kind (0 grass, 1 wood, 2 water, 3 paved, 4 asphalt, 5 sand), then per ring (outer first, then holes) its count of points and the points]. trees: points.';
 mkdirSync(OUT, { recursive: true });
 const failed: string[] = [];
 const onlyEntrances = process.argv.includes('--entrances');
@@ -428,8 +481,8 @@ for (const [k, s] of chosen.entries()) {
       continue;
     }
     for (const { exit, data } of await fetchStation(s)) {
-      const { buildings, roads, areas, ...head } = data as { buildings: unknown[]; roads: unknown[]; areas: unknown[] };
-      writeJson(`${OUT}/${exit.key}.json`, { license: LICENSE, format: FORMAT, ...head }, { buildings, roads, areas });
+      const { buildings, roads, areas, rails, platforms, ...head } = data as { buildings: unknown[]; roads: unknown[]; areas: unknown[]; rails?: unknown[]; platforms?: unknown[] };
+      writeJson(`${OUT}/${exit.key}.json`, { license: LICENSE, format: FORMAT, ...head }, { buildings, roads, areas, ...(rails ? { rails } : {}), ...(platforms ? { platforms } : {}) });
     }
   } catch (err) {
     console.error(`${s.line}:${s.name}: ${(err as Error).message.slice(0, 300)}`);

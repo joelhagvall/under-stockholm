@@ -402,3 +402,12 @@
 .pause-lost button:focus-visible { outline: 3px solid #ffb444; outline-offset: 2px; }
 .pause-lost-detail { min-height: 3em; margin: 10px 0 0; font-size: 14px; line-height: 1.5; color: #e8ecf2; }
 .pause-lost-detail.is-hint { color: var(--muted); }
+
+/* Impact frames: snap on for 2 to 3 frames without CSS easing, suppressed under reduced motion. */
+.hud-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.hud-flash[data-kind='power'] { opacity: 1; background: rgba(224, 246, 255, 0.72); }
+.hud-flash[data-kind='strike'] { opacity: 1; background: rgba(255, 252, 236, 0.92); }
+.hud-flash[data-kind='hit'] { opacity: 1; background: radial-gradient(circle, rgba(255, 255, 255, 0.22) 25%, rgba(255, 244, 230, 0.78) 100%); }
+@media (prefers-reduced-motion: reduce) {
+  .hud-flash { display: none; }
+}

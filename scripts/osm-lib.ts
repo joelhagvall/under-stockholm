@@ -265,7 +265,18 @@ const NAMED: Record<string, number> = {
   orange: 0xd8864a, pink: 0xe0a898, green: 0x8aa088, blue: 0x8aa0b8, black: 0x3a3a3a, tan: 0xd2b48c,
 };
 
-export function colourOf(t: Record<string, string>): number | null {
+/**
+ * Facades whose colour OSM lacks, or gives too coarsely to know the building by, by way id: as photographs of them
+ * show. Landmarks only, beside the platforms.
+ */
+const SEEN: Record<number, number> = {
+  // Uppsala: the station house of 1866, tagged yellow, is a salmon plaster; Resecentrum of 2010 is black steel and glass.
+  55897474: 0xd6a184,
+  55897475: 0x2b2f34,
+};
+
+export function colourOf(t: Record<string, string>, id?: number): number | null {
+  if (id !== undefined && SEEN[id] !== undefined) return SEEN[id];
   const c = t['building:colour']?.trim().toLowerCase();
   if (!c) return null;
   if (/^#[0-9a-f]{6}$/.test(c)) return parseInt(c.slice(1), 16);

@@ -7,6 +7,7 @@ import type { GuardReadout } from './guard';
 import { networkMapLayout } from './world/station';
 import type { Explored } from './explore';
 import { keyName, settings, type Action } from './settings';
+import { FadeQueue, type FlashKind } from './feel';
 import { composeNote, GAP, PHRASES, STATIONS, THINGS } from './notePhrases';
 import { planTrip, tripSummary } from './trip';
 
@@ -99,7 +100,10 @@ export class Hud {
   private readonly sub: HTMLParagraphElement;
   private readonly caption: HTMLParagraphElement;
   private readonly warning: HTMLParagraphElement;
+  private readonly flash: HTMLDivElement;
+  private flashKind: FlashKind | null = null;
   private readonly fade: HTMLDivElement;
+  private readonly fadeQueue: FadeQueue;
   private readonly help: HTMLDivElement;
   private readonly map: HTMLCanvasElement;
   private readonly mapCtx: CanvasRenderingContext2D;
@@ -137,6 +141,7 @@ export class Hud {
         <p></p>
       </div>
       <div class="hud-show" hidden aria-live="polite"><p class="hud-show-title"></p><p class="hud-show-sub"></p><p class="hud-show-hint" data-t="${touch ? 'show.hintTouch' : 'show.hint'}"></p></div>
+      <div class="hud-flash" aria-hidden="true"></div>
       <div class="hud-fade"></div>
     `;
     parent.appendChild(this.root);
@@ -148,7 +153,12 @@ export class Hud {
     this.tipLine = q('.hud-tip');
     window.addEventListener('resize', () => this.placeCaption());
     this.warning = q('.hud-warning');
+    this.flash = q('.hud-flash');
     this.fade = q('.hud-fade');
+    this.fadeQueue = new FadeQueue(
+      (on) => this.fade.classList.toggle('is-on', on),
+      (ms) => new Promise((r) => window.setTimeout(r, ms)),
+    );
     this.help = q('.hud-help');
     this.map = q('.hud-map');
     const ctx = this.map.getContext('2d');
@@ -171,14 +181,14 @@ export class Hud {
         <section class="pause-modes" aria-labelledby="pause-modes-title">
           <h3 id="pause-modes-title" data-t="modes"></h3>
           <div class="pause-mode-list">
-            <button type="button" class="pause-option pause-trip" aria-expanded="false" aria-controls="pause-trip" data-t="trip.button"></button>
-            <button type="button" class="pause-option pause-driver" data-key="drive"></button>
-            <button type="button" class="pause-option pause-guard"></button>
-            <button type="button" class="pause-option pause-show" data-t="show.button"></button>
-            <button type="button" class="pause-option pause-life" data-t="life"></button>
-            <button type="button" class="pause-option pause-network" data-t="network"></button>
-            <button type="button" class="pause-option pause-era" aria-pressed="false"><span data-t="era.toggle"></span> <strong></strong></button>
-            <button type="button" class="pause-option pause-saver" data-key="screensaver" data-t="saver.start"></button>
+            <button type="button" class="pause-option pause-trip" aria-expanded="false" aria-controls="pause-trip"><span class="pause-mode-title" data-t="trip.button"></span><span class="pause-mode-hint" data-t="modeHints.trip"></span></button>
+            <button type="button" class="pause-option pause-driver" data-key="drive"><span class="pause-mode-title"></span><span class="pause-mode-hint" data-t="modeHints.driver"></span></button>
+            <button type="button" class="pause-option pause-guard"><span class="pause-mode-title"></span><span class="pause-mode-hint" data-t="modeHints.guard"></span></button>
+            <button type="button" class="pause-option pause-show"><span class="pause-mode-title" data-t="show.button"></span><span class="pause-mode-hint" data-t="modeHints.show"></span></button>
+            <button type="button" class="pause-option pause-life"><span class="pause-mode-title" data-t="life"></span><span class="pause-mode-hint" data-t="modeHints.life"></span></button>
+            <button type="button" class="pause-option pause-network"><span class="pause-mode-title" data-t="network"></span><span class="pause-mode-hint" data-t="modeHints.network"></span></button>
+            <button type="button" class="pause-option pause-era" aria-pressed="false"><span class="pause-mode-head"><span class="pause-mode-title" data-t="era.toggle"></span> <strong></strong></span><span class="pause-mode-hint" data-t="modeHints.era"></span></button>
+            <button type="button" class="pause-option pause-saver" data-key="screensaver"><span class="pause-mode-title" data-t="saver.start"></span><span class="pause-mode-hint" data-t="modeHints.saver"></span></button>
           </div>
         </section>
         <p class="pause-links">
@@ -324,7 +334,7 @@ export class Hud {
 
   setGuardButton(on: boolean): void {
     this.guarding = on;
-    this.guardButton.textContent = on ? text.guard.exit : text.guard.start;
+    this.guardButton.querySelector('.pause-mode-title')!.textContent = on ? text.guard.exit : text.guard.start;
   }
 
   /** The security guard's card: the case the radio has given you and where it is. */
@@ -348,7 +358,7 @@ export class Hud {
 
   setDriverButton(driving: boolean): void {
     this.driving = driving;
-    this.driverButton.textContent = driving ? text.driver.exit : text.driver.start;
+    this.driverButton.querySelector('.pause-mode-title')!.textContent = driving ? text.driver.exit : text.driver.start;
   }
 
   /** Writes every label in the current language: once at the start, and again when the player switches. */
@@ -687,12 +697,16 @@ export class Hud {
     });
   }
 
-  async blackout(during: () => void): Promise<void> {
-    this.fade.classList.add('is-on');
-    await new Promise((r) => window.setTimeout(r, 450));
-    during();
-    await new Promise((r) => window.setTimeout(r, 250));
-    this.fade.classList.remove('is-on');
+  /** Shows or clears a brief high-contrast impact frame; skips DOM writes when unchanged. */
+  setFlash(kind: FlashKind | null): void {
+    if (kind === this.flashKind) return;
+    this.flashKind = kind;
+    if (kind) this.flash.dataset.kind = kind;
+    else delete this.flash.dataset.kind;
+  }
+
+  blackout(during: () => void): Promise<void> {
+    return this.fadeQueue.run(during);
   }
 
   /** Names the line the player is on, in the status bar, under the metro's T or the commuter trains' J. */

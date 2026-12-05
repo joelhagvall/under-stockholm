@@ -33,6 +33,7 @@ import { buildOpenTrack, buildOpenTurnback, buildTunnelMouth, FLAT, OPEN, type C
 import { OSM_HALF_X, OsmData, type OsmPatch } from './osm';
 import { streetKey } from './osmKey';
 import { StreetLayers, hasStreetFile } from './streetLayers';
+import type { YardRoof } from './streetOsm';
 import { buildBridge, buildCity, cityAnchors } from './city';
 import type { Link } from '../routes';
 import { LOADING_SLICE_MS, nextFrame } from '../frames';
@@ -146,7 +147,7 @@ export class World {
   private streets: StreetLayers | null = null;
   private readonly streetCity = new Map<string, Object3D>();
   /** The stations in the open outside the city, where real buildings may stand. */
-  private readonly osmSites: Array<{ line: string; name: string; x: number }>;
+  private readonly osmSites: Array<{ line: string; name: string; x: number; roof: YardRoof }>;
   /** False at night, when the escalators stand still. */
   escalatorsRunning = true;
   private readonly liftCarry = new Vector3();
@@ -178,7 +179,7 @@ export class World {
 
   private constructor(readonly net: Network) {
     this.stationX = net.x;
-    this.osmSites = net.stations.flatMap((def, i) => (isOutdoor(net, i) && !def.city ? [{ line: net.lines[def.line].id, name: def.name, x: net.x[i] }] : []));
+    this.osmSites = net.stations.flatMap((def, i) => (isOutdoor(net, i) && !def.city ? [{ line: net.lines[def.line].id, name: def.name, x: net.x[i], roof: def.canopy ?? {} }] : []));
     // Where the lines with an overhead line run: round their stations, turnbacks included, and along their tunnels,
     // a portal's on both sides of it.
     const overhead = (line: number) => !!net.lines[line].overhead;
@@ -211,13 +212,13 @@ export class World {
 
   /** The real buildings reaching into a stretch (see `osmSitesAt`), where it is built: those not here yet are left out. */
   private osmAt(x0: number, x1: number, dx = 0): OsmPatch[] {
-    return this.osmSitesAt(x0, x1, dx).flatMap((s) => this.osm.patch(s.line, s.name, s.x - dx) ?? []);
+    return this.osmSitesAt(x0, x1, dx).flatMap((s) => this.osm.patch(s.line, s.name, s.x - dx, s.roof) ?? []);
   }
 
   /** For a lazy build of a stretch: are the real buildings reaching into it here? The first ask fetches them. */
   private osmReady(x0: number, x1: number, dx = 0): (() => boolean) | undefined {
-    const lines = [...new Set(this.osmSitesAt(x0, x1, dx).map((s) => s.line))];
-    return lines.length ? () => lines.map((l) => this.osm.ready(l)).every(Boolean) : undefined;
+    const sites = this.osmSitesAt(x0, x1, dx);
+    return sites.length ? () => sites.map((s) => this.osm.ready(s.line) && this.osm.streetReady(s.line, s.name)).every(Boolean) : undefined;
   }
 
   /** Builds the blue trunk at once. */
@@ -325,10 +326,12 @@ export class World {
         const u = underHall(h, k);
         const [h0, h1] = [u.hx, u.hx + u.dir * HALL_LEN].sort((p, q) => p - q);
         if (h0 >= -CAVE_HALF_L && h1 <= CAVE_HALF_L) continue;
-        this.underOut.push({
-          square: { ...u.square, x0: xs[i] + u.square.x0, x1: xs[i] + u.square.x1 },
-          hall: { x0: xs[i] + h0 - 1, x1: xs[i] + h1 + 1, z0: -HALL_HALF_W - 1, z1: HALL_HALF_W + 1 },
-        });
+        for (const side of u.sides) {
+          this.underOut.push({
+            square: { ...side.square, x0: xs[i] + side.square.x0, x1: xs[i] + side.square.x1 },
+            hall: { x0: xs[i] + h0 - 1, x1: xs[i] + h1 + 1, z0: -HALL_HALF_W - 1, z1: HALL_HALF_W + 1 },
+          });
+        }
       }
     }
     for (const [i, def] of net.stations.entries()) {
@@ -381,7 +384,7 @@ export class World {
       const dry: StationInfo = { ...info, halls: info.halls.map((h) => ({ ...h, exit: { ...h.exit } })), inclines: [] };
       const open = isOutdoor(net, i) && !def.city;
       this.later(xs[i] - CAVE_HALF_L - 60, xs[i] + CAVE_HALF_L + 60, function* (this: World) {
-        const osm = open ? this.osm.patch(net.lines[def.line].id, def.name, xs[i]) : null;
+        const osm = open ? this.osm.patch(net.lines[def.line].id, def.name, xs[i], def.canopy ?? {}) : null;
         const built = yield* stationSteps(NO_PHYSICS, net, i, xs[i], ends, service, false, osm);
         adopt(info, built.info);
         yield* this.add(built.group);

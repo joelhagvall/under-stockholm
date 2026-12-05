@@ -104,6 +104,7 @@ function tracks(shape: Shape): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('class', 'line-tracks');
+  svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('viewBox', '0 0 100 132');
   svg.setAttribute('preserveAspectRatio', 'none');
   shape.routes.forEach((pts, r) => {
@@ -151,11 +152,19 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, co
   return e;
 }
 
-export function mountLineMap(root: HTMLElement): void {
+export function mountLineMap(root: HTMLElement, onSelect?: (station: string) => void): void {
   const map = root.querySelector<HTMLElement>('.line-map')!;
   const list = root.querySelector<HTMLUListElement>('.line-trains')!;
   const note = root.querySelector<HTMLElement>('.line-note')!;
   const lineButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-line]')];
+  if (onSelect) {
+    root.classList.add('is-interactive');
+    map.removeAttribute('aria-hidden');
+    map.addEventListener('click', (e) => {
+      const target = (e.target as Element | null)?.closest<HTMLElement>('[data-station]');
+      if (target?.dataset.station) onSelect(target.dataset.station);
+    });
+  }
   // The dot-matrix strip in the hero shows the next departures from the shown line's first station (Kungsträdgården, Ropsten, Hässelby strand).
   const strip = document.getElementById('departures');
   // Without the relay there are no real trains: the map keeps to the timetable and never asks.
@@ -222,19 +231,33 @@ export function mountLineMap(root: HTMLElement): void {
     };
     let trunkAbove = false;
     const parts: Element[] = [tracks(shape)];
-    shape.stations.forEach((p) => {
+    shape.stations.forEach((p, i) => {
       const marker = el('div', 'line-station');
+      marker.setAttribute('aria-hidden', 'true');
       marker.style.left = `${p.x}%`;
       marker.style.top = `${p.y}px`;
+      if (onSelect) {
+        marker.dataset.station = shape.names[i];
+        marker.title = shape.names[i];
+      }
       parts.push(marker);
     });
+    const makeName = (className: string, label: string): HTMLElement => {
+      const node = onSelect ? el('button', className, label) : el('span', className, label);
+      node.translate = false;
+      if (node instanceof HTMLButtonElement) {
+        node.type = 'button';
+        node.dataset.station = label;
+      }
+      return node;
+    };
     for (const i of named) {
       const p = shape.stations[i];
       const label = shape.names[i];
       // Where routes part, the name sits in the empty fork between the branches, clear of the switch.
       const side = p.level === 0 && !p.terminal ? fork(p) : 0;
       if (side) {
-        const name = el('span', `line-station-name is-fork${side < 0 ? ' is-fork-left' : ''}`, label);
+        const name = makeName(`line-station-name is-fork${side < 0 ? ' is-fork-left' : ''}`, label);
         name.style.left = `calc(${p.x + side * 0.5 * Math.abs(shape.step)}% ${side < 0 ? '-' : '+'} 4px)`;
         name.style.top = `${p.y - 8}px`;
         parts.push(name);
@@ -246,7 +269,7 @@ export function mountLineMap(root: HTMLElement): void {
       const align = p.x < 12 ? ' is-start' : p.x > 88 ? ' is-end' : '';
       // On narrow screens only the ends out on the branches and at the edges keep their names.
       const outer = p.terminal && (p.level !== 0 || p.x < 10 || p.x > 90);
-      const name = el('span', `line-station-name ${above ? 'is-above' : 'is-below'}${align}${outer ? ' is-outer' : ''}`, label);
+      const name = makeName(`line-station-name ${above ? 'is-above' : 'is-below'}${align}${outer ? ' is-outer' : ''}`, label);
       name.style.left = `${p.x}%`;
       name.style.top = `${p.y + (above ? -26 : 10)}px`;
       parts.push(name);
@@ -281,6 +304,7 @@ export function mountLineMap(root: HTMLElement): void {
       let m = markers.get(key);
       if (!m) {
         m = el('div', 'line-train', t.line);
+        m.setAttribute('aria-hidden', 'true');
         markers.set(key, m);
         map.append(m);
       }
