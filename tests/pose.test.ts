@@ -94,3 +94,102 @@ test('a rider on a train SL drives sends its journey, which goes on to the other
   const rows = (JSON.parse(snapshots(players, 1).get(2)!) as { p: number[][] }).p;
   expect(rows.find((r) => r[0] === 1)).toEqual([1, 10, 1.1, 2, 0.5, RIDE_TRIP, 3.25, 0.5, trip]);
 });
+
+test('seeded fuzzing of readMessage and parsePose never throws and upholds bounds', () => {
+  let seed = 0x51a7c0de;
+  const rng = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const pick = <T,>(arr: readonly T[]) => arr[Math.floor(rng() * arr.length)];
+  let accepted = 0;
+  let rejected = 0;
+  const badValues: unknown[] = [null, undefined, NaN, Infinity, -Infinity, '12', {}, [], 1e9, -1e9, true, 0.5];
+
+  for (let i = 0; i < 1000; i++) {
+    const mode = i % 5;
+    let raw: unknown;
+    if (mode === 0) {
+      // Valid-ish pose with random values.
+      const ride = rng() < 0.25 ? RIDE_TRIP : Math.floor(rng() * 120) - 1;
+      const base = [
+        (rng() - 0.5) * 180000,
+        (rng() - 0.5) * 350,
+        (rng() - 0.5) * 350,
+        (rng() - 0.5) * 180,
+        ride,
+        (rng() - 0.5) * 350,
+        (rng() - 0.5) * 35,
+      ];
+      if (ride === RIDE_TRIP && rng() < 0.7) base.push(Math.floor(rng() * 1_000_000) + 1);
+      raw = JSON.stringify({ t: 'p', p: base });
+    } else if (mode === 1) {
+      // Corrupted field types and lengths.
+      const len = Math.floor(rng() * 11);
+      const arr = Array.from({ length: len }, () => (rng() < 0.4 ? pick(badValues) : (rng() - 0.5) * 500));
+      raw = JSON.stringify({ t: rng() < 0.8 ? 'p' : 'x', p: arr });
+    } else if (mode === 2) {
+      // Oversized or malformed JSON strings.
+      raw = rng() < 0.5 ? `{"t":"p","p":[0,0,0,0,-1,0,0],"junk":"${'a'.repeat(300)}"}` : '{bad json';
+    } else if (mode === 3) {
+      raw = JSON.stringify({ t: 'p', p: [10, 1, 2, 0.5, RIDE_TRIP, 0, 0, pick([0, -5, 1.5, Number.MAX_SAFE_INTEGER + 10, '9'])] });
+    } else {
+      raw = pick(badValues);
+    }
+
+    const parsed = readMessage(raw);
+    if (parsed === null) {
+      rejected++;
+      continue;
+    }
+    accepted++;
+    expect(parsed.length === 7 || parsed.length === 8).toBe(true);
+    for (const v of parsed) expect(Number.isFinite(v)).toBe(true);
+    expect(Math.abs(parsed[0])).toBeLessThanOrEqual(100000);
+    expect(Math.abs(parsed[1])).toBeLessThanOrEqual(200);
+    expect(Math.abs(parsed[2])).toBeLessThanOrEqual(200);
+    expect(Math.abs(parsed[4])).toBeLessThanOrEqual(255);
+    if (parsed[4] === RIDE_TRIP) {
+      expect(parsed.length).toBe(8);
+      expect(Number.isSafeInteger(parsed[7]) && parsed[7]! > 0).toBe(true);
+    }
+  }
+  expect(accepted).toBeGreaterThan(50);
+  expect(rejected).toBeGreaterThan(200);
+});
+
+test('seeded relay tick simulation preserves budget bounds, self-exclusion and MAX_SENT cap', () => {
+  let seed = 99123;
+  const rng = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const players: Player[] = Array.from({ length: 65 }, (_, i) => newPlayer(i + 1, `10.0.0.${(i % 10) + 1}`, 0));
+  let now = 1000;
+  let totalSnapshots = 0;
+  let floodWitnesses = 0;
+
+  for (let tick = 0; tick < 30; tick++) {
+    now += 500;
+    for (const p of players) {
+      const sends = rng() < 0.08 ? 28 : Math.floor(rng() * 4);
+      for (let s = 0; s < sends; s++) {
+        if (spendMessage(p)) {
+          hear(p, JSON.stringify({ t: 'p', p: [(rng() - 0.5) * 4000, 1.1, 0, 0, -1, 0, 0] }), now);
+        }
+      }
+      expect(p.budget).toBeGreaterThanOrEqual(0);
+      expect(p.budget).toBeLessThanOrEqual(MESSAGE_BUDGET);
+      if (flooding(p)) floodWitnesses++;
+    }
+    const out = snapshots(players, now);
+    for (const p of players) {
+      const snap = JSON.parse(out.get(p.id)!) as { p: number[][] };
+      expect(snap.p.length).toBeLessThanOrEqual(MAX_SENT);
+      expect(snap.p.some((r) => r[0] === p.id)).toBe(false);
+      totalSnapshots++;
+    }
+    refill(players);
+    for (const p of players) {
+      expect(p.budget).toBeGreaterThanOrEqual(0);
+      expect(p.budget).toBeLessThanOrEqual(MESSAGE_BUDGET);
+      expect(flooding(p)).toBe(false);
+    }
+  }
+  expect(totalSnapshots).toBe(30 * 65);
+  expect(floodWitnesses).toBeGreaterThan(0);
+});

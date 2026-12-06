@@ -1,4 +1,5 @@
 import { hash01, stockholm, sunElevation } from './clock';
+import { dopplerFactor, radialClosingSpeed } from './audio';
 import { squeakyEscalator, type Occasion } from './calendar';
 import sv from './i18n/sv.json';
 import { text } from './i18n/text';
@@ -283,7 +284,10 @@ export class Ambience {
         if (!crossed || hash01(Math.floor(input.time / 20) + t.id * 7, 88) > 0.45) continue;
         if (Math.hypot(mouth - input.listener.x, t.z - input.listener.z) > 320) continue;
         this.horn!.setPosition({ x: front, y: 1.8, z: t.z });
-        for (const f of [330, 392]) tone(out, this.horn!.input, f, 0.12, 0.55, { type: 'sawtooth', attack: 0.04 });
+        const vx = t.dir * t.speed;
+        const startShift = dopplerFactor(radialClosingSpeed(front, t.z, vx, input.listener.x, input.listener.z));
+        const endShift = dopplerFactor(radialClosingSpeed(front + vx * 0.55, t.z, vx, input.listener.x, input.listener.z));
+        for (const f of [330, 392]) tone(out, this.horn!.input, f * startShift, 0.12, 0.55, { type: 'sawtooth', attack: 0.04, glideTo: f * endShift });
       }
     }
   }

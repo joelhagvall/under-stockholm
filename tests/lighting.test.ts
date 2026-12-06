@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { BufferAttribute, BufferGeometry } from 'three';
-import { bakeLighting, prepareLighting, type BakeLight } from '../src/game/gfx/builder';
+import { bakeCreaseAO, bakeLighting, prepareLighting, type BakeLight } from '../src/game/gfx/builder';
 
 function fixture() {
   const lights: BakeLight[] = Array.from({ length: 25 }, (_, k) => ({
@@ -76,4 +76,30 @@ test('shared positions preserve each normal and paint, and later bakes use their
       expect(actual.getAttribute('color').array.slice(i * 3, i * 3 + 3)).toEqual(alone.getAttribute('color').array);
     }
   }
+});
+
+test('baked crease AO darkens wall bases and overhangs while leaving high walls and flat floors intact', () => {
+  const geo = new BufferGeometry();
+  const positions = [
+    [0, 1.1, 0],  // wall right at floorY (1.1) -> darkened
+    [0, 3.0, 0],  // high wall -> untouched
+    [0, 1.1, 0],  // flat upward floor -> untouched
+    [0, 4.0, 0],  // downward ceiling overhang -> softly darkened
+  ];
+  const normals = [
+    [0, 0, 1],
+    [0, 0, 1],
+    [0, 1, 0],
+    [0, -1, 0],
+  ];
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(positions.flat()), 3));
+  geo.setAttribute('normal', new BufferAttribute(new Float32Array(normals.flat()), 3));
+  geo.setAttribute('color', new BufferAttribute(new Float32Array(positions.flatMap(() => [1, 1, 1])), 3));
+
+  bakeCreaseAO(geo, 1.1);
+  const c = geo.getAttribute('color');
+  expect(c.getX(0)).toBeCloseTo(0.8, 4);
+  expect(c.getX(1)).toBeCloseTo(1.0, 4);
+  expect(c.getX(2)).toBeCloseTo(1.0, 4);
+  expect(c.getX(3)).toBeCloseTo(0.92, 4);
 });

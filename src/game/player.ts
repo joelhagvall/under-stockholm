@@ -1,7 +1,7 @@
 import type RAPIER from '@dimforge/rapier3d';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { RIDE_LAYOUT } from './layout';
-import { JumpTiming } from './feel';
+import { JumpTiming, landingImpact, stepHorizontalVelocity } from './feel';
 import { rideMotion } from './journey';
 import type { Seat } from './journey';
 import type { Physics } from './physics';
@@ -61,8 +61,13 @@ export class Player {
   /** Walking speed factor, lowered while wading through a crowd. */
   pace = 1;
   private lurchAmount = 0;
+  private landDip = 0;
+  private readonly move = new Vector3();
+  private readonly velocity = { x: 0, z: 0 };
   /** How far the player walked on their own feet in the last update, and whether they ran. */
   stepped = 0;
+  /** Touchdown impact strength (0..1) on the frame the player lands after a jump or drop. */
+  landed = 0;
   running = false;
 
   sit(seat: Seat, trainX: number, trainZ: number, floorY: number): void {
@@ -165,6 +170,7 @@ export class Player {
     this.touchForward = this.touchSide = this.padForward = this.padSide = 0;
     this.touchRunning = this.padRunning = false;
     this.jumpTiming.reset();
+    this.velocity.x = this.velocity.z = 0;
     this.intent.set(0, 0, 0);
   }
 
@@ -179,6 +185,9 @@ export class Player {
     }
     this.vy = 0;
     this.grounded = false;
+    this.velocity.x = this.velocity.z = 0;
+    this.landDip = 0;
+    this.landed = 0;
     this.intent.set(0, 0, 0);
     this.collider.setTranslation({ x: feet.x, y: feet.y + CENTER, z: feet.z });
   }
@@ -202,7 +211,7 @@ export class Player {
 
   /** Walks with collision. Moving floors (trains, escalators) use `carry` instead. */
   update(dt: number): void {
-    const move = new Vector3();
+    const move = this.move.set(0, 0, 0);
     if (this.enabled && !this.seated && !this.driveEye) {
       const f = this.touchForward + this.padForward + (this.held('forward') || this.keys.has('ArrowUp') ? 1 : 0) - (this.held('back') || this.keys.has('ArrowDown') ? 1 : 0);
       const s = this.touchSide + this.padSide + (this.held('right') || this.keys.has('ArrowRight') ? 1 : 0) - (this.held('left') || this.keys.has('ArrowLeft') ? 1 : 0);
@@ -213,9 +222,16 @@ export class Player {
       if (magnitude > 0) move.normalize().multiplyScalar(magnitude * (this.isRunning ? RUN : WALK) * this.pace);
     }
     this.intent.copy(move);
-    const walking = move.lengthSq() > 0;
     const canJump = this.enabled && !this.seated && !this.driveEye;
-    if (canJump) move.add(this.push);
+    if (canJump) {
+      stepHorizontalVelocity(this.velocity, move.x, move.z, dt, this.grounded);
+      move.set(this.velocity.x + this.push.x, 0, this.velocity.z + this.push.z);
+    } else {
+      this.velocity.x = this.velocity.z = 0;
+    }
+    const walking = this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z > 0.01;
+    const wasGrounded = this.grounded;
+    const vyBefore = this.vy;
 
     if (this.jumpTiming.step(dt, this.grounded, canJump)) {
       this.vy = JUMP;
@@ -229,6 +245,8 @@ export class Player {
     this.controller.computeColliderMovement(this.collider, desired);
     const m = this.controller.computedMovement();
     this.grounded = this.vy <= 0 && this.controller.computedGrounded();
+    this.landed = !wasGrounded && this.grounded ? landingImpact(vyBefore) : 0;
+    if (this.landed > 0) this.landDip = Math.max(this.landDip, this.landed * 0.11);
     if (this.grounded) this.vy = 0;
     // Bumping into a ceiling ends the jump.
     if (this.vy > 0 && m.y < desired.y * 0.5) this.vy = 0;
@@ -254,12 +272,14 @@ export class Player {
     const motion = rideMotion(this.ride.distance, this.ride.speed, this.ride.acceleration, this.yaw, this.ride.enabled);
     this.shakeTime += dt;
     this.shake *= Math.exp(-dt * 5);
+    this.landDip *= Math.exp(-dt * 12);
     const shake = this.motion ? this.shake : 0;
+    const dip = this.motion ? this.landDip : 0;
     const jitter = shake * (Math.sin(this.shakeTime * 47) + Math.sin(this.shakeTime * 31) * 0.6);
     this.lurchAmount *= Math.exp(-dt * 3.5);
     const lurch = this.motion ? this.lurchAmount * Math.sin(this.shakeTime * 8) : 0;
     if (this.driveEye) this.camera.position.copy(this.driveEye).y += motion.y;
-    else this.camera.position.set(this.feet.x, this.feet.y + this.eyeHeight + bobY + motion.y + jitter * 0.012, this.feet.z + this.cameraSeatZ);
+    else this.camera.position.set(this.feet.x, this.feet.y + this.eyeHeight + bobY - dip + motion.y + jitter * 0.012, this.feet.z + this.cameraSeatZ);
     this.camera.rotation.set(this.pitch + motion.pitch + lurch * 0.03, this.yaw, motion.roll + jitter * 0.01 + lurch * 0.07);
   }
 }

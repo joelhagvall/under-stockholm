@@ -15,8 +15,12 @@ import {
   JUMP_BUFFER,
   JUMP_COYOTE,
   JumpTiming,
+  LAND_MIN_SPEED,
+  landingImpact,
   resolveDoorway,
+  stepHorizontalVelocity,
 } from '../src/game/feel';
+import { stepMenuIndex } from '../src/game/gamepad';
 
 describe('feel module purity', () => {
   test('feel.ts stays free of three.js and Rapier imports', () => {
@@ -252,5 +256,106 @@ describe('FadeQueue (blackout liveness and serialization)', () => {
     await queue.run(() => { ranAfter = true; });
     expect(ranAfter).toBe(true);
     expect(states).toEqual([true, false, true, false]);
+  });
+});
+
+describe('Horizontal movement curves and landing impact', () => {
+  test('ramps smoothly on ground, stops cleanly without drift, and preserves momentum in air', () => {
+    const v = { x: 0, z: 0 };
+    stepHorizontalVelocity(v, 4.4, 0, 1 / 60, true);
+    expect(v.x).toBeGreaterThan(0.5);
+    expect(v.x).toBeLessThan(4.4);
+    for (let i = 0; i < 30; i++) stepHorizontalVelocity(v, 4.4, 0, 1 / 60, true);
+    expect(v.x).toBeGreaterThan(4.35);
+
+    // Airborne coast preserves far more momentum than ground friction.
+    const air = { x: v.x, z: 0 };
+    const ground = { x: v.x, z: 0 };
+    for (let i = 0; i < 10; i++) {
+      stepHorizontalVelocity(air, 0, 0, 1 / 60, false);
+      stepHorizontalVelocity(ground, 0, 0, 1 / 60, true);
+    }
+    expect(air.x).toBeGreaterThan(ground.x * 2);
+
+    for (let i = 0; i < 60; i++) stepHorizontalVelocity(ground, 0, 0, 1 / 60, true);
+    expect(ground.x).toBe(0);
+    expect(ground.z).toBe(0);
+  });
+
+  test('landingImpact ignores small steps and scales heavier falls into 0..1', () => {
+    expect(landingImpact(0)).toBe(0);
+    expect(landingImpact(-LAND_MIN_SPEED + 0.1)).toBe(0);
+    expect(landingImpact(-6.4)).toBeGreaterThan(0.3);
+    expect(landingImpact(-6.4)).toBeLessThan(1);
+    expect(landingImpact(-30)).toBe(1);
+    expect(landingImpact(NaN)).toBe(0);
+  });
+});
+
+describe('Gamepad menu focus wrapping', () => {
+  test('wraps around both ends and handles unfocused or empty menus', () => {
+    expect(stepMenuIndex(-1, 1, 5)).toBe(0);
+    expect(stepMenuIndex(-1, -1, 5)).toBe(4);
+    expect(stepMenuIndex(4, 1, 5)).toBe(0);
+    expect(stepMenuIndex(0, -1, 5)).toBe(4);
+    expect(stepMenuIndex(2, 1, 5)).toBe(3);
+    expect(stepMenuIndex(0, 1, 0)).toBe(-1);
+  });
+});
+
+describe('Seeded feel state-machine invariants and liveness', () => {
+  test('never double-jumps without re-grounding and all timers terminate cleanly', () => {
+    let seed = 0xfeedface;
+    const rng = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+
+    const jt = new JumpTiming();
+    const hs = new Hitstop();
+    const flash = new ImpactFlash();
+    const vel = { x: 0, z: 0 };
+
+    let grounded = true;
+    let jumpsSinceGround = 0;
+    let totalJumps = 0;
+    let totalFreezes = 0;
+    let totalFlashes = 0;
+
+    for (let step = 0; step < 3000; step++) {
+      const dt = 0.005 + rng() * 0.045;
+      if (rng() < 0.08) grounded = !grounded;
+      if (grounded) jumpsSinceGround = 0;
+      if (rng() < 0.18) jt.queue();
+      const jumped = jt.step(dt, grounded, true);
+      if (jumped) {
+        totalJumps++;
+        jumpsSinceGround++;
+        expect(jumpsSinceGround).toBe(1);
+        grounded = false;
+      }
+
+      if (rng() < 0.02) hs.trigger(HITSTOP.punch);
+      if (hs.step(dt)) totalFreezes++;
+
+      if (rng() < 0.02) flash.trigger(rng() < 0.5 ? 'hit' : 'shutter');
+      if (flash.step(dt) !== null) totalFlashes++;
+
+      const tx = rng() < 0.5 ? (rng() - 0.5) * 18 : 0;
+      const tz = rng() < 0.5 ? (rng() - 0.5) * 18 : 0;
+      const maxBefore = Math.max(Math.hypot(vel.x, vel.z), Math.hypot(tx, tz));
+      stepHorizontalVelocity(vel, tx, tz, dt, grounded);
+      expect(Number.isFinite(vel.x) && Number.isFinite(vel.z)).toBe(true);
+      expect(Math.hypot(vel.x, vel.z)).toBeLessThanOrEqual(maxBefore + 1e-6);
+    }
+
+    // Liveness: once triggers stop, hitstop and flash always terminate in bounded steps.
+    let drain = 0;
+    while ((hs.step(1 / 60) || flash.step(1 / 60) !== null) && drain < 30) drain++;
+    expect(hs.active).toBe(false);
+    expect(flash.current).toBeNull();
+    expect(drain).toBeLessThan(30);
+
+    // Non-vacuity witnesses.
+    expect(totalJumps).toBeGreaterThan(20);
+    expect(totalFreezes).toBeGreaterThan(20);
+    expect(totalFlashes).toBeGreaterThan(20);
   });
 });

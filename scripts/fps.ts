@@ -66,7 +66,7 @@ export const PROFILES: Record<string, Profile> = {
   device: { viewport: null, cpu: 1, device: true },
 };
 
-export interface Result { fps: number; p95: number; slow: number; worst: number; hitches: number; pixelRatio: number; calls: number; triangles: number }
+export interface Result { fps: number; p95: number; p99: number; slow: number; worst: number; hitches: number; pixelRatio: number; calls: number; triangles: number }
 /** What `--json` writes: per profile, per scene. */
 export type FpsReport = Record<string, Record<string, Result>>;
 
@@ -108,6 +108,7 @@ async function measure(page: Page, seconds: number, travel = 0): Promise<Result>
     return {
       fps: Math.round((1000 * deltas.length) / deltas.reduce((a, b) => a + b, 0)),
       p95: Math.round(sorted[Math.floor(sorted.length * 0.95)] * 10) / 10,
+      p99: Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] * 10) / 10,
       slow: Math.round((100 * deltas.filter((d) => d > 20).length) / deltas.length),
       worst: Math.round(sorted[sorted.length - 1]),
       hitches: deltas.filter((d) => d > 50).length,
@@ -193,7 +194,7 @@ async function run(name: string, p: Profile, report: FpsReport): Promise<void> {
     await page.evaluate('window.__fpsBase = Math.floor(__us.time / 60) * 60');
     const size = p.viewport ? `${p.viewport.width}x${p.viewport.height} @${p.viewport.deviceScaleFactor}x, CPU ${p.cpu}x slower` : (await page.evaluate('`${innerWidth}x${innerHeight} @${devicePixelRatio}x, ` + navigator.userAgent.match(/Android[^;)]*/)?.[0]')) as string;
     console.log(`\n${name} (${size})`);
-    console.log('scene'.padEnd(30), 'fps', '  p95 ms', ' >20ms', ' worst', ' >50ms', ' pixels', ' calls', ' triangles');
+    console.log('scene'.padEnd(30), 'fps', '  p95 ms', '  p99 ms', ' >20ms', ' worst', ' >50ms', ' pixels', ' calls', ' triangles');
     const results: Record<string, Result> = {};
     for (const scene of SCENES) {
       if (SCENES_WANTED.length && !SCENES_WANTED.some((s) => scene.name.toLowerCase().includes(s))) continue;
@@ -221,7 +222,7 @@ async function run(name: string, p: Profile, report: FpsReport): Promise<void> {
       if (process.argv.includes('--why')) for (const t of tasks) console.log('    long frame', t.ms, 'ms:', t.what);
       const slow = (await page.evaluate('__us.slowFrames(true)')) as Array<{ ms: number; parts: Record<string, number>; where: string }>;
       if (process.argv.includes('--why')) for (const f of slow.filter((f) => f.ms > 50)) console.log('   ', f.ms, 'ms', f.where, JSON.stringify(f.parts));
-      console.log(scene.name.padEnd(30), String(r.fps).padStart(3), String(r.p95).padStart(8), `${r.slow}%`.padStart(6), String(r.worst).padStart(6), String(r.hitches).padStart(6), String(r.pixelRatio).padStart(7), String(r.calls).padStart(6), String(r.triangles).padStart(10));
+      console.log(scene.name.padEnd(30), String(r.fps).padStart(3), String(r.p95).padStart(8), String(r.p99).padStart(8), `${r.slow}%`.padStart(6), String(r.worst).padStart(6), String(r.hitches).padStart(6), String(r.pixelRatio).padStart(7), String(r.calls).padStart(6), String(r.triangles).padStart(10));
     }
     report[name] = results;
     if (device) await page.close();

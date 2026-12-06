@@ -502,3 +502,37 @@ export function bakeLighting(geo: BufferGeometry, lights: BakeLight[] | Prepared
   }
   colAttr.needsUpdate = true;
 }
+
+/**
+ * Baked architectural crease occlusion for unlit geometry: subtly darkens vertical walls,
+ * pillars and furniture bases where they meet `floorY`, and softens underside overhangs.
+ * Runs alongside `bakeLighting` at zero runtime GPU cost.
+ */
+export function bakeCreaseAO(geo: BufferGeometry, floorY: number, from = 0, to = Infinity): void {
+  const pos = geo.getAttribute('position').array as Float32Array;
+  const nor = geo.getAttribute('normal').array as Float32Array;
+  const colAttr = geo.getAttribute('color');
+  const col = colAttr.array as Float32Array;
+  const count = Math.min(to, pos.length / 3);
+  const reach = 0.55;
+  for (let i = from; i < count; i++) {
+    const o = i * 3;
+    const ny = nor[o + 1];
+    let ao = 1;
+    if (ny < -0.55) {
+      ao = 0.92;
+    } else if (Math.abs(ny) < 0.45) {
+      const dy = pos[o + 1] - floorY;
+      if (dy >= -0.05 && dy < reach) {
+        const t = Math.max(0, dy) / reach;
+        ao = 0.8 + 0.2 * t;
+      }
+    }
+    if (ao < 1) {
+      col[o] *= ao;
+      col[o + 1] *= ao;
+      col[o + 2] *= ao;
+    }
+  }
+  colAttr.needsUpdate = true;
+}

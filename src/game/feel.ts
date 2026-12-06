@@ -25,13 +25,14 @@ export const HITSTOP = {
   strike: 0.1,
 } as const;
 
-export type FlashKind = 'power' | 'strike' | 'hit';
+export type FlashKind = 'power' | 'strike' | 'hit' | 'shutter';
 
 /** High-contrast impact-frame flash durations, in seconds (about 2 to 3 frames at 60 Hz). */
 export const FLASH_DURATION: Record<FlashKind, number> = {
   power: 0.045,
   strike: 0.05,
   hit: 0.045,
+  shutter: 0.04,
 };
 
 /**
@@ -251,6 +252,48 @@ export class ImpactFlash {
   get current(): FlashKind | null {
     return this.kind;
   }
+}
+
+/** Ground acceleration/friction and airborne steering response rates (1/s). */
+export const MOVE_RATES = {
+  groundAccel: 18,
+  groundFriction: 16,
+  airAccel: 4.5,
+  airDrag: 0.8,
+} as const;
+
+/** Minimum downward landing speed (m/s) that triggers a tactile dip and landing thump. */
+export const LAND_MIN_SPEED = 2.2;
+
+/**
+ * Exponentially blends horizontal velocity toward desired input velocity: crisp start/stop
+ * on the ground, momentum preservation with gentle correction while airborne.
+ * Mutates `out` in place to avoid per-frame allocations.
+ */
+export function stepHorizontalVelocity(
+  out: { x: number; z: number },
+  targetX: number,
+  targetZ: number,
+  dt: number,
+  grounded: boolean,
+): void {
+  const hasInput = targetX * targetX + targetZ * targetZ > 1e-6;
+  const rate = grounded
+    ? (hasInput ? MOVE_RATES.groundAccel : MOVE_RATES.groundFriction)
+    : (hasInput ? MOVE_RATES.airAccel : MOVE_RATES.airDrag);
+  const blend = 1 - Math.exp(-Math.max(0, dt) * rate);
+  out.x += (targetX - out.x) * blend;
+  out.z += (targetZ - out.z) * blend;
+  if (!hasInput && grounded && out.x * out.x + out.z * out.z < 0.0004) {
+    out.x = 0;
+    out.z = 0;
+  }
+}
+
+/** Normalized landing impact strength (0..1) from vertical speed immediately before touchdown. */
+export function landingImpact(vyBeforeLand: number): number {
+  if (!Number.isFinite(vyBeforeLand) || vyBeforeLand >= -LAND_MIN_SPEED) return 0;
+  return Math.min(1, (-vyBeforeLand - LAND_MIN_SPEED) / 9);
 }
 
 /**

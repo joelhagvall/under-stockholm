@@ -145,6 +145,21 @@
 .hud-ask button[type='button'] { background: #cfd4da; color: #1d2a3a; }
 
 .hud.is-screensaver > :not(.hud-fade, .hud-show) { display: none !important; }
+.hud.is-photo > :not(.hud-fade, .hud-flash, .hud-photo-bar, .hud-tip) { display: none !important; }
+.hud-photo-bar {
+  position: absolute; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 4px;
+  background: #0b1117e6; border: 1px solid #d8e3ec40; box-shadow: 0 6px 24px #0006; pointer-events: auto;
+}
+.hud-photo-bar[hidden] { display: none; }
+.hud-photo-bar button {
+  min-height: 40px; padding: 8px 14px; border: 1px solid #b9cedf55; border-radius: 3px;
+  background: #162838; color: #fff; font: 600 13px/1 system-ui, sans-serif; cursor: pointer;
+}
+.hud-photo-bar button[aria-pressed='true'] { background: #1765b3; border-color: #a2d0ff; }
+.hud-photo-bar button:focus-visible { outline: 3px solid #ffb444; outline-offset: 2px; }
+.hud-photo-bar .hud-photo-capture { background: #ffb444; color: #10202d; border-color: #ffb444; }
+.hud-flash[data-kind='shutter'] { opacity: 0.72; background: #fff; }
 
 /* The discovery book: a card in the pause menu and a small card when something new is found. */
 .hud-found {

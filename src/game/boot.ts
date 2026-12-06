@@ -3,7 +3,7 @@ import { usesTouchControls } from '../device';
 import { chosenLang, saveLang } from '../lang';
 import { TouchControls } from './touchControls';
 import { AdditiveBlending, Color, Fog, HemisphereLight, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3, WebGLRenderer, WebGLRenderTarget, type BufferGeometry, type Object3D } from 'three';
-import { Audio } from './audio';
+import { Audio, dopplerFactor, radialClosingSpeed, reverbWetFor } from './audio';
 import { announcementAt, AnnouncementTracker } from './announcements';
 import { RECORDED_ANNOUNCEMENTS, STATION_RECORDINGS } from './announcementSignal';
 import { Ambience, type AmbientTrain } from './ambience';
@@ -520,6 +520,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   hud.setMotion(motion);
   const hitstop = new Hitstop();
   const impactFlash = new ImpactFlash();
+  let haptic: (strong: number, weak: number, ms: number) => void = () => {};
   const interactCoyote = new CoyoteTarget<Interactable>();
   const climbCoyote = new CoyoteTarget<{ station: number; z: number; y: number }>();
   let pendingStrike: string | null = null;
@@ -590,9 +591,11 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         if (kind === 'punch') {
           hitstop.trigger(HITSTOP.punch);
           player.jolt(0.6);
+          haptic(0.4, 0.35, 85);
         } else {
           hitstop.trigger(HITSTOP.hitBack);
           player.jolt(1.4);
+          haptic(0.75, 0.55, 130);
           triggerFlash('hit');
         }
       },
@@ -760,7 +763,10 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   const ambience = new Ambience(world.stations, {
     say: ambient.say,
     speak: ambient.speakHere,
-    jolt: (strength) => player.jolt(strength),
+    jolt: (strength) => {
+      player.jolt(strength);
+      haptic(Math.min(1, strength * 0.55), Math.min(1, strength * 0.3), 150);
+    },
   });
 
   let driving = false;
@@ -818,13 +824,56 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     location.reload();
   });
   let paused = !debug;
+  let photoMode = false;
+  let photoFrozen = false;
   let touch: TouchControls | null = null;
+  const setPhotoMode = (on: boolean) => {
+    if (photoMode === on) return;
+    photoMode = on;
+    photoFrozen = false;
+    hud.setPhotoMode(on, false);
+    if (on) {
+      if (paused) setPaused(false);
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      touch?.setEnabled(false);
+    } else {
+      touch?.setEnabled(!paused);
+    }
+  };
+  const togglePhotoFreeze = () => {
+    if (!photoMode) return;
+    photoFrozen = !photoFrozen;
+    hud.setPhotoFrozen(photoFrozen);
+  };
+  const capturePhoto = () => {
+    if (!photoMode) return;
+    renderer.render(scene, player.camera);
+    const station = world.nearestStation(player.feet.x).name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'metro';
+    const stamp = formatClock(time).replace(':', '');
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `under-stockholm-${station}-${stamp}.png`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+    triggerFlash('shutter');
+    if (listening && audio.output) noiseBurst(audio.output, audio.output.cabin, { type: 'highpass', frequency: 2400, volume: 0.12, decay: 0.04 });
+    hud.tip(text.photo.saved, 3);
+  };
   const setPaused = (value: boolean) => {
     renderNeeded = true;
     paused = value;
+    if (value && photoMode) {
+      photoMode = false;
+      photoFrozen = false;
+      hud.setPhotoMode(false, false);
+    }
     player.enabled = listening = !value;
     hud.setPaused(value);
-    touch?.setEnabled(!value);
+    touch?.setEnabled(!value && !photoMode);
     if (value) {
       impactFlash.clear(); hud.setFlash(null); clearCoyote();
       player.resetInput(); audio.suspend(); hud.setTicket(pauseStatus()); bag.showCollection(lost.kinds, LOST_KINDS);
@@ -909,11 +958,37 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     resume();
   });
   real.setEnabled(realWanted);
-  canvas.addEventListener('click', () => { if (!touchMode) resume(); });
+  canvas.addEventListener('click', () => { if (!touchMode && !photoMode) resume(); });
+  /** In photo mode the cursor stays free for the bar; dragging the canvas aims the camera. */
+  let photoDrag: { x: number; y: number } | null = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!photoMode) return;
+    photoDrag = { x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!photoMode || !photoDrag) return;
+    player.look((e.clientX - photoDrag.x) * 1.4, (e.clientY - photoDrag.y) * 1.4);
+    photoDrag.x = e.clientX;
+    photoDrag.y = e.clientY;
+  });
+  const endPhotoDrag = () => { photoDrag = null; };
+  canvas.addEventListener('pointerup', endPhotoDrag);
+  canvas.addEventListener('pointercancel', endPhotoDrag);
+  hud.photoButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    stopSaver();
+    stopShow();
+    stopLife();
+    setPhotoMode(true);
+  });
+  hud.photoFreezeButton.addEventListener('click', (event) => { event.stopPropagation(); togglePhotoFreeze(); });
+  hud.photoCaptureButton.addEventListener('click', (event) => { event.stopPropagation(); capturePhoto(); });
+  hud.photoExitButton.addEventListener('click', (event) => { event.stopPropagation(); setPhotoMode(false); });
   /** While writing a note the mouse is free, and that must not pause the game. */
   let typing = false;
   document.addEventListener('pointerlockchange', () => {
-    if (!touchMode && !debug && !typing) setPaused(document.pointerLockElement !== canvas);
+    if (!touchMode && !debug && !typing && !photoMode) setPaused(document.pointerLockElement !== canvas);
   });
   noteWriter.open = () => {
     if (typing) return;
@@ -1236,8 +1311,15 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   // Keys go through the player's bindings (`settings.ts`); Escape always pauses and the arrows always walk.
   window.addEventListener('keydown', (e) => {
     if (e.repeat || settingsPanel.capturing || (e.target instanceof HTMLElement && e.target.closest('button, input, select, textarea, a'))) return;
-    if (e.code === 'Escape') { pause(); return; }
     const action = settings.action(e.code);
+    if (photoMode) {
+      if (e.code === 'Escape' || action === 'photo') { setPhotoMode(false); return; }
+      if (e.code === 'Space') { e.preventDefault(); togglePhotoFreeze(); return; }
+      if (e.code === 'Enter') { e.preventDefault(); capturePhoto(); return; }
+      return;
+    }
+    if (e.code === 'Escape') { pause(); return; }
+    if (action === 'photo' && !driving && !saver.active && !show.active && !life) { setPhotoMode(true); return; }
     if (action === 'screensaver' && !driving) { startSaver(); return; }
     if (action === 'passengers') toggleCrowd();
     if (action === 'mute') toggleSound();
@@ -1282,7 +1364,25 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     brake: () => driver.emergencyBrake(),
     stopDriving: () => stopDriving(),
     connected: (on) => hud.say(on ? text.settings.gamepadOn : text.settings.gamepadOff, 3),
+    menuMove: (delta) => { if (paused) hud.moveMenuFocus(delta); },
+    menuAdjust: (delta) => { if (paused) hud.adjustMenuFocus(delta); },
+    menuConfirm: () => { if (paused) hud.confirmMenuFocus(); },
+    menuBack: () => {
+      if (!paused) return;
+      if (hud.closePanel()) return;
+      stageArrival();
+      audio.start();
+      setPaused(false);
+    },
   });
+  haptic = (strong, weak, ms) => {
+    if (!motion) return;
+    pads.rumble(strong, weak, ms);
+    if (touchMode && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      const pulse = Math.round(ms * Math.max(strong, weak));
+      if (pulse >= 10) navigator.vibrate(pulse);
+    }
+  };
 
   // Key hints, each once, the first time it matters.
   const tips = new FirstSteps((message) => hud.tip(message));
@@ -1371,6 +1471,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       svc.brake = new BrakeOverride(svc.timetable, time, svc.clock, svc.state);
       brakeReady = time + 240;
       player.jolt(2.5);
+      haptic(0.85, 0.5, 220);
       if (motion) hitstop.trigger(HITSTOP.brake);
       const out = audio.output;
       if (out) {
@@ -1646,6 +1747,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       triggerFlash('strike');
       player.jolt(2.6);
       player.lurch(1.3);
+      haptic(1, 0.85, 280);
       if (listening && audio.output) thump(audio.output, 0.85, 85);
       pendingStrike = message;
       return;
@@ -2091,6 +2193,13 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       workMs = performance.now() - now;
       return;
     }
+    if (photoMode && photoFrozen) {
+      player.tremor(dt);
+      hud.setFlash(impactFlash.step(dt));
+      renderer.render(scene, player.camera);
+      workMs = performance.now() - now;
+      return;
+    }
     if (pendingStrike) {
       const msg = pendingStrike;
       pendingStrike = null;
@@ -2313,6 +2422,9 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     let dominantId: number | null = null;
     let dominantDistance = 0;
     let dominantSpeed = 0;
+    let dominantX = 0;
+    let dominantZ = 0;
+    let dominantVx = 0;
     let dominantSvc: Service | null = null;
     let dominantDriving = false;
     // How hard a train brakes is a look ahead in its timetable: only the loudest one's is asked for.
@@ -2330,7 +2442,11 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         l = (0.08 + 0.9 * v) / (1 + d / 14);
       }
       if (l > loud) {
-        loud = l; speed = v; dominantId = tr.id; dominantDistance = st.u; dominantSpeed = st.speed; dominantSvc = s; dominantDriving = false;
+        const stop = s.timetable.stops[st.phase === 'moving' ? st.next : st.stop];
+        const dir = stop.track === 1 ? 1 : -1;
+        loud = l; speed = v; dominantId = tr.id; dominantDistance = st.u; dominantSpeed = st.speed;
+        dominantX = tr.position.x; dominantZ = tr.position.z; dominantVx = dir * st.speed;
+        dominantSvc = s; dominantDriving = false;
       }
     }
     if (driving) {
@@ -2338,7 +2454,9 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       const v = driver.state.speed / 22;
       const l = tr === riding ? 0.3 + 0.55 * v : (0.08 + 0.9 * v) / (1 + Math.hypot(Math.max(0, Math.abs(player.feet.x - tr.position.x) - TRAIN_HALF_L), Math.abs(player.feet.z - tr.position.z), player.feet.y - PLATFORM_Y) / 14);
       if (l > loud) {
-        loud = l; speed = v; dominantId = tr.id; dominantDistance = driver.state.distance; dominantSpeed = driver.state.speed; dominantSvc = null; dominantDriving = true;
+        loud = l; speed = v; dominantId = tr.id; dominantDistance = driver.state.distance; dominantSpeed = driver.state.speed;
+        dominantX = tr.position.x; dominantZ = tr.position.z; dominantVx = driver.heading * driver.state.speed;
+        dominantSvc = null; dominantDriving = true;
       }
     }
     if (expressState) {
@@ -2346,16 +2464,19 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       const v = expressState.speed / 22;
       const l = (0.08 + 0.9 * v) / (1 + Math.hypot(Math.max(0, Math.abs(player.feet.x - tr.position.x) - TRAIN_HALF_L), Math.abs(player.feet.z - tr.position.z), player.feet.y - PLATFORM_Y) / 14);
       if (l > loud) {
-        loud = l; speed = v; dominantId = tr.id; dominantDistance = expressState.x * expressState.dir; dominantSpeed = expressState.speed; dominantSvc = null; dominantDriving = false;
+        loud = l; speed = v; dominantId = tr.id; dominantDistance = expressState.x * expressState.dir; dominantSpeed = expressState.speed;
+        dominantX = tr.position.x; dominantZ = tr.position.z; dominantVx = expressState.dir * expressState.speed;
+        dominantSvc = null; dominantDriving = false;
       }
     }
     const dominantBraking = dominantSvc ? (dominantSvc.state!.speed - stateOf(dominantSvc, 0.1).speed) / 0.1 : dominantDriving ? Math.max(0, -driver.state.acceleration) : 0;
     const aboardSound = riding !== null && riding !== silverTrain;
+    const dominantDoppler = aboardSound || dominantId === null ? 1 : dopplerFactor(radialClosingSpeed(dominantX, dominantZ, dominantVx, player.feet.x, player.feet.z));
     // Inside a train the platform's sound only comes in through open doors.
     audio.setMuffle(riding ? 1 - Math.min(1, Math.max(0, riding.doorsOpen) * 1.4) : 0);
-    audio.setTrainNoise(Math.min(1, loud), speed, aboardSound);
+    audio.setTrainNoise(Math.min(1, loud), speed, aboardSound, dominantDoppler);
     audio.updateJourney({ trainId: dominantId, distance: dominantDistance, speed: dominantSpeed,
-      braking: dominantBraking, loudness: Math.min(1, loud), aboard: aboardSound });
+      braking: dominantBraking, loudness: Math.min(1, loud), aboard: aboardSound, doppler: dominantDoppler });
 
     // The world around the platforms.
     const out = listening ? audio.output : null;
@@ -2391,6 +2512,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     const street = here.area === 'street' ? upHall!.exit.street : null;
     const open = street ? world.streetOpen(here.station!, player.camera.position)
       : here.area === 'hall' || here.area === 'escalator' || here.area === 'service' ? 0 : world.outdoorAt(player.camera.position);
+    audio.setReverb(reverbWetFor(here.area, open, riding !== null));
     // Up the side stairs from a hall under the tracks, the second flight climbs in an open cut.
     const sideStairs = here.area === 'hall' && !!upHall!.exit.across && (upHall!.exit.both ? Math.abs(player.feet.z) : upHall!.exit.across * player.feet.z) > HALL_HALF_W + 0.5;
     const skyAbove = here.area === 'hall' && (upHall!.exit.open > 0 || sideStairs);
@@ -2455,10 +2577,14 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     if (!player.seated) playerSeat = null;
     carriageLife.update(dt, time, services, riding, busyness(time), playerSeat, player.feet, people, out);
     rideLight.update(dt, riding, here.area === 'tunnel' || (!!here.label && here.area === 'track'), rideSpeed, { feet: player.feet, yaw: player.yaw, seated: player.seated, seatYaw: player.seatYaw, seatSide: player.seatSide });
-    if (player.stepped > 0 && !driving) {
+    if (!driving && (player.stepped > 0 || player.landed > 0)) {
       const surface: Surface = riding ? 'rubber' : here.area === 'escalator' ? 'metal' : here.area === 'track' || here.area === 'tunnel' ? (player.feet.y < 0.5 ? 'gravel' : 'concrete')
         : here.area === 'service' || here.label === text.kymlinge.name ? 'concrete' : here.label ? 'tile' : 'stone';
-      footsteps.update(player.stepped, player.running, surface, out);
+      if (player.landed > 0) {
+        footsteps.land(player.landed, surface, out);
+        if (player.landed > 0.25) haptic(player.landed * 0.28, player.landed * 0.16, 55);
+      }
+      if (player.stepped > 0) footsteps.update(player.stepped, player.running, surface, out);
     } else footsteps.rest();
     coffee.update(dt, time, out);
     const onPlatform = here.station !== null && !here.label && (here.area === 'platform' || here.area === 'track') ? world.stations[here.station] : null;

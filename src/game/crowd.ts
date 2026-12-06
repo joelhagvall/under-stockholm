@@ -4,7 +4,7 @@ import { commuterPoses, type CrowdService } from './commuters';
 import { hash01, type Season } from './clock';
 import type { Occasion } from './calendar';
 import { escalatorHeight, escalatorRun } from './escalatorMotion';
-import { drawCount, drawFigure, figureMesh, hideFigure, paintFigure, phoneScreen, type Carry, type FigureLook, type FigurePose } from './figures';
+import { drawCount, drawFigure, drawShadow, figureMesh, hideFigure, hideShadow, paintFigure, phoneScreen, shadowCount, shadowMesh, type Carry, type FigureLook, type FigurePose } from './figures';
 import { glowTexture } from './gfx/textures';
 import { cabinSeats, sitterYaw } from './journey';
 import type { SeatStyle } from './trainModel';
@@ -276,6 +276,7 @@ interface StationCrowd {
   pets: Array<{ owner: number; mesh: Mesh; carrier: boolean }>;
   pram: Mesh;
   suitcases: InstancedMesh | null;
+  shadows: InstancedMesh;
   /** How busy this station is next to the line's typical one, from real boardings (`ridership` in `line.ts`). */
   weight: number;
   /** How many of its passengers are waiting right now. */
@@ -359,7 +360,9 @@ export class Crowd {
         suitcases.frustumCulled = false;
         mesh.add(suitcases);
       }
-      this.stations.push({ x, index: station, exitDir: exitDirs[station] ?? 1, escalator: escalators[station] ?? { rise: ESC_RISE, run: escalatorRun(ESC_RISE) }, mesh, seed: station, pets, pram, suitcases, weight: weights[station] ?? 1, shown: C.count, paintVersion: -1 });
+      const shadows = shadowMesh(C.count);
+      mesh.add(shadows);
+      this.stations.push({ x, index: station, exitDir: exitDirs[station] ?? 1, escalator: escalators[station] ?? { rise: ESC_RISE, run: escalatorRun(ESC_RISE) }, mesh, seed: station, pets, pram, suitcases, shadows, weight: weights[station] ?? 1, shown: C.count, paintVersion: -1 });
       this.group.add(mesh);
     });
     // Room for the passengers of any stock and furnishing (see `setSeating`).
@@ -506,7 +509,7 @@ export class Crowd {
       let last = -1;
       for (let i = 0; i < C.count; i++) {
         const child2 = i === CHILD2;
-        if ((!shown(i) && !child2) || (i === CHILD && !shown(PARENT)) || (child2 && !shown(PARENT2))) { hideFigure(mesh, i); continue; }
+        if ((!shown(i) && !child2) || (i === CHILD && !shown(PARENT)) || (child2 && !shown(PARENT2))) { hideFigure(mesh, i); hideShadow(st.shadows, i); continue; }
         const carry = carryFor(i, conditions);
         let pose: FigurePose = { ...crowdPose(i, this.clock), carry };
         if (i === CHILD) {
@@ -521,10 +524,12 @@ export class Crowd {
         }
         if (sunday && i === JOGGER) {
           const jog = joggerPose(this.clock + st.index * 37, st.exitDir, st.escalator);
-          if (!jog) { hideFigure(mesh, i); continue; }
+          if (!jog) { hideFigure(mesh, i); hideShadow(st.shadows, i); continue; }
           pose = jog;
         }
         this.draw(mesh, i, pose);
+        if (pose.seated) hideShadow(st.shadows, i);
+        else drawShadow(st.shadows, i, pose.x, pose.y ?? PLATFORM_Y, pose.z, pose.scale ?? 1);
         last = i;
         // Rolling suitcases behind the walkers heading for the airport train.
         if (st.suitcases && pose.walking && !(sunday && i === JOGGER)) {
@@ -554,6 +559,8 @@ export class Crowd {
       st.pram.visible = shown(PRAM_OWNER) && !sunday;
       drawCount(mesh, last + 1);
       mesh.instanceMatrix.needsUpdate = true;
+      shadowCount(st.shadows, last + 1);
+      st.shadows.instanceMatrix.needsUpdate = true;
     }
 
     const cabX = TRAIN_HALF_L - 2.3;

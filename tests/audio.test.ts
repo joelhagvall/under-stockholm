@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import { RECORDED_ANNOUNCEMENTS, SIGNAL_SPEECH_GAP, WARNING_PAUSE } from '../src/game/announcementSignal';
-import { Audio, synthChime, synthDoorWarning } from '../src/game/audio';
+import { Audio, dopplerFactor, radialClosingSpeed, reverbWetFor, synthChime, synthDoorWarning } from '../src/game/audio';
+import { activeVoices, claimVoice, MAX_VOICES } from '../src/game/sfx';
 import { DOOR_SLIDE, DOOR_WARNING } from '../src/game/timetable';
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -327,4 +328,49 @@ test('without the recordings, the chime and the door warning are synthesized, au
     // The chime fades out by itself; the door warning sounds until the doors are shut (`chime` ramps it off).
     if (fades) expect(data.subarray(data.length - 4800).reduce((m, v) => Math.max(m, Math.abs(v)), 0)).toBeLessThan(peak);
   }
+});
+
+test('reverb zones give underground platforms cavern echo and keep open air and carriages dry', () => {
+  const cavern = reverbWetFor('platform', 0, false);
+  const hall = reverbWetFor('hall', 0, false);
+  const openPlatform = reverbWetFor('platform', 1, false);
+  const street = reverbWetFor('street', 1, false);
+  const carriage = reverbWetFor('platform', 0, true);
+  expect(cavern).toBeGreaterThan(hall);
+  expect(hall).toBeGreaterThan(openPlatform);
+  expect(openPlatform).toBeLessThanOrEqual(0.06);
+  expect(street).toBeLessThanOrEqual(0.06);
+  expect(carriage).toBeLessThanOrEqual(0.06);
+  expect(reverbWetFor('platform', NaN, false)).toBeCloseTo(cavern, 6);
+});
+
+test('Doppler shifts pitch up when a train approaches, down when receding, and stays bounded', () => {
+  const approaching = radialClosingSpeed(-40, 2, 22, 0, 0);
+  const receding = radialClosingSpeed(40, 2, 22, 0, 0);
+  expect(approaching).toBeGreaterThan(20);
+  expect(receding).toBeLessThan(-20);
+  expect(dopplerFactor(approaching)).toBeGreaterThan(1.05);
+  expect(dopplerFactor(receding)).toBeLessThan(0.95);
+  expect(dopplerFactor(0)).toBe(1);
+  expect(dopplerFactor(NaN)).toBe(1);
+  expect(dopplerFactor(500)).toBeLessThan(1.3);
+  expect(dopplerFactor(-500)).toBeGreaterThan(0.8);
+});
+
+test('transient SFX voice limiter caps concurrent voices and releases cleanly without leaks', () => {
+  const fakeCtx = {} as AudioContext;
+  const releases: Array<() => void> = [];
+  for (let i = 0; i < MAX_VOICES + 10; i++) {
+    const release = claimVoice(fakeCtx);
+    if (release) releases.push(release);
+  }
+  expect(releases).toHaveLength(MAX_VOICES);
+  expect(activeVoices(fakeCtx)).toBe(MAX_VOICES);
+  expect(claimVoice(fakeCtx)).toBeNull();
+  // Double-releasing the same voice is idempotent and cannot underflow.
+  releases[0]();
+  releases[0]();
+  expect(activeVoices(fakeCtx)).toBe(MAX_VOICES - 1);
+  for (const r of releases) r();
+  expect(activeVoices(fakeCtx)).toBe(0);
 });

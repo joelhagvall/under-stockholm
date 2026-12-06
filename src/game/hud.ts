@@ -7,6 +7,7 @@ import type { GuardReadout } from './guard';
 import { networkMapLayout } from './world/station';
 import type { Explored } from './explore';
 import { keyName, settings, type Action } from './settings';
+import { stepMenuIndex } from './gamepad';
 import { FadeQueue, type FlashKind } from './feel';
 import { composeNote, GAP, PHRASES, STATIONS, THINGS } from './notePhrases';
 import { planTrip, tripSummary } from './trip';
@@ -58,6 +59,12 @@ export class Hud {
   readonly driverButton: HTMLButtonElement;
   readonly guardButton: HTMLButtonElement;
   readonly saverButton: HTMLButtonElement;
+  readonly photoButton: HTMLButtonElement;
+  readonly photoFreezeButton: HTMLButtonElement;
+  readonly photoCaptureButton: HTMLButtonElement;
+  readonly photoExitButton: HTMLButtonElement;
+  private readonly photoBar: HTMLDivElement;
+  private photoFrozen = false;
   readonly loopButton: HTMLButtonElement;
   readonly eraButton: HTMLButtonElement;
   readonly bookButton: HTMLButtonElement;
@@ -141,6 +148,11 @@ export class Hud {
         <p></p>
       </div>
       <div class="hud-show" hidden aria-live="polite"><p class="hud-show-title"></p><p class="hud-show-sub"></p><p class="hud-show-hint" data-t="${touch ? 'show.hintTouch' : 'show.hint'}"></p></div>
+      <div class="hud-photo-bar" hidden>
+        <button type="button" class="hud-photo-freeze" aria-pressed="false"></button>
+        <button type="button" class="hud-photo-capture" data-t="photo.capture"></button>
+        <button type="button" class="hud-photo-exit" data-t="photo.exit"></button>
+      </div>
       <div class="hud-flash" aria-hidden="true"></div>
       <div class="hud-fade"></div>
     `;
@@ -189,6 +201,7 @@ export class Hud {
             <button type="button" class="pause-option pause-network"><span class="pause-mode-title" data-t="network"></span><span class="pause-mode-hint" data-t="modeHints.network"></span></button>
             <button type="button" class="pause-option pause-era" aria-pressed="false"><span class="pause-mode-head"><span class="pause-mode-title" data-t="era.toggle"></span> <strong></strong></span><span class="pause-mode-hint" data-t="modeHints.era"></span></button>
             <button type="button" class="pause-option pause-saver" data-key="screensaver"><span class="pause-mode-title" data-t="saver.start"></span><span class="pause-mode-hint" data-t="modeHints.saver"></span></button>
+            <button type="button" class="pause-option pause-photo" data-key="photo"><span class="pause-mode-title" data-t="photo.button"></span><span class="pause-mode-hint" data-t="modeHints.photo"></span></button>
           </div>
         </section>
         <p class="pause-links">
@@ -253,6 +266,11 @@ export class Hud {
     this.driverButton = this.pause.querySelector('.pause-driver')!;
     this.guardButton = this.pause.querySelector('.pause-guard')!;
     this.saverButton = this.pause.querySelector('.pause-saver')!;
+    this.photoButton = this.pause.querySelector('.pause-photo')!;
+    this.photoBar = q('.hud-photo-bar');
+    this.photoFreezeButton = q('.hud-photo-freeze');
+    this.photoCaptureButton = q('.hud-photo-capture');
+    this.photoExitButton = q('.hud-photo-exit');
     this.loopButton = this.pause.querySelector('.pause-loop')!;
     this.eraButton = this.pause.querySelector('.pause-era')!;
     this.bookButton = this.pause.querySelector('.pause-book')!;
@@ -390,6 +408,7 @@ export class Hud {
     this.setEra(this.past);
     this.setDriverButton(this.driving);
     this.setGuardButton(this.guarding);
+    this.setPhotoFrozen(this.photoFrozen);
     if (this.tripPanel) this.planPreview();
   }
 
@@ -637,6 +656,84 @@ export class Hud {
   /** Screensaver mode hides everything but the view. */
   setScreensaver(on: boolean): void {
     this.root.classList.toggle('is-screensaver', on);
+  }
+
+  /** Photo mode hides HUD overlays and shows a compact capture bar. */
+  setPhotoMode(on: boolean, frozen = false): void {
+    this.root.classList.toggle('is-photo', on);
+    this.photoBar.hidden = !on;
+    this.setPhotoFrozen(frozen);
+  }
+
+  /** Updates the photo-mode freeze button state and label. */
+  setPhotoFrozen(frozen: boolean): void {
+    this.photoFrozen = frozen;
+    this.photoFreezeButton.setAttribute('aria-pressed', String(frozen));
+    this.photoFreezeButton.textContent = frozen ? text.photo.unfreeze : text.photo.freeze;
+  }
+
+  /** Currently open pause card or sub-panel. */
+  private activePanel(): HTMLElement {
+    if (!this.tripPanel.hidden) return this.tripPanel;
+    if (!this.settingsPanel.hidden) return this.settingsPanel;
+    if (!this.book.hidden) return this.book;
+    return this.pauseCard;
+  }
+
+  /** Focusable controls inside the currently visible pause panel, excluding hidden subtrees. */
+  private menuFocusables(): HTMLElement[] {
+    const panel = this.activePanel();
+    return [...panel.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]')]
+      .filter((el) => !el.hidden && !el.closest('[hidden]'));
+  }
+
+  /** Moves keyboard/gamepad focus to the next or previous control in the open pause panel. */
+  moveMenuFocus(delta: -1 | 1): void {
+    const items = this.menuFocusables();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const next = stepMenuIndex(current, delta, items.length);
+    if (next < 0) return;
+    items[next].focus();
+    items[next].scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Adjusts the focused range slider or select in the pause panel, or moves focus otherwise. */
+  adjustMenuFocus(delta: -1 | 1): void {
+    const panel = this.activePanel();
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !panel.contains(active)) {
+      this.moveMenuFocus(delta);
+      return;
+    }
+    if (active instanceof HTMLInputElement && active.type === 'range') {
+      const step = Number(active.step) || 1;
+      const min = Number(active.min);
+      const max = Number(active.max);
+      const next = Math.min(max, Math.max(min, Number(active.value) + delta * step));
+      active.value = String(Number(next.toFixed(4)));
+      active.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (active instanceof HTMLSelectElement && active.options.length > 0) {
+      const next = stepMenuIndex(active.selectedIndex, delta, active.options.length);
+      if (next >= 0) {
+        active.selectedIndex = next;
+        active.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return;
+    }
+    this.moveMenuFocus(delta);
+  }
+
+  /** Activates the currently focused control inside the open pause panel. */
+  confirmMenuFocus(): void {
+    const panel = this.activePanel();
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && panel.contains(active) && (active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement)) {
+      active.click();
+      return;
+    }
+    this.moveMenuFocus(1);
   }
 
   setPaused(paused: boolean): void {

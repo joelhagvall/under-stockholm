@@ -11,6 +11,30 @@ export interface AudioOut {
 
 const noises = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
 
+/** Maximum simultaneous transient SFX voices per AudioContext so busy scenes never crackle on mobile. */
+export const MAX_VOICES = 24;
+const voices = new WeakMap<AudioContext, number>();
+
+/** Number of active transient SFX voices currently playing on `ctx`. */
+export function activeVoices(ctx: AudioContext): number {
+  return voices.get(ctx) ?? 0;
+}
+
+/** Reserves a transient SFX voice slot on `ctx`, returning an idempotent release function or null when full. */
+export function claimVoice(ctx: AudioContext): (() => void) | null {
+  const current = voices.get(ctx) ?? 0;
+  if (current >= MAX_VOICES) return null;
+  voices.set(ctx, current + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (voices.get(ctx) ?? 1) - 1;
+    if (left <= 0) voices.delete(ctx);
+    else voices.set(ctx, left);
+  };
+}
+
 /** Looping noise, cached per context: white, pink-ish or brown. */
 export function noiseBuffer(ctx: AudioContext, color: 'white' | 'pink' | 'brown', seconds = 2): AudioBuffer {
   let byColor = noises.get(ctx);
@@ -106,6 +130,8 @@ export function beep(out: AudioOut, ok: boolean): void {
   const t = ctx.currentTime;
   const tones = ok ? [1318, 1760] : [440, 330];
   tones.forEach((f, i) => {
+    const release = claimVoice(ctx);
+    if (!release) return;
     const osc = ctx.createOscillator();
     osc.type = 'square';
     osc.frequency.value = f;
@@ -116,15 +142,21 @@ export function beep(out: AudioOut, ok: boolean): void {
     g.gain.setValueAtTime(0.05, start + 0.07);
     g.gain.linearRampToValueAtTime(0, start + 0.085);
     osc.connect(g).connect(out.bus);
-    osc.start(start);
-    osc.stop(start + 0.1);
-    osc.onended = () => { osc.disconnect(); g.disconnect(); };
+    osc.onended = () => { osc.disconnect(); g.disconnect(); release(); };
+    try {
+      osc.start(start);
+      osc.stop(start + 0.1);
+    } catch {
+      osc.disconnect(); g.disconnect(); release();
+    }
   });
 }
 
 /** A soft, dull thump: a coin, a door, a flap. */
 export function thump(out: AudioOut, volume = 0.2, frequency = 180, dest: AudioNode = out.bus): void {
   const ctx = out.ctx;
+  const release = claimVoice(ctx);
+  if (!release) return;
   const src = ctx.createBufferSource();
   src.buffer = noiseBuffer(ctx, 'brown');
   const f = ctx.createBiquadFilter();
@@ -135,9 +167,13 @@ export function thump(out: AudioOut, volume = 0.2, frequency = 180, dest: AudioN
   g.gain.setValueAtTime(volume, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
   src.connect(f).connect(g).connect(dest);
-  src.start(t, Math.random());
-  src.stop(t + 0.3);
-  src.onended = () => { src.disconnect(); f.disconnect(); g.disconnect(); };
+  src.onended = () => { src.disconnect(); f.disconnect(); g.disconnect(); release(); };
+  try {
+    src.start(t, Math.random());
+    src.stop(t + 0.3);
+  } catch {
+    src.disconnect(); f.disconnect(); g.disconnect(); release();
+  }
 }
 
 export interface BurstOptions {
@@ -156,6 +192,8 @@ export interface BurstOptions {
 /** A filtered noise burst into any node: a sneeze, a whoosh, a tick. */
 export function noiseBurst(out: AudioOut, dest: AudioNode, o: BurstOptions): void {
   const ctx = out.ctx;
+  const release = claimVoice(ctx);
+  if (!release) return;
   const src = ctx.createBufferSource();
   src.buffer = noiseBuffer(ctx, o.color ?? 'white');
   const f = ctx.createBiquadFilter();
@@ -170,14 +208,20 @@ export function noiseBurst(out: AudioOut, dest: AudioNode, o: BurstOptions): voi
   g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.volume), t + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t + attack + o.decay);
   src.connect(f).connect(g).connect(dest);
-  src.start(t, Math.random());
-  src.stop(t + attack + o.decay + 0.05);
-  src.onended = () => { src.disconnect(); f.disconnect(); g.disconnect(); };
+  src.onended = () => { src.disconnect(); f.disconnect(); g.disconnect(); release(); };
+  try {
+    src.start(t, Math.random());
+    src.stop(t + attack + o.decay + 0.05);
+  } catch {
+    src.disconnect(); f.disconnect(); g.disconnect(); release();
+  }
 }
 
 /** A decaying tone into any node: a bell, a glass clink, a squeak. */
 export function tone(out: AudioOut, dest: AudioNode, frequency: number, volume: number, decay: number, opts: { type?: OscillatorType; delay?: number; glideTo?: number; attack?: number } = {}): void {
   const ctx = out.ctx;
+  const release = claimVoice(ctx);
+  if (!release) return;
   const osc = ctx.createOscillator();
   osc.type = opts.type ?? 'sine';
   const t = ctx.currentTime + (opts.delay ?? 0);
@@ -189,7 +233,11 @@ export function tone(out: AudioOut, dest: AudioNode, frequency: number, volume: 
   g.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), t + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
   osc.connect(g).connect(dest);
-  osc.start(t);
-  osc.stop(t + attack + decay + 0.05);
-  osc.onended = () => { osc.disconnect(); g.disconnect(); };
+  osc.onended = () => { osc.disconnect(); g.disconnect(); release(); };
+  try {
+    osc.start(t);
+    osc.stop(t + attack + decay + 0.05);
+  } catch {
+    osc.disconnect(); g.disconnect(); release();
+  }
 }

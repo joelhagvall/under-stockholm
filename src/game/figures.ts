@@ -1,4 +1,4 @@
-import { CapsuleGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshLambertMaterial, type Material } from 'three';
+import { CanvasTexture, CapsuleGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, type Material } from 'three';
 import { PLATFORM_Y } from './layout';
 
 /**
@@ -84,6 +84,71 @@ const shapes = new WeakMap<InstancedMesh, Shape[]>();
 
 let geometry: CapsuleGeometry | null = null;
 let material: MeshLambertMaterial | null = null;
+let contactShadowGeo: PlaneGeometry | null = null;
+let contactShadowMat: MeshBasicMaterial | null = null;
+
+/** Soft radial ground contact shadow texture, created once on demand. */
+function shadowTexture(): CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(6, 9, 14, 0.44)');
+  g.addColorStop(0.55, 'rgba(6, 9, 14, 0.22)');
+  g.addColorStop(1, 'rgba(6, 9, 14, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return new CanvasTexture(c);
+}
+
+/** Instanced ground contact shadows (2 triangles per figure, single-sided, one draw call). */
+export function shadowMesh(count: number): InstancedMesh {
+  if (!contactShadowGeo) {
+    contactShadowGeo = new PlaneGeometry(0.76, 0.76);
+    contactShadowGeo.rotateX(-Math.PI / 2);
+  }
+  if (!contactShadowMat) {
+    const map = shadowTexture();
+    contactShadowMat = new MeshBasicMaterial({
+      color: map ? 0xffffff : 0x06090e,
+      map,
+      transparent: true,
+      opacity: map ? 1 : 0.22,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+  }
+  const mesh = new InstancedMesh(contactShadowGeo, contactShadowMat, count);
+  mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1;
+  mesh.name = 'figure-shadows';
+  return mesh;
+}
+
+/** Places contact shadow `i` flat on the floor under a figure's feet. */
+export function drawShadow(mesh: InstancedMesh, i: number, x: number, y: number, z: number, scale = 1): void {
+  const arr = mesh.instanceMatrix.array as Float32Array;
+  const o = i * 16;
+  arr[o] = scale; arr[o + 1] = 0; arr[o + 2] = 0; arr[o + 3] = 0;
+  arr[o + 4] = 0; arr[o + 5] = 1; arr[o + 6] = 0; arr[o + 7] = 0;
+  arr[o + 8] = 0; arr[o + 9] = 0; arr[o + 10] = scale; arr[o + 11] = 0;
+  arr[o + 12] = x; arr[o + 13] = y + 0.014; arr[o + 14] = z; arr[o + 15] = 1;
+}
+
+/** Hides contact shadow `i`. */
+export function hideShadow(mesh: InstancedMesh, i: number): void {
+  writeHidden(mesh.instanceMatrix.array as Float32Array, i);
+}
+
+/** Limits drawn contact shadows to the active figure prefix. */
+export function shadowCount(mesh: InstancedMesh, figures: number): void {
+  mesh.count = Math.max(0, Math.min(figures, mesh.instanceMatrix.count));
+}
 
 export function figureMesh(count: number, mat?: Material): InstancedMesh {
   // One ring per cap and six around: stylized low-poly silhouette at a third of the original 3x8 triangles.

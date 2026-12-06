@@ -30,7 +30,7 @@ export class Sky {
     for (let i = 0; i < pos.count; i++) this.heights.push(pos.getY(i) / SKY_RADIUS);
     this.colors = new Float32BufferAttribute(new Float32Array(pos.count * 3), 3);
     geo.setAttribute('color', this.colors);
-    this.mesh = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, side: BackSide, fog: false, depthWrite: false }));
+    this.mesh = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, side: BackSide, fog: false, depthWrite: false, dithering: true }));
     this.mesh.name = 'sky';
     this.mesh.renderOrder = -10;
     this.mesh.frustumCulled = false;

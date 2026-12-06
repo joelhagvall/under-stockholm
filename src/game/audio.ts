@@ -1,9 +1,39 @@
 import { ALIGHTING_WARNING_PATH, ANNOUNCEMENT_SIGNAL_PATH, RECORDED_ANNOUNCEMENTS, RECORDINGS, SIGNAL_SPEECH_GAP, DOOR_WARNING_PATH, WARNING_PAUSE, type RecordedAnnouncement } from './announcementSignal';
 import sv from './i18n/sv.json';
 import { RIDE_LAYOUT } from './layout';
+import { hallReverb } from './saxSolo';
 import { DOOR_SLIDE, DOOR_WARNING } from './timetable';
 import type { AudioOut } from './sfx';
 import type { Channel } from './settings';
+
+/** Speed of sound in air (m/s), used for train and horn Doppler pitch shift. */
+export const SPEED_OF_SOUND = 343;
+
+/** Radial speed at which a train moving along x at `vx` closes on the listener (+ approaching, - receding). */
+export function radialClosingSpeed(sourceX: number, sourceZ: number, vx: number, listenerX: number, listenerZ: number): number {
+  const dx = listenerX - sourceX;
+  const dz = listenerZ - sourceZ;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.01) return 0;
+  return (dx / dist) * vx;
+}
+
+/** Pitch multiplier from a source's radial closing speed (m/s), clamped to natural transit speeds. */
+export function dopplerFactor(closingSpeed: number): number {
+  if (!Number.isFinite(closingSpeed)) return 1;
+  const clamped = Math.max(-60, Math.min(60, closingSpeed));
+  return SPEED_OF_SOUND / (SPEED_OF_SOUND - clamped);
+}
+
+/** Shared cavern/hall reverb send level (0..0.6) for the listener's current space. */
+export function reverbWetFor(area: string, outdoor: number, riding: boolean): number {
+  const out = Math.min(1, Math.max(0, Number.isFinite(outdoor) ? outdoor : 0));
+  if (riding) return 0.05;
+  if (area === 'street') return 0.04;
+  if (area === 'hall' || area === 'escalator') return 0.24 * (1 - out * 0.7);
+  if (area === 'service' || area === 'transfer') return 0.3;
+  return Math.max(0.04, 0.38 * (1 - out));
+}
 
 export interface JourneySound {
   trainId: number | null;
@@ -12,6 +42,8 @@ export interface JourneySound {
   braking: number;
   loudness: number;
   aboard: boolean;
+  /** Doppler pitch multiplier (>1 approaching, <1 receding). Defaults to 1. */
+  doppler?: number;
 }
 
 /**
@@ -31,6 +63,9 @@ export class Audio {
   private exterior!: GainNode;
   private muffler!: BiquadFilterNode;
   private muffled = 0;
+  private reverbSend: GainNode | null = null;
+  private voiceReverbSend: GainNode | null = null;
+  private reverbWet = -1;
   private out: AudioOut | null = null;
   private rumbleGain!: GainNode;
   private rumbleFilter!: BiquadFilterNode;
@@ -80,6 +115,20 @@ export class Audio {
     this.muffler.type = 'lowpass';
     this.muffler.frequency.value = 20000;
     this.exterior.connect(this.muffler).connect(this.world);
+    // One shared cavern/hall reverb return, modulated smoothly per acoustic zone (`setReverb`).
+    const reverb = hallReverb(ctx, 1.8);
+    const reverbTone = ctx.createBiquadFilter();
+    reverbTone.type = 'lowpass';
+    reverbTone.frequency.value = 3200;
+    this.reverbSend = ctx.createGain();
+    this.reverbSend.gain.value = 0;
+    this.voiceReverbSend = ctx.createGain();
+    this.voiceReverbSend.gain.value = 0;
+    this.world.connect(this.reverbSend);
+    this.voices.connect(this.voiceReverbSend);
+    this.reverbSend.connect(reverbTone);
+    this.voiceReverbSend.connect(reverbTone);
+    reverbTone.connect(reverb).connect(this.master);
     if (RECORDINGS) {
       this.signalLoad = this.loadClip(ANNOUNCEMENT_SIGNAL_PATH).then((buffer) => (this.signalBuffer = buffer));
       this.warningLoad = this.loadClip(ALIGHTING_WARNING_PATH).then((buffer) => (this.warningBuffer = buffer));
@@ -225,6 +274,16 @@ export class Audio {
     this.exterior.gain.setTargetAtTime(1 - 0.45 * amount, t, 0.12);
   }
 
+  /** Adjusts the shared cavern/hall reverb send for the listener's current acoustic zone. */
+  setReverb(wet: number): void {
+    const clamped = Math.min(0.6, Math.max(0, Number.isFinite(wet) ? wet : 0));
+    if (!this.ctx || !this.reverbSend || Math.abs(clamped - this.reverbWet) < 0.01) return;
+    this.reverbWet = clamped;
+    const t = this.ctx.currentTime;
+    this.reverbSend.gain.setTargetAtTime(clamped, t, 0.25);
+    this.voiceReverbSend?.gain.setTargetAtTime(clamped * 0.45, t, 0.25);
+  }
+
   /** An eerie, slowed synthetic voice (Silverpilen). Nothing is spoken while muted. */
   whisper(text: string): void {
     if (this.muted || !this.ctx || !('speechSynthesis' in window)) return;
@@ -298,13 +357,15 @@ export class Audio {
    * @param loudness 0..1, how much train noise reaches the listener
    * @param speed 0..1 of line speed for the dominant train
    * @param aboard whether the listener rides that train
+   * @param doppler pitch multiplier for passing trains (>1 approaching, <1 receding)
    */
-  setTrainNoise(loudness: number, speed: number, aboard: boolean): void {
+  setTrainNoise(loudness: number, speed: number, aboard: boolean, doppler = 1): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    const pitch = aboard ? 1 : Math.max(0.75, Math.min(1.3, Number.isFinite(doppler) ? doppler : 1));
     this.rumbleGain.gain.setTargetAtTime(0.04 + loudness * 0.55, t, 0.15);
-    this.rumbleFilter.frequency.setTargetAtTime(140 + speed * (aboard ? 380 : 700), t, 0.2);
-    this.whine.frequency.setTargetAtTime(70 + speed * 620, t, 0.2);
+    this.rumbleFilter.frequency.setTargetAtTime((140 + speed * (aboard ? 380 : 700)) * (0.85 + 0.15 * pitch), t, 0.2);
+    this.whine.frequency.setTargetAtTime((70 + speed * 620) * pitch, t, 0.12);
     this.whineGain.gain.setTargetAtTime(speed > 0.02 ? loudness * (0.012 + speed * 0.02) : 0, t, 0.2);
   }
 
@@ -313,9 +374,10 @@ export class Audio {
     if (!this.ctx) return;
     const { speed, braking, aboard, loudness } = sound;
     const t = this.ctx.currentTime;
+    const pitch = aboard ? 1 : Math.max(0.75, Math.min(1.3, Number.isFinite(sound.doppler ?? 1) ? (sound.doppler ?? 1) : 1));
     const brake = speed > 0.3 && speed < 14 && braking > 0.2 ? Math.min(1, braking) * Math.sin(Math.min(1, speed / 14) * Math.PI) : 0;
     this.brakeGain?.gain.setTargetAtTime(brake * loudness * (aboard ? 0.018 : 0.04), t, 0.12);
-    this.brakeTone?.frequency.setTargetAtTime(1000 + speed * 48, t, 0.12);
+    this.brakeTone?.frequency.setTargetAtTime((1000 + speed * 48) * pitch, t, 0.1);
     const rail = Math.floor(sound.distance / RIDE_LAYOUT.railSpacing);
     if (!this.muted && sound.trainId === this.soundTrain && this.lastRail !== null && Math.abs(rail - this.lastRail) === 1 && speed > 0.5) {
       this.impact(loudness * (aboard ? 0.11 : 0.06), aboard ? 480 : 850, 0);

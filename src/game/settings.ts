@@ -6,13 +6,13 @@
 const KEY = 'under-stockholm:settings';
 
 /** What a key can be bound to. Escape always pauses and the arrow keys always walk. */
-export const ACTIONS = ['forward', 'back', 'left', 'right', 'run', 'jump', 'sit', 'use', 'punch', 'drive', 'map', 'help', 'mute', 'passengers', 'motion', 'pixels', 'ghosts', 'screensaver'] as const;
+export const ACTIONS = ['forward', 'back', 'left', 'right', 'run', 'jump', 'sit', 'use', 'punch', 'drive', 'map', 'help', 'mute', 'passengers', 'motion', 'pixels', 'ghosts', 'screensaver', 'photo'] as const;
 export type Action = (typeof ACTIONS)[number];
 
 export const DEFAULT_KEYS: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', jump: 'Space',
   sit: 'KeyF', use: 'KeyE', punch: 'KeyQ', drive: 'KeyK', map: 'KeyL', help: 'KeyH', mute: 'KeyM',
-  passengers: 'KeyN', motion: 'KeyV', pixels: 'KeyP', ghosts: 'KeyG', screensaver: 'KeyB',
+  passengers: 'KeyN', motion: 'KeyV', pixels: 'KeyP', ghosts: 'KeyG', screensaver: 'KeyB', photo: 'KeyC',
 };
 
 export type Channel = 'master' | 'announcements' | 'ambience' | 'trains';

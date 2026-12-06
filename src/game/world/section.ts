@@ -13,9 +13,10 @@ import {
   Texture,
   Vector3,
 } from 'three';
-import { bakeLighting, MeshBuilder, prepareLighting, type BakeLight, type Fold } from '../gfx/builder';
+import { bakeCreaseAO, bakeLighting, MeshBuilder, prepareLighting, type BakeLight, type Fold } from '../gfx/builder';
 import type { RGB } from '../gfx/color';
 import { detailTexture, floorTexture, glowTexture, Painted, tactileTexture } from '../gfx/textures';
+import { PLATFORM_Y } from '../layout';
 import { torchify } from '../powerLights';
 import { snowify } from '../gfx/snow';
 
@@ -24,7 +25,7 @@ let shared: Record<'detail' | 'floor' | 'tactile' | 'unlit', MeshBasicMaterial> 
 /** Unlit, vertex-colored, fogged materials for the baked world. */
 export function worldMaterials() {
   if (!shared) {
-    const make = (map?: Texture) => torchify(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, map: map ?? null }));
+    const make = (map?: Texture) => torchify(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, map: map ?? null, dithering: true }));
     shared = {
       detail: make(detailTexture()),
       floor: make(floorTexture()),
@@ -219,6 +220,7 @@ export class Section {
       if (bake) {
         for (let from = 0; from < count; from += BAKE_CHUNK) {
           bakeLighting(geo, lights, ambient, from, from + BAKE_CHUNK, sky);
+          bakeCreaseAO(geo, PLATFORM_Y, from, from + BAKE_CHUNK);
           yield;
         }
       }
@@ -236,7 +238,7 @@ export class Section {
       const cache = this.outdoor ? openArt : artMaterials;
       let mat = own ? undefined : cache.get(tex);
       if (!mat) {
-        mat = torchify(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, map: tex }));
+        mat = torchify(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, map: tex, dithering: true }));
         if (this.outdoor) mat.color.setScalar(daylight);
         if (!own) cache.set(tex, mat);
         // Kept in the cache while it lives, so night and daylight reach it; let go with its texture when the section is freed.

@@ -598,7 +598,16 @@
     "life": "Through the years, new spot",
     "network": "All 154 stations in 3D",
     "era": "Green 1975 trains here",
-    "saver": "Rides around on its own"
+    "saver": "Rides around on its own",
+    "photo": "Hide HUD, freeze and save PNG"
+  },
+  "photo": {
+    "button": "Photo mode",
+    "freeze": "Freeze time",
+    "unfreeze": "Resume time",
+    "capture": "Capture",
+    "exit": "Close",
+    "saved": "Photo saved."
   },
   "support": "Enjoying the game? Buy Joel a single ticket",
   "feedback": "Found a bug or have an idea? Email Joel",
@@ -652,7 +661,7 @@
     "press": "Press a key…",
     "reset": "Reset keys",
     "back": "Back",
-    "gamepad": "Gamepad: left stick walks, right stick looks, A jumps, X uses, B sits, LB or pressing the left stick runs, Y shows the map, Start pauses.",
+    "gamepad": "Gamepad: left stick walks, right stick looks, A jumps, X uses, B sits, LB or pressing the left stick runs, Y shows the map, Start pauses. In menus: D-pad/stick navigates, A confirms, B goes back.",
     "gamepadOn": "Gamepad connected",
     "gamepadOff": "Gamepad disconnected",
     "sources": "Sources",
@@ -681,7 +690,8 @@
       "motion": "Carriage sway",
       "pixels": "Pixel mode",
       "ghosts": "Other players",
-      "screensaver": "Screensaver"
+      "screensaver": "Screensaver",
+      "photo": "Photo mode"
     }
   },
   "hints": {

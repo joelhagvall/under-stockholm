@@ -34,6 +34,15 @@ export class Footsteps {
     this.travelled = STRIDE.walk * 0.8;
   }
 
+  /** Plays a heavier surface-matched landing thump when touching down from a jump or drop. */
+  land(impact: number, surface: Surface, out: AudioOut | null): void {
+    if (!out || impact <= 0) return;
+    const strength = Math.min(1, impact);
+    this.step(out, surface, 0.9 + strength * 1.1);
+    thump(out, 0.05 + strength * 0.08, surface === 'rubber' ? 105 : 135, out.cabin);
+    this.rest();
+  }
+
   private step(out: AudioOut, surface: Surface, force: number): void {
     const dest = out.cabin;
     const v = (0.85 + Math.random() * 0.3) * force;

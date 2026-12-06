@@ -860,7 +860,16 @@
     "life": "Genom åren, ny plats",
     "network": "Alla 154 stationer i 3D",
     "era": "Gröna tåg från 1975 här",
-    "saver": "Åker runt av sig själv"
+    "saver": "Åker runt av sig själv",
+    "photo": "Göm gränssnitt, frys och spara bild"
+  },
+  "photo": {
+    "button": "Fotoläge",
+    "freeze": "Frys tid",
+    "unfreeze": "Fortsätt tid",
+    "capture": "Ta bild",
+    "exit": "Stäng",
+    "saved": "Bild sparad."
   },
   "support": "Gillar du spelet? Bjud Joel på en enkelbiljett",
   "feedback": "Hittat en bugg eller har en idé? Mejla Joel",
@@ -940,7 +949,7 @@
     "press": "Tryck en tangent …",
     "reset": "Återställ tangenter",
     "back": "Tillbaka",
-    "gamepad": "Handkontroll: vänster spak går, höger spak tittar, A hoppar, X använder, B sätter dig, LB eller vänster spak intryckt springer, Y visar kartan, Start pausar.",
+    "gamepad": "Handkontroll: vänster spak går, höger spak tittar, A hoppar, X använder, B sätter dig, LB eller vänster spak intryckt springer, Y visar kartan, Start pausar. I meny: styrkors/spak flyttar fokus, A väljer, B går tillbaka.",
     "gamepadOn": "Handkontroll ansluten",
     "gamepadOff": "Handkontrollen kopplades bort",
     "sources": "Källor",
@@ -963,7 +972,8 @@
       "motion": "Vagnsgungning",
       "pixels": "Pixelläge",
       "ghosts": "Andra spelare",
-      "screensaver": "Skärmsläckare"
+      "screensaver": "Skärmsläckare",
+      "photo": "Fotoläge"
     }
   },
   "hints": {
