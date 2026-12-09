@@ -3,7 +3,7 @@ import { formatClock, hash01 } from './clock';
 import { drawFigure, figureMesh, hideFigure, paintFigure } from './figures';
 import { text } from './i18n/text';
 import { PLATFORM_Y, TRACK_Z, TRAIN_HALF_L } from './layout';
-import { unitAisle } from './trainModel';
+import { aisleCenter, unitAisle } from './trainModel';
 import type { Physics, StaticCollider } from './physics';
 import { beep, type AudioOut } from './sfx';
 import type { Timetable, TrainState } from './timetable';
@@ -302,7 +302,7 @@ export class Fares {
       // A rider sees them board a few doors away, which leaves time to move down the train.
       let door = this.doors.get(seg.key);
       const doors = s.train.stock.doors;
-      if (door === undefined) {
+      if (door === undefined || !doors.includes(door)) {
         // Aboard, they board your own unit: there is no way through from the next one.
         const { a, b } = unitAisle(s.train.stock, localPlayer);
         const own = mine ? doors.filter((d) => d > a && d < b) : doors;
@@ -315,7 +315,7 @@ export class Fares {
         this.warned.add(seg.key);
         this.events.say(text.fares.boarded, 5);
       }
-      let x = this.walk.get(seg.key) ?? door;
+      let x = Math.max(aisle.a + 0.5, Math.min(aisle.b - 0.5, this.walk.get(seg.key) ?? door));
       if (!seg.boarding) {
         // Down the aisle, toward the player if they are aboard.
         const target = Math.max(aisle.a + 0.5, Math.min(aisle.b - 0.5, mine ? localPlayer : -Math.sign(door) * TRAIN_HALF_L * 0.8));
@@ -324,11 +324,13 @@ export class Fares {
       }
       const walking = !seg.boarding && (!mine || Math.abs(localPlayer - x) > 1.2);
       const facing = mine ? Math.sign(localPlayer - x) || 1 : -Math.sign(door) || 1;
+      const aisleZ = aisleCenter(s.train.seating);
+      const spread = s.train.seating === 'x1' ? 0.12 : 0.3;
       for (let i = 0; i < 2; i++) {
-        const offset = (i ? -1 : 1) * 0.3;
+        const sign = i ? -1 : 1;
         const pose = seg.boarding
-          ? { x: door + offset * 1.5, z: side * 0.95, yaw: side > 0 ? 0 : Math.PI, walking: false, y: PLATFORM_Y }
-          : { x: x - facing * i * 0.9, z: offset, yaw: facing > 0 ? Math.PI / 2 : -Math.PI / 2, walking, y: PLATFORM_Y };
+          ? { x: door + sign * 0.45, z: side * 0.95, yaw: side > 0 ? 0 : Math.PI, walking: false, y: PLATFORM_Y }
+          : { x: x - facing * i * 0.9, z: aisleZ + sign * spread, yaw: facing > 0 ? Math.PI / 2 : -Math.PI / 2, walking, y: PLATFORM_Y };
         drawFigure(mesh, i, pose, performance.now() / 1000);
       }
       mesh.instanceMatrix.needsUpdate = true;

@@ -277,7 +277,7 @@ export const TRAIN_ROOF = 3.6;
  * gangway at each `articulation`; where two units are `coupled`, each has its cab, and there is no way through.
  */
 export interface Stock {
-  id: 'c20' | 'c30' | 'x60';
+  id: 'c20' | 'c30' | 'x60' | 'x1';
   /** The middle of each unit, along the train. */
   units: number[];
   sections: Array<{ center: number; halfLength: number; doors: number[] }>;
@@ -336,6 +336,23 @@ export const X60: Stock = {
   couplings: [],
 };
 X60.doors = X60.sections.flatMap((section) => section.doors);
+
+/**
+ * The time machine's commuter trains, the X1: three units of an A and a B car with a gangway between them, three
+ * doors a side in each car, and cab to cab where two units are coupled. Its cars are 24.8 m, here 23 m like the C20's
+ * units, so it stops where every other train does.
+ */
+export const X1: Stock = {
+  id: 'x1',
+  units: C20_UNITS,
+  sections: C20_UNITS.flatMap((unit) => [-11.5, 11.5].map((dx) => ({
+    center: unit + dx, halfLength: 11.5, doors: [unit + dx - 7.2, unit + dx, unit + dx + 7.2],
+  }))),
+  doors: [],
+  articulations: C20_UNITS,
+  couplings: [-23, 23],
+};
+X1.doors = X1.sections.flatMap((section) => section.doors);
 
 /** The C20's layout, for code about the blue and green lines' trains or any train at all. */
 export const CAR_CENTERS = C20.units;

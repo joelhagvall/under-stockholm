@@ -76,7 +76,7 @@ import { Silverpilen, type SilverState } from './silverpilen';
 import { RealSilverpilen, type Rival } from './silverReal';
 import { Timetable, type TrainState } from './timetable';
 import { setWindowFog, Train } from './train';
-import { lineStock, loadTrainModel } from './trainModel';
+import { aisleCenter, clearAislePoint, lineStock, loadTrainModel } from './trainModel';
 import { OpenAirWeather, Weather, type WeatherKind } from './weather';
 import { Disruptions, forStation } from './disruptions';
 import { Warnings } from './warnings';
@@ -252,7 +252,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   await loadTrainModel('c30');
   await loadTrainModel('x60');
   await loadTrainModel('silver');
-  if (era.past) { await loadTrainModel('retro'); await loadTrainModel('retro30'); }
+  if (era.past) { await loadTrainModel('retro'); await loadTrainModel('retro30'); await loadTrainModel('x1'); }
   loadMark('models-done');
   const net = NETWORK;
   const line = net.lines[0];
@@ -662,6 +662,13 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     crowd.setSeating();
     cabin.setSeating();
     if (player.seated) player.stand();
+    // Moving between the X60 and the X1 shifts the aisle and adds coupled cabs: nudge a standing rider clear of them.
+    const aboard = services.find((s) => s.active && s.train.containsFeet(player.feet))?.train ?? null;
+    if (aboard) {
+      const lx = player.feet.x - aboard.position.x, lz = player.feet.z - aboard.position.z;
+      const safe = clearAislePoint(aboard.stock, aboard.seating, lx, lz);
+      if (safe.x !== lx || safe.z !== lz) player.teleport(new Vector3(aboard.position.x + safe.x, player.feet.y, aboard.position.z + safe.z));
+    }
     rideLight.reset();
     hud.setEra(era.past);
     // 1975 has no SL to follow.
@@ -1216,7 +1223,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     const taken = occupiedSeatPoses(train.seating);
     const seat = cabinSeats(train.seating).filter((c) => !taken.some((p) => Math.abs(p.x - c.x) < 0.2 && Math.abs(p.z - c.z) < 0.2)).sort((a, b) => rank(a) - rank(b))[0] ?? null;
     if (player.seated) player.stand();
-    if (seat) { player.sit(seat, train.position.x, train.position.z, PLATFORM_Y); playerSeat = seat; }
+    if (seat) { player.sit(seat, train.position.x, train.position.z, PLATFORM_Y, aisleCenter(train.seating)); playerSeat = seat; }
     l.seat = seat;
     player.eyeScale = sceneNow.eye;
     l.until = time + LIFE_BEFORE + LIFE_AFTER;
@@ -1493,7 +1500,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     if (!train || Math.abs(player.feet.y - PLATFORM_Y) > 0.2) return;
     const seat = nearestSeat(player.feet.x - train.position.x, player.feet.z - train.position.z, occupiedSeatPoses(train.seating), train.seating);
     if (!seat) return;
-    player.sit(seat, train.position.x, train.position.z, PLATFORM_Y);
+    player.sit(seat, train.position.x, train.position.z, PLATFORM_Y, aisleCenter(train.seating));
     playerSeat = seat;
   }
 
@@ -1538,7 +1545,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       .filter((c) => !occupied.some((p) => Math.abs(p.x - c.x) < 0.2 && Math.abs(p.z - c.z) < 0.2))
       .sort((a, b) => rank(a) - rank(b))[0];
     if (!seat) return false;
-    player.sit(seat, train.position.x, train.position.z, train.position.y + PLATFORM_Y);
+    player.sit(seat, train.position.x, train.position.z, train.position.y + PLATFORM_Y, aisleCenter(train.seating));
     playerSeat = seat;
     return true;
   }
@@ -2880,10 +2887,11 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         },
         /**
          * Stands by a train of `stock` waiting at the platform here, to look at it: three quarters ahead of its `front`
-         * or its `rear` from the track bed outside, its `side` from the platform, or in the `cab` end of the carriage
-         * facing the bulkhead. Runs frames until one stands at this platform. Returns its service index, or null.
+         * or its `rear` from the track bed outside, its `side` or `coupling` from the platform, in the `cab` end of the
+         * carriage facing the bulkhead, or looking down the middle `aisle`. Runs frames until one stands at this
+         * platform. Returns its service index, or null.
          */
-        trainView(stock: 'c20' | 'c30' | 'x60' = 'x60', view: 'front' | 'rear' | 'side' | 'cab' = 'front') {
+        trainView(stock: 'c20' | 'c30' | 'x60' | 'x1' = 'x60', view: 'front' | 'rear' | 'side' | 'cab' | 'coupling' | 'aisle' = 'front') {
           const here = player.feet.x;
           for (let k = 0; k < 300; k++) {
             const svc = services.find((v) => v.active && v.train.stock.id === stock && v.train.heading !== 0 && Math.abs(v.train.position.x - here) < TRAIN_HALF_L + 20
@@ -2892,10 +2900,12 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
               const t = svc.train.position;
               const d = view === 'rear' ? -svc.train.heading : svc.train.heading;
               const out = Math.sign(t.z) || 1;
-              const [cx, cy, cz, aim] = view === 'side' ? [t.x + d * (TRAIN_HALF_L - 19), t.y + PLATFORM_Y + 0.05, t.z - out * 5, TRAIN_HALF_L - 3]
-                : view === 'cab' ? [t.x + d * (TRAIN_HALF_L - 5.5), t.y + PLATFORM_Y + 0.02, t.z, TRAIN_HALF_L + 1]
-                : [t.x + d * (TRAIN_HALF_L + 7), t.y + 0.25, t.z + out * 2.4, TRAIN_HALF_L - 7];
-              const tx = t.x + d * aim;
+              const join = svc.train.stock.couplings[svc.train.stock.couplings.length - 1] ?? 0;
+              const [cx, cy, cz, tx] = view === 'side' ? [t.x + d * (TRAIN_HALF_L - 19), t.y + PLATFORM_Y + 0.05, t.z - out * 5, t.x + d * (TRAIN_HALF_L - 3)]
+                : view === 'coupling' ? [t.x + join - 2.5, t.y + PLATFORM_Y + 0.05, t.z - out * 4.8, t.x + join]
+                : view === 'aisle' ? [t.x - 10, t.y + PLATFORM_Y + 0.02, t.z + aisleCenter(svc.train.seating), t.x + 10]
+                : view === 'cab' ? [t.x + d * (TRAIN_HALF_L - 5.5), t.y + PLATFORM_Y + 0.02, t.z + aisleCenter(svc.train.seating), t.x + d * (TRAIN_HALF_L + 1)]
+                : [t.x + d * (TRAIN_HALF_L + 7), t.y + 0.25, t.z + out * 2.4, t.x + d * (TRAIN_HALF_L - 7)];
               player.teleport(new Vector3(cx, cy, cz), Math.atan2(-(tx - cx), -(t.z - cz)));
               player.pitch = 0.03;
               return svc.index;

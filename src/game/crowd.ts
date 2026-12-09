@@ -7,7 +7,7 @@ import { escalatorHeight, escalatorRun } from './escalatorMotion';
 import { drawCount, drawFigure, drawShadow, figureMesh, hideFigure, hideShadow, paintFigure, phoneScreen, shadowCount, shadowMesh, type Carry, type FigureLook, type FigurePose } from './figures';
 import { glowTexture } from './gfx/textures';
 import { cabinSeats, sitterYaw } from './journey';
-import type { SeatStyle } from './trainModel';
+import { aisleCenter, SEAT_STYLES, type SeatStyle } from './trainModel';
 import { carrierGeometry, dogGeometry, pramGeometry, propMaterial, suitcaseGeometry, type DogBuild } from './props';
 
 const coats = [0x304052, 0x916b4d, 0x52645a, 0x753e45, 0xc0b5a2, 0x232933];
@@ -366,12 +366,11 @@ export class Crowd {
       this.group.add(mesh);
     });
     // Room for the passengers of any stock and furnishing (see `setSeating`).
-    const capacity = Math.max(...(['c20', 'classic', 'c30', 'classic30'] as const).map((style) => trainPassengerPoses(style).length));
+    const capacity = Math.max(...SEAT_STYLES.map((style) => trainPassengerPoses(style).length));
     this.capacity = capacity;
     trains.forEach((train, index) => {
       const host = train.group;
       const seats = trainPassengerPoses(train.seating);
-      const doorNear = (x: number) => train.stock.doors.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
       const mesh = figureMesh(capacity);
       drawCount(mesh, seats.length);
       mesh.name = 'onboard-passengers';
@@ -387,7 +386,6 @@ export class Crowd {
       extras.visible = false;
       host.add(extras);
       const pram = new Mesh(pramGeo, propMaterial());
-      pram.position.set(doorNear(DOOR_XS[10]) - 0.05, PLATFORM_Y, -1.02);
       pram.visible = false;
       host.add(pram);
       const phones = phoneGlows(seats);
@@ -397,7 +395,6 @@ export class Crowd {
       let dog: Mesh | null = null;
       if (index % 3 === 1) {
         dog = new Mesh(petGeo(index % 2 ? 'large' : 'medium', DOG_COATS[index % DOG_COATS.length]), propMaterial());
-        dog.position.set(doorNear(DOOR_XS[5]) - 0.2, PLATFORM_Y, 0.85);
         dog.rotation.y = 0;
         dog.scale.y = 0.75;
         dog.visible = false;
@@ -407,7 +404,9 @@ export class Crowd {
       commuters.name = 'boarding-passengers';
       commuters.visible = false;
       this.group.add(commuters);
-      this.trains.push({ host, train, seating: train.seating, seats, sleeper: sleeperPose(train.seating), mesh, commuters, extras, pram, dog, phones, rail: 0, bump: 0, paintVersion: -1, seatsDrawn: false });
+      const entry: TrainCrowd = { host, train, seating: train.seating, seats, sleeper: sleeperPose(train.seating), mesh, commuters, extras, pram, dog, phones, rail: 0, bump: 0, paintVersion: -1, seatsDrawn: false };
+      this.placeDoorProps(entry);
+      this.trains.push(entry);
     });
   }
 
@@ -441,6 +440,14 @@ export class Crowd {
     t.paintVersion = this.paintVersion;
   }
 
+  /** Keeps the onboard pram and dog by actual doorways when a train changes stock. */
+  private placeDoorProps(t: TrainCrowd): void {
+    const doors = t.train.stock.doors;
+    const doorNear = (x: number) => doors.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
+    t.pram.position.set(doorNear(DOOR_XS[10]) - 0.05, PLATFORM_Y, -1.02);
+    if (t.dog) t.dog.position.set(doorNear(DOOR_XS[5]) - 0.2, PLATFORM_Y, 0.85);
+  }
+
   /** The trains' seated passengers move to the seats of the stock they run: the renovated C20 or the time machine's older cars. */
   setSeating(): void {
     for (const t of this.trains) {
@@ -450,6 +457,7 @@ export class Crowd {
       t.sleeper = sleeperPose(t.seating);
       t.seatsDrawn = false;
       drawCount(t.mesh, t.seats.length);
+      this.placeDoorProps(t);
       // The phone glows follow the passengers to their new seats.
       const phones = phoneGlows(t.seats);
       phones.visible = t.phones.visible;
@@ -603,8 +611,9 @@ export class Crowd {
         this.draw(extras, 0, { x: heading * (cabX - 0.45), z: -0.3, yaw: heading * Math.PI / 2, walking: false, scale: 0.6, arm: 'phone', carry: past ? 'paper' : 'phone', look: Math.sin(this.clock * 0.7) * 0.3 });
         const doors = t.train.stock.doors;
         const doorNear = (x: number) => doors.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
-        this.draw(extras, 1, { x: doorNear(DOOR_XS[5]) + 1.05, z: 0.22, yaw: Math.PI / 2, walking: false, arm: 'hold', sway: inertia + Math.sin(this.clock * 0.9) * 0.01 });
-        this.draw(extras, 2, { x: doorNear(DOOR_XS[10]) - 0.95, z: -0.35, yaw: Math.PI / 2, walking: false, sway: inertia * 0.7 });
+        const aisle = aisleCenter(t.seating);
+        this.draw(extras, 1, { x: doorNear(DOOR_XS[5]) + 1.05, z: aisle + (t.seating === 'x1' ? 0.1 : 0.22), yaw: Math.PI / 2, walking: false, arm: 'hold', sway: inertia + Math.sin(this.clock * 0.9) * 0.01 });
+        this.draw(extras, 2, { x: doorNear(DOOR_XS[10]) - 0.95, z: aisle - (t.seating === 'x1' ? 0.12 : 0.35), yaw: Math.PI / 2, walking: false, sway: inertia * 0.7 });
         if (index % 2) hideFigure(extras, 2);
         // The sleeper's head rests on the glass and knocks gently at every rail joint.
         const window = Math.sign(-Math.sin(t.sleeper.yaw) * t.sleeper.z) || 1;

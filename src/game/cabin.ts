@@ -8,7 +8,7 @@ import { CAB_DEPTH, PLATFORM_Y } from './layout';
 import { headlinesFor, pickHeadline } from './news';
 import { headline1975 } from './news1975';
 import { canGeometry, propMaterial } from './props';
-import { seatBays, W, WIN_HI, WIN_LO, type SeatStyle } from './trainModel';
+import { aisleCenter, seatBays, W, WIN_HI, WIN_LO, type SeatStyle } from './trainModel';
 import type { Train } from './train';
 
 /**
@@ -30,6 +30,7 @@ const CAN_R = 0.033;
 
 interface Aboard {
   train: Train;
+  index: number;
   can: Mesh;
   x: number;
   v: number;
@@ -69,53 +70,60 @@ export class CabinLife {
     const canGeo = canGeometry();
 
     trains.forEach((train, index) => {
-      // Each stock has its own seats and bays.
-      const bays = seatBays(train.seating);
-      const seat = newspaperSeat(train.seating);
       const can = new Mesh(canGeo, propMaterial());
-      can.position.set(0, PLATFORM_Y + CAN_R, 0.12);
       train.aboard.add(can);
 
       const paper = new Mesh(new PlaneGeometry(0.42, 0.31), paperMaterial);
       paper.rotation.set(-Math.PI / 2, 0, 0.4 + index * 0.3);
-      paper.position.set(seat.x, PLATFORM_Y + 0.508, seat.z);
       train.aboard.add(paper);
 
       // The heart is wiped into the fog on a window by the seats.
-      const { a, b, side } = bays[3 + (index % 4) * 3];
       const heart = new Mesh(new PlaneGeometry(0.34, 0.34), heartMaterial);
-      heart.position.set((a + b) / 2 + 0.3, (WIN_LO + WIN_HI) / 2 + 0.1, side * (W - 0.045));
       heart.visible = false;
       train.aboard.add(heart);
 
       // In July one window per car is tipped open at the top.
       const gaps = new Group();
-      for (const k of [2, 8, 14]) {
-        const { a: ga, b: gb } = bays[Math.min(bays.length - 1, k)];
-        const x = (ga + gb) / 2;
+      for (let k = 0; k < 3; k++) {
         for (const s of [-1, 1]) {
           const gap = new Mesh(new BoxGeometry(1.1, 0.07, 0.01), gapMaterial);
-          gap.position.set(x, WIN_HI - 0.06, s * (W - 0.04));
+          gap.position.set(0, WIN_HI - 0.06, s * (W - 0.04));
           const edge = new Mesh(new BoxGeometry(1.1, 0.012, 0.02), edgeMaterial);
-          edge.position.set(x, WIN_HI - 0.1, s * (W - 0.07));
+          edge.position.set(0, WIN_HI - 0.1, s * (W - 0.07));
           gaps.add(gap, edge);
         }
       }
       gaps.visible = false;
       train.aboard.add(gaps);
 
-      const center = train.stock.couplings.some((c) => Math.abs(c) < CAN_MAX + CAB_DEPTH) ? train.stock.units[train.stock.units.length - 1] : 0;
-      can.position.x = center;
-      this.aboard.push({ train, can, x: (index * 3.7) % (CAN_MAX - CAN_MIN) + CAN_MIN, v: 0, heart, gaps, paper, center });
+      const entry: Aboard = { train, index, can, x: (index * 3.7) % (CAN_MAX - CAN_MIN) + CAN_MIN, v: 0, heart, gaps, paper, center: 0 };
+      this.placeAboard(entry);
+      can.position.x = entry.center;
+      this.aboard.push(entry);
     });
   }
 
-  /** The newspaper moves to a seat of the stock each train runs: today's or the time machine's older cars. */
-  setSeating(): void {
-    for (const { train, paper } of this.aboard) {
-      const seat = newspaperSeat(train.seating);
-      paper.position.set(seat.x, PLATFORM_Y + 0.508, seat.z);
+  /** Places the newspaper, can, fogged-glass heart and summer window gaps for the train's current stock and seating. */
+  private placeAboard(entry: Aboard): void {
+    const { train, index, can, heart, gaps, paper } = entry;
+    const bays = seatBays(train.seating);
+    const seat = newspaperSeat(train.seating);
+    paper.position.set(seat.x, PLATFORM_Y + 0.508, seat.z);
+    can.position.set(can.position.x, PLATFORM_Y + CAN_R, aisleCenter(train.seating) + (train.seating === 'x1' ? 0 : 0.12));
+    const { a, b, side } = bays[Math.min(bays.length - 1, 3 + (index % 4) * 3)];
+    heart.position.set((a + b) / 2 + 0.3, (WIN_LO + WIN_HI) / 2 + 0.1, side * (W - 0.045));
+    const slots = [2, 8, 14];
+    for (let k = 0; k < slots.length; k++) {
+      const { a: ga, b: gb } = bays[Math.min(bays.length - 1, slots[k])];
+      const x = (ga + gb) / 2;
+      for (let j = 0; j < 4; j++) gaps.children[k * 4 + j].position.x = x;
     }
+    entry.center = train.stock.couplings.some((c) => Math.abs(c) < CAN_MAX + CAB_DEPTH) ? train.stock.units[train.stock.units.length - 1] : 0;
+  }
+
+  /** The newspaper, can and window marks move to match the stock each train runs: today's or the time machine's older cars. */
+  setSeating(): void {
+    for (const entry of this.aboard) this.placeAboard(entry);
   }
 
   /** Once a second: the newspaper's date, the heart in winter fog and the open windows in July. */

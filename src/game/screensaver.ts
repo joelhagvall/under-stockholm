@@ -3,6 +3,7 @@ import { hash01 } from './clock';
 import { ESC_DESIGN, PLATFORM_Y, TRAIN_HALF_L, trackSide } from './layout';
 import type { AudioOut } from './sfx';
 import type { TrainState } from './timetable';
+import { clearAislePoint } from './trainModel';
 import type { Train } from './train';
 import type { StationInfo } from './world/station';
 
@@ -85,8 +86,9 @@ export class Screensaver {
     s.yaw += s.pan * dt;
     this.world.look(s.yaw, s.pitch);
     if (s.shot === 'cab' && s.train && s.heading) {
-      // The cab window, at the very front of the train.
-      this.eyeAt.set(s.train.position.x + s.heading * (TRAIN_HALF_L - 0.95), PLATFORM_Y + 1.42, s.train.position.z);
+      // The cab window, at the very front of the train; the X1 has a pillar down the middle, so look through one pane.
+      const paneZ = s.train.stock.id === 'x1' ? s.heading * 0.55 : 0;
+      this.eyeAt.set(s.train.position.x + s.heading * (TRAIN_HALF_L - 0.95), s.train.position.y + PLATFORM_Y + 1.42, s.train.position.z + paneZ);
       this.world.eye(this.eyeAt);
     }
   }
@@ -111,13 +113,14 @@ export class Screensaver {
       const t = moving[Math.floor(Math.random() * moving.length)];
       const yaw = t.heading > 0 ? -Math.PI / 2 : Math.PI / 2;
       if (shot === 'cab') {
-        this.world.teleport(new Vector3(t.train.position.x + t.heading * (TRAIN_HALF_L - 3.2), PLATFORM_Y + 0.02, t.train.position.z), yaw);
+        const safe = clearAislePoint(t.train.stock, t.train.seating, t.heading * (TRAIN_HALF_L - 3.2), 0);
+        this.world.teleport(new Vector3(t.train.position.x + safe.x, t.train.position.y + PLATFORM_Y + 0.02, t.train.position.z + safe.z), yaw);
         return { shot, until: now + 50, train: t.train, heading: t.heading, yaw, pan: 0, pitch: -0.03 };
       }
       // Standing in the aisle, watching the tunnel wall and the lamps go by.
       const side = hash01(Math.floor(now), 3) < 0.5 ? 1 : -1;
-      const x = t.train.position.x + (hash01(Math.floor(now), 4) - 0.5) * 60;
-      this.world.teleport(new Vector3(x, PLATFORM_Y + 0.02, t.train.position.z), side > 0 ? Math.PI : 0);
+      const safe = clearAislePoint(t.train.stock, t.train.seating, (hash01(Math.floor(now), 4) - 0.5) * 60, 0);
+      this.world.teleport(new Vector3(t.train.position.x + safe.x, t.train.position.y + PLATFORM_Y + 0.02, t.train.position.z + safe.z), side > 0 ? Math.PI : 0);
       return { shot, until: now + 30, yaw: side > 0 ? Math.PI : 0, pan: 0.01, pitch: 0.02 };
     }
     if (shot === 'platform') {

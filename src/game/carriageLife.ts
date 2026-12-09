@@ -8,7 +8,7 @@ import { cabinSeats, seatBeside, sitterYaw, type Seat } from './journey';
 import { PLATFORM_Y } from './layout';
 import { Spatial, tone, type AudioOut } from './sfx';
 import type { TrainState } from './timetable';
-import { seatStock, unitAisle, type SeatStyle } from './trainModel';
+import { aisleCenter, seatStock, unitAisle, type SeatStyle } from './trainModel';
 import type { Train } from './train';
 
 /**
@@ -124,6 +124,7 @@ export class CarriageLife {
     }
     const c = this.ensureClass(svc.train);
     c.children.visible = true;
+    const aisle = aisleCenter(svc.train.seating);
     for (let i = 0; i < CHILDREN; i++) {
       const seats = seatsForClass(svc.train.seating);
       const s = seats[i % seats.length];
@@ -132,12 +133,12 @@ export class CarriageLife {
       } else {
         // The rest stand in the aisle and fidget.
         const k = i - 9;
-        drawFigure(c.children, i, { x: -5.4 + k * 2.4, z: (k % 2 ? 0.2 : -0.2), yaw: k % 2 ? Math.PI : 0, walking: false, scale: 0.6, arm: k % 3 === 0 ? 'wave' : 'hold', y: PLATFORM_Y + Math.max(0, Math.sin(this.clock * 4 + k)) * 0.05 }, this.clock + i);
+        drawFigure(c.children, i, { x: -5.4 + k * 2.4, z: aisle + (k % 2 ? 0.14 : -0.14), yaw: k % 2 ? Math.PI : 0, walking: false, scale: 0.6, arm: k % 3 === 0 ? 'wave' : 'hold', y: PLATFORM_Y + Math.max(0, Math.sin(this.clock * 4 + k)) * 0.05 }, this.clock + i);
       }
     }
     // The teacher walks the aisle, counting heads.
     const walk = Math.sin(this.clock * 0.25) * 6;
-    drawFigure(c.children, CHILDREN, { x: walk, z: 0, yaw: Math.cos(this.clock * 0.25) > 0 ? Math.PI / 2 : -Math.PI / 2, walking: true, arm: 'hold' }, this.clock);
+    drawFigure(c.children, CHILDREN, { x: walk, z: aisle, yaw: Math.cos(this.clock * 0.25) > 0 ? Math.PI / 2 : -Math.PI / 2, walking: true, arm: 'hold' }, this.clock);
     c.children.instanceMatrix.needsUpdate = true;
     if (riding !== svc.train) return;
     const key = `${svc.index}:${Math.floor(time / 900)}`;

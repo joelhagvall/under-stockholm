@@ -4,7 +4,7 @@ import { MeshBuilder, type BoxFace, type Paint } from './gfx/builder';
 import { rgb, scale, type RGB } from './gfx/color';
 import { cabinPosterTexture, columnTexture, flexSignTexture, routeMapTexture, seatBackTexture, vinylTexture, weaveTexture } from './gfx/textures';
 import type { LineDef } from './line';
-import { CABIN_DESIGN as I, C20 as C20_STOCK, C30 as C30_STOCK, X60 as X60_STOCK, CONTACT_WIRE_Y, CAB_DEPTH, SEAT_LAYOUT, TRAIN_JOINT_HALF_W, TRAIN_END_TRIM, DOOR_HALF_W, DOOR_TOP, PLATFORM_Y, TRAIN_HALF_L, TRAIN_HALF_W, TRAIN_NOSE, TRAIN_ROOF, type Stock } from './layout';
+import { CABIN_DESIGN as I, C20 as C20_STOCK, C30 as C30_STOCK, X60 as X60_STOCK, X1 as X1_STOCK, CONTACT_WIRE_Y, CAB_DEPTH, SEAT_LAYOUT, TRAIN_JOINT_HALF_W, TRAIN_END_TRIM, DOOR_HALF_W, DOOR_TOP, PLATFORM_Y, TRAIN_HALF_L, TRAIN_HALF_W, TRAIN_NOSE, TRAIN_ROOF, type Stock } from './layout';
 import { Section } from './world/section';
 import { X60_BAND, X60_DEST, X60_NOSE_START, x60CabFrom, x60CabSide, x60FrontX, x60Inside, x60Nose } from './x60Front';
 
@@ -31,11 +31,19 @@ export const NOSE = TRAIN_NOSE;
 /** Height where the side walls meet the arched roof. */
 const SHOULDER = 3.35;
 
-export type TrainVariant = 'c20' | 'c30' | 'x60' | 'silver' | 'cab' | 'retro' | 'retro30';
+export type TrainVariant = 'c20' | 'c30' | 'x60' | 'x1' | 'silver' | 'cab' | 'retro' | 'retro30';
+
+/**
+ * How a train's front is laid out: the round lamps under the C20's windscreen (and the old stock's), the C30's lamp
+ * strips and ring of light, the X60's nearly upright front (`x60Front.ts`), or the X1's flat front with two
+ * windscreens, its number painted large under them and two marker lamps over them.
+ */
+export type Front = 'round' | 'c30' | 'x60' | 'x1';
 
 /** The stock a variant is built on: the C30's for the red line's trains, today's and in the time machine. */
 export function stockOf(variant: TrainVariant): Stock {
   if (variant === 'x60') return X60_STOCK;
+  if (variant === 'x1') return X1_STOCK;
   return variant === 'c30' || variant === 'retro30' ? C30_STOCK : C20_STOCK;
 }
 
@@ -91,8 +99,21 @@ const C20 = {
   frame: null as RGB | null,
   /** The X60's blue band along the cantrail and down round its front, and the pale line along it, or none. */
   cantrail: null as readonly [RGB, RGB] | null,
-  /** A pantograph on the roof, for the overhead line. */
-  pantograph: false,
+  /** Pantographs on the roof, for the overhead line: over these sections (by index). */
+  pantographs: [] as readonly number[],
+  /** How the front is laid out (see `Front`). */
+  front: 'round' as Front,
+  /** The X1's sides: a pane to each bay in a painted body, fluted below the windows, instead of the C20's ribs and band. */
+  fluted: false,
+  /** The X1's white lines: a broad one under the windows and a thin one over them, round the front too (`X1_STRIPES`). */
+  stripes: false,
+  /** Air-conditioning pods on the roof, which the X1 never had. */
+  roofPods: true,
+  /**
+   * Today's fittings inside: the line map over the windows, the door columns' speaker grills and emergency panels,
+   * and the posters ("Plats för alla", passenger information). The time machine's 1975 has plain walls and columns.
+   */
+  modern: true,
 };
 
 type Palette = typeof C20;
@@ -109,7 +130,7 @@ const C30_LOOK: Palette = {
   blue: rgb(0x2c6db4), skirt: rgb(0x3b3f45), lining: rgb(0xe8e9e7), ceiling: rgb(0xf5f5f3), mullion: rgb(0xd3d6d6),
   shell: rgb(0x2f3339), plinth: rgb(0x5a5f66), cab: rgb(0xdfe2e2), cabDoor: rgb(0xcfd3d5), gangway: rgb(0xa3a8ac),
   seat: rgb(0x5d626b), cushion: rgb(0x3a3e45), floor: rgb(0xd8d8d6),
-  smooth: true, nose: rgb(0xe9ebed), frame: rgb(0xf7fbff),
+  smooth: true, nose: rgb(0xe9ebed), frame: rgb(0xf7fbff), front: 'c30',
 };
 
 /**
@@ -123,7 +144,24 @@ const X60_LOOK: Palette = {
   body: rgb(0xd7dbde), rib: rgb(0xd7dbde), roof: rgb(0xa9aeb3), mask: rgb(0x0b0d10), blue: rgb(0x2a6cc0), skirt: rgb(0x3a3f45),
   nose: rgb(0xd7dbde), frame: null, yellow: C20.yellow, seat: rgb(0x2a3fae), cushion: rgb(0x233697), priority: rgb(0x2a3fae),
   patterned: false, cab: rgb(0xd7dadb), cabDoor: rgb(0xc7cbcd), lining: rgb(0xe4e6e7), ceiling: rgb(0xd9dcdd), floor: rgb(0x8f969c),
-  cantrail: [rgb(0x2a6cc0), rgb(0x8cc4ee)], pantograph: true,
+  cantrail: [rgb(0x2a6cc0), rgb(0x8cc4ee)], pantographs: [1], front: 'x60',
+};
+
+/**
+ * The time machine's commuter trains: the X1, SL's pendeltåg, styled after photographs of unit 3084: dark steel blue
+ * with a grey roof, fluted below the windows, one pane to each bay, with the broad white line under the windows and
+ * the thin one above them running round the flat front. Two big windscreens with the destination card in the left one,
+ * round headlamps under the white line, the unit number twice below them, and two marker lamps in a dark housing on
+ * the dome. Inside, as delivered: light grey walls, dark blue vinyl 2+3 sofas, steel poles.
+ */
+const X1_LOOK: Palette = {
+  ...C20,
+  body: rgb(0x45708f), rib: rgb(0x4d7999), roof: rgb(0x8b9094), band: rgb(0x45708f), mask: rgb(0x14181c),
+  blue: rgb(0x45708f), skirt: rgb(0x26292c), nose: rgb(0x45708f), bogie: rgb(0x222326),
+  lining: rgb(0xccd0cf), ceiling: rgb(0xe4e5e1), mullion: rgb(0xaeb3b5), shell: rgb(0x8d9396), plinth: rgb(0x4a4d50),
+  yellow: rgb(0xb8bcbf), cab: rgb(0xbcc1c1), cabDoor: rgb(0xa7acae), gangway: rgb(0x2e3033),
+  seat: rgb(0x26355a), cushion: rgb(0x1f2b4a), priority: rgb(0x26355a), patterned: false, floor: rgb(0x5a5750),
+  pantographs: [0, 2, 4], front: 'x1', fluted: true, stripes: true, roofPods: false, modern: false,
 };
 
 /**
@@ -133,11 +171,11 @@ const X60_LOOK: Palette = {
  */
 const RETRO: Palette = {
   ...C20,
-  body: rgb(0x5f9a6c), rib: rgb(0x578f63), roof: rgb(0x8a9290), band: rgb(0x2b3a30), blue: rgb(0x4d8a5c),
+  body: rgb(0x5f9a6c), rib: rgb(0x578f63), roof: rgb(0x8a9290), band: rgb(0x2b3a30), blue: rgb(0x4d8a5c), nose: rgb(0x4d8a5c),
   mask: rgb(0x1c2420), skirt: rgb(0x2a2c2a),
   lining: rgb(0xe2cb8a), ceiling: rgb(0xc9cbcb), mullion: rgb(0xb9b39c), shell: rgb(0xe3cb84),
   yellow: rgb(0xb8bcbf), cab: rgb(0xe0c46a), cabDoor: rgb(0xd6b75a), gangway: rgb(0x2e2a24), plinth: rgb(0x4a4238),
-  seat: rgb(0x8c4a28), cushion: rgb(0x7d4224), priority: rgb(0x8c4a28), patterned: false, floor: rgb(0x4d4b47),
+  seat: rgb(0x8c4a28), cushion: rgb(0x7d4224), priority: rgb(0x8c4a28), patterned: false, floor: rgb(0x4d4b47), modern: false,
 };
 
 /**
@@ -198,6 +236,39 @@ export interface CabinSeat {
   kind: 'facing' | 'side';
   /** Yellow fabric: the side row's seat by a door. */
   priority: boolean;
+  /** How much of its row it takes across the car, and whether it is the row's seat by the aisle. */
+  width: number;
+  aisle: boolean;
+}
+
+/**
+ * The X1's sofas across the car: two seats on one side of the aisle and three on the other (`across`), so its aisle
+ * runs off the middle, still wide enough to walk.
+ */
+const X1_SOFAS = { [-1]: { seats: 2, aisle: 0.56 }, [1]: { seats: 3, aisle: 0.22 } } as const;
+
+/** Where the aisle runs across the car for a seating: negative edge, positive edge and its middle. */
+export function aisleBounds(style: SeatStyle): { neg: number; pos: number; center: number } {
+  if (style === 'x1') return { neg: -X1_SOFAS[-1].aisle, pos: X1_SOFAS[1].aisle, center: (-X1_SOFAS[-1].aisle + X1_SOFAS[1].aisle) / 2 };
+  return { neg: -I.seatAisle, pos: I.seatAisle, center: 0 };
+}
+
+/** The centre line of the walkable aisle across the car (0 except on the X1's 2+3 seating). */
+export function aisleCenter(style: SeatStyle): number {
+  return aisleBounds(style).center;
+}
+
+/** Moves a local cabin point `(x, z)` clear of coupled cabs and into the stock's walkable aisle. */
+export function clearAislePoint(stock: Stock, style: SeatStyle, x: number, z: number): { x: number; z: number } {
+  let nx = Math.max(-CAB_X + 0.5, Math.min(CAB_X - 0.5, x));
+  for (const c of stock.couplings) {
+    if (Math.abs(nx - c) < CAB_DEPTH + 0.5) nx = c + (nx >= c ? 1 : -1) * (CAB_DEPTH + 0.5);
+  }
+  const { neg, pos, center } = aisleBounds(style);
+  // Leave room for the player's capsule (radius 0.3) plus Rapier's 0.02 skin inside the seat colliders (0.02 inside edges).
+  const lo = neg + 0.35, hi = pos - 0.35;
+  const nz = lo <= hi ? Math.max(lo, Math.min(hi, z)) : center;
+  return { x: nx, z: nz };
 }
 
 /** Floor along one wall taken by seats, from `a` to `b` along the train and out to `z` from the center line. */
@@ -226,10 +297,17 @@ interface Seating {
  * or the older stock's groups of four all along (the time machine's 1975
  * and Silverpilen); `c30` and `classic30` are the same on the C30's layout.
  */
-export type SeatStyle = 'c20' | 'classic' | 'c30' | 'classic30' | 'x60';
+export type SeatStyle = 'c20' | 'classic' | 'c30' | 'classic30' | 'x60' | 'x1';
+
+/**
+ * Every furnishing, for what must make room for the passengers of any of them. Spelled out as a record so a new
+ * furnishing cannot be left out: the crowd once missed the X60's.
+ */
+const EVERY_STYLE: Record<SeatStyle, SeatStyle> = { c20: 'c20', classic: 'classic', c30: 'c30', classic30: 'classic30', x60: 'x60', x1: 'x1' };
+export const SEAT_STYLES: readonly SeatStyle[] = Object.values(EVERY_STYLE);
 
 export function seatStyle(variant: TrainVariant): SeatStyle {
-  if (variant === 'x60') return 'x60';
+  if (variant === 'x60' || variant === 'x1') return variant;
   if (variant === 'c30') return 'c30';
   if (variant === 'retro30') return 'classic30';
   return variant === 'retro' || variant === 'silver' ? 'classic' : 'c20';
@@ -238,12 +316,13 @@ export function seatStyle(variant: TrainVariant): SeatStyle {
 /** The stock a seating is laid out on. */
 export function seatStock(style: SeatStyle): Stock {
   if (style === 'x60') return X60_STOCK;
+  if (style === 'x1') return X1_STOCK;
   return style === 'c30' || style === 'classic30' ? C30_STOCK : C20_STOCK;
 }
 
 /** The older stock's groups of four all along, rather than side seats, groups and flex areas. */
 function classicSeats(style: SeatStyle): boolean {
-  return style === 'classic' || style === 'classic30' || style === 'x60';
+  return style === 'classic' || style === 'classic30' || style === 'x60' || style === 'x1';
 }
 
 const seatings = new Map<SeatStyle, Seating>();
@@ -289,9 +368,13 @@ function layoutSeats(style: SeatStyle): Seating {
   const za = I.seatAisle;
   const zw = INNER - I.seatEdge;
 
-  /** Two seats across one side of the aisle, facing +x (1) or -x (-1). */
+  /** The seats and where the aisle ends on one side of it: two from `za`, or the X1's sofas. */
+  const across = (side: 1 | -1) => (style === 'x1' ? X1_SOFAS[side] : { seats: 2, aisle: za });
+  /** A row of seats across one side of the aisle, facing +x (1) or -x (-1). */
   const row = (x: number, facing: 1 | -1, side: 1 | -1) => {
-    for (const part of [0, 1]) seats.push({ x, z: side * (za + (zw - za) * (part + 0.5) / 2), fx: facing, fz: 0, kind: 'facing', priority: false });
+    const { seats: n, aisle } = across(side);
+    const width = (zw - aisle) / n;
+    for (let part = 0; part < n; part++) seats.push({ x, z: side * (aisle + width * (part + 0.5)), fx: facing, fz: 0, kind: 'facing', priority: false, width, aisle: part === 0 });
   };
   /** As many groups of four as fit, centred. */
   const groups = (a: number, b: number, side: 1 | -1): boolean => {
@@ -303,14 +386,14 @@ function layoutSeats(style: SeatStyle): Seating {
       row(gc - rowSpacing / 2, 1, side);
       row(gc + rowSpacing / 2, -1, side);
     }
-    bays.push({ a: start, b: start + count * group, side, z: za - 0.02 });
+    bays.push({ a: start, b: start + count * group, side, z: across(side).aisle - 0.02 });
     return true;
   };
   /** One row with its back at `back`, facing the other way, and the knee room in front of it. */
   const single = (back: number, facing: 1 | -1, side: 1 | -1) => {
     const x = back + facing * rowBack;
     row(x, facing, side);
-    bays.push({ a: Math.min(back, x + facing * 0.5), b: Math.max(back, x + facing * 0.5), side, z: za - 0.02 });
+    bays.push({ a: Math.min(back, x + facing * 0.5), b: Math.max(back, x + facing * 0.5), side, z: across(side).aisle - 0.02 });
   };
   /** A row of side seats from `from` toward `to`; the one at `from` is yellow if `priority`. Returns where it ends. */
   const sideSeats = (from: number, to: number, side: 1 | -1, priority: boolean): number => {
@@ -319,7 +402,7 @@ function layoutSeats(style: SeatStyle): Seating {
     if (!count) return from;
     const end = from + dir * count * sidePitch;
     for (let k = 0; k < count; k++) {
-      seats.push({ x: from + dir * (k + 0.5) * sidePitch, z: side * (zw - I.sideDepth / 2), fx: 0, fz: -side, kind: 'side', priority: priority && k === 0 });
+      seats.push({ x: from + dir * (k + 0.5) * sidePitch, z: side * (zw - I.sideDepth / 2), fx: 0, fz: -side, kind: 'side', priority: priority && k === 0, width: I.sideWidth, aisle: false });
     }
     bays.push({ a: Math.min(from, end), b: Math.max(from, end), side, z: zw - I.sideDepth - 0.02 });
     return end;
@@ -540,14 +623,40 @@ function pantograph(b: MeshBuilder, x: number): void {
   for (const z of [-0.88, 0.88]) box(b, x - 0.04, x + 0.04, CONTACT_WIRE_Y - 0.24, CONTACT_WIRE_Y - 0.1, z - 0.08, z + 0.08, dark);
 }
 
+/** The passenger-cabin stretches along x, excluding the cabs at the ends and at every coupling. */
+function cabinSpans(stock: Stock): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  let a = -CAB_X;
+  for (const c of [...stock.couplings].sort((p, q) => p - q)) {
+    if (c - CAB_DEPTH > a) spans.push([a, c - CAB_DEPTH]);
+    a = Math.max(a, c + CAB_DEPTH);
+  }
+  if (CAB_X > a) spans.push([a, CAB_X]);
+  return spans;
+}
+
+/** The exterior stretches of each coupled unit along x, leaving a gap at every coupling. */
+function unitSpans(stock: Stock, reach: number): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  let a = -reach;
+  for (const c of [...stock.couplings].sort((p, q) => p - q)) {
+    if (c - TRAIN_JOINT_HALF_W > a) spans.push([a, c - TRAIN_JOINT_HALF_W]);
+    a = Math.max(a, c + TRAIN_JOINT_HALF_W);
+  }
+  if (reach > a) spans.push([a, reach]);
+  return spans;
+}
+
 function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stock): Generator<void, void> {
-  const x60 = stock.id === 'x60';
+  const x60 = C.front === 'x60';
   // How far the full-size body runs: to the ends, or on the X60 to where its nose starts to narrow.
   const reach = x60 ? X60_NOSE_START : L;
-  // Underframe.
-  box(ext, -reach, reach, 0.45, 1.02, -W + 0.05, W - 0.05, C.skirt);
-  // The C30's panels hang down over the bogies as well.
-  if (C.smooth) for (const side of [-1, 1]) box(ext, -reach, reach, 0.16, 0.5, side * (W - 0.09), side * (W - 0.05), C.skirt);
+  // Underframe: split at couplings so the gap between coupled units stays open around the coupler.
+  for (const [u0, u1] of unitSpans(stock, reach)) {
+    box(ext, u0, u1, 0.45, 1.02, -W + 0.05, W - 0.05, C.skirt);
+    // The C30's panels hang down over the bogies as well.
+    if (C.smooth) for (const side of [-1, 1]) box(ext, u0, u1, 0.16, 0.5, side * (W - 0.09), side * (W - 0.05), C.skirt);
+  }
 
   for (const { center: cx, halfLength } of stock.sections) {
     // Arched roof, from shoulder to shoulder.
@@ -555,7 +664,7 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
     const a = Math.max(-reach, cx - halfLength + TRAIN_JOINT_HALF_W), b = Math.min(reach, cx + halfLength - TRAIN_JOINT_HALF_W);
     roofArc(ext, (a + b) / 2, 3.8 - r, r, 0.585, b - a, C.roof);
     // Roof-mounted air conditioning pods.
-    for (const ax of [cx]) {
+    if (C.roofPods) for (const ax of [cx]) {
       box(ext, ax - 1.5, ax + 1.5, 3.68, 3.86, -0.6, 0.6, rgb(0x9a9fa5), 99, ['ny']);
       for (let g = -1.1; g <= 1.1; g += 0.37) box(ext, ax + g - 0.05, ax + g + 0.05, 3.86, 3.89, -0.5, 0.5, rgb(0x3a3d42), 99, ['ny']);
     }
@@ -584,19 +693,22 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
     sweep(ext, rings, C.bellows);
     yield;
   }
-  // Where two units are coupled, two flat cab ends face each other over the coupler, with the gap dark between them.
+  // Where two units are coupled, two flat cab ends face each other over the coupler, clipped to the roof arc so the
+  // corners never poke above the roof.
+  const roofYAt = (z: number) => 3.8 - 2.725 + Math.sqrt(Math.max(0, 2.725 * 2.725 - z * z));
   for (const gx of stock.couplings) {
     for (const end of [-1, 1] as const) {
-      const ring = roundedRing(gx + end * TRAIN_JOINT_HALF_W, W - 0.02, 0.45, 3.62, 0.3);
+      const ring = roundedRing(gx + end * TRAIN_JOINT_HALF_W, W - 0.02, 0.45, 3.78, 0.28);
+      for (const p of ring.p) p.y = Math.min(p.y, roofYAt(p.z) - 0.01);
       const center = new Vector3(gx + end * TRAIN_JOINT_HALF_W, 2, 0);
-      for (let i = 0; i < ring.p.length; i++) ext.tri(center, ring.p[(i + 1) % ring.p.length], ring.p[i], (p) => (p.y < 1.0 ? C.skirt : C.nose));
+      for (let i = 0; i < ring.p.length; i++) ext.tri(center, ring.p[(i + 1) % ring.p.length], ring.p[i], (p) => (p.y < 1.0 ? C.skirt : p.y > SHOULDER ? C.roof : C.nose));
     }
     box(ext, gx - TRAIN_JOINT_HALF_W, gx + TRAIN_JOINT_HALF_W, 0.6, 0.85, -0.18, 0.18, C.bogie);
   }
 
   // Side walls: ribbed stainless below, dark window band, blue above; or the C30's smooth sides, a window to each bay.
-  const pitch = C.smooth ? SMOOTH_PITCH : 3.2;
-  const post = C.smooth ? 0.2 : 0.08;
+  const pitch = C.smooth ? SMOOTH_PITCH : C.fluted ? X1_PITCH : 3.2;
+  const post = C.smooth ? 0.2 : C.fluted ? X1_POST : 0.08;
   // On the X60 the cab side behind the nose is plain body, so window openings, glass and seals stop at `cabPlain`.
   const cabPlain = x60 ? x60Cab(stock, 1).plain : reach;
   for (const side of [-1, 1] as const) {
@@ -609,7 +721,12 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
       const a = Math.max(-reach, panel.a), b = Math.min(reach, panel.b), blue = panel.blue;
       if (b <= a) continue;
       if (C.smooth) box(ext, a, b, 1.0, WIN_LO, zi, zo, C.body, 99, sideSkip);
-      else {
+      else if (C.fluted) {
+        // The X1's flutes: narrow raised strips standing a little proud of the painted body, under the windows.
+        box(ext, a, b, 1.0, WIN_LO, zi, zo, scale(C.body, 0.9), 99, sideSkip);
+        const z1 = zo + side * 0.012;
+        for (let m = a + X1_FLUTE / 2; m < b - 0.02; m += X1_FLUTE) box(ext, m, Math.min(b, m + 0.06), 1.1, WIN_LO - 0.08, Math.min(zo, z1), Math.max(zo, z1), C.rib, 99, outerOnly);
+      } else {
         // Corrugation: alternating strips, every other one slightly proud.
         const strips = 6;
         const h = (WIN_LO - 1.0) / strips;
@@ -633,8 +750,11 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
       if (wb < b) box(ext, wb, b, WIN_LO, WIN_HI, zi, zo, C.body, 99, sideSkip);
       if (wb <= wa) continue;
       const pillar = C.smooth ? C.body : C.band;
-      for (let m = wa; m <= wb; m += pitch) box(ext, m - post, m + post, WIN_LO, WIN_HI, zi, zo, pillar, 99, sideSkip);
-      box(ext, wb - post, wb + post, WIN_LO, WIN_HI, zi, zo, pillar, 99, sideSkip);
+      const posts = windowPosts(wa, wb, pitch);
+      for (const m of posts) {
+        const x0 = Math.max(wa, m - post), x1 = Math.min(wb, m + post);
+        if (x1 > x0) box(ext, x0, x1, WIN_LO, WIN_HI, zi, zo, pillar, 99, sideSkip);
+      }
       // One double-sided pane per window span instead of a 6-faced box: avoids 6x transparent overdraw.
       const gz = side * (W - 0.03);
       glass.quad(new Vector3(wa, WIN_LO, gz), new Vector3(wb, WIN_LO, gz), new Vector3(wb, WIN_HI, gz), new Vector3(wa, WIN_HI, gz), C.body);
@@ -644,12 +764,10 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
       const seal = (x0: number, x1: number, y0: number, y1: number) => box(ext, x0, x1, y0, y1, Math.min(seal0, seal1), Math.max(seal0, seal1), C.mask, 99, outerOnly);
       seal(wa, wb, WIN_LO, WIN_LO + 0.04);
       seal(wa, wb, WIN_HI - 0.04, WIN_HI);
-      const posts: number[] = [];
-      for (let m = wa; m <= wb; m += pitch) posts.push(m);
-      if (posts[posts.length - 1] !== wb) posts.push(wb);
       for (const m of posts) {
-        if (m > wa) seal(m - post - 0.04, m - post, WIN_LO, WIN_HI);
-        if (m < wb) seal(m + post, m + post + 0.04, WIN_LO, WIN_HI);
+        const left = m - post, right = m + post;
+        if (left > wa) seal(Math.max(wa, left - 0.04), left, WIN_LO, WIN_HI);
+        if (right < wb) seal(right, Math.min(wb, right + 0.04), WIN_LO, WIN_HI);
       }
     }
     for (const d of stock.doors) {
@@ -662,19 +780,38 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
     const mask = (x0: number, x1: number) => box(ext, x0, x1, WIN_LO, 3.08, Math.min(zo, zo + side * 0.014), Math.max(zo, zo + side * 0.014), C.mask, 99, outerOnly);
     // On the C30 the cab's side stays white, with its own tall dark window and a smaller one in the cab door behind it.
     const cabSide = (front: number, back: number) => {
-      if (!C.smooth) { mask(front, back); return; }
+      if (!C.smooth && !C.fluted) { mask(front, back); return; }
       const z0 = Math.min(zo, zo + side * 0.014);
       const z1 = Math.max(zo, zo + side * 0.014);
       const dir = Math.sign(back - front);
       box(ext, front, back, WIN_LO - 0.02, 3.1, z0, z1, C.body, 99, outerOnly);
       const pane = (from: number, to: number, y0: number, y1: number) =>
         box(ext, front + dir * from, front + dir * to, y0, y1, Math.min(zo, zo + side * 0.02), Math.max(zo, zo + side * 0.02), C.mask, 99, outerOnly);
-      pane(0.25, 0.95, 1.72, 3.0);
+      pane(0.25, 0.95, C.fluted ? WIN_LO : 1.72, 3.0);
       pane(1.6, 2.15, 2.1, 2.95);
     };
     if (x60) for (const end of [-1, 1] as const) x60CabSide(ext, end, side, x60Cab(stock, end), x60Colors(C));
     else for (const end of [-1, 1]) cabSide(end * L, end * (L - 2.6));
     for (const gx of stock.couplings) for (const end of [-1, 1]) cabSide(gx + end * TRAIN_JOINT_HALF_W, gx + end * 2.6);
+    // The X1's white lines: the broad one under the windows breaks at each doorway, the thin one runs on over the doors.
+    if (C.stripes) {
+      const z0 = Math.min(zo, zo + side * 0.018), z1 = Math.max(zo, zo + side * 0.018);
+      const runs: Array<{ a: number; b: number }> = [];
+      for (const { a, b } of bodyPanels(stock)) {
+        const last = runs.at(-1);
+        if (last && Math.abs(last.b - a) < 1e-6) last.b = b;
+        else runs.push({ a, b });
+      }
+      for (const { a, b } of runs) {
+        box(ext, Math.max(-L, a), Math.min(L, b), X1_STRIPES.low[0], X1_STRIPES.low[1], z0, z1, X1_STRIPES.color, 99, outerOnly);
+      }
+      for (const { center, halfLength } of stock.sections) {
+        const left = center - halfLength, right = center + halfLength;
+        const a = left > -L ? left + TRAIN_JOINT_HALF_W : -L;
+        const b = right < L ? right - TRAIN_JOINT_HALF_W : L;
+        box(ext, a, b, X1_STRIPES.high[0], X1_STRIPES.high[1], z0, z1, X1_STRIPES.color, 99, outerOnly);
+      }
+    }
     // The X60's band along the cantrail, over windows and doors alike, from where it leaves one cab side to the other.
     if (C.cantrail) {
       const z0 = Math.min(zo, zo + side * 0.016);
@@ -687,12 +824,20 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
       }
     }
   }
-  if (C.pantograph) pantograph(ext, stock.sections[1].center);
+  for (const i of C.pantographs) pantograph(ext, stock.sections[i].center);
 
   yield;
   if (x60) {
     for (const end of [-1, 1] as const) {
       x60Nose(ext, glass, end, x60Cab(stock, end).band, x60Colors(C));
+      box(ext, end * (L + NOSE - 0.05), end * (L + NOSE + 0.35), 0.6, 0.85, -0.18, 0.18, C.bogie);
+      yield;
+    }
+    return;
+  }
+  if (C.front === 'x1') {
+    for (const end of [-1, 1] as const) {
+      x1Nose(ext, glass, end, C);
       box(ext, end * (L + NOSE - 0.05), end * (L + NOSE + 0.35), 0.6, 0.85, -0.18, 0.18, C.bogie);
       yield;
     }
@@ -766,6 +911,142 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
   }
 }
 
+/** How far apart the X1's side windows are, the half width of the posts between them, and its flutes' pitch. */
+const X1_PITCH = 1.55;
+const X1_POST = 0.16;
+const X1_FLUTE = 0.14;
+
+/** The posts between the windows of a span from `wa` to `wb`: every `pitch` from `wa`, and one at `wb`. */
+function windowPosts(wa: number, wb: number, pitch: number): number[] {
+  const posts: number[] = [];
+  for (let m = wa; m <= wb; m += pitch) posts.push(m);
+  if (posts[posts.length - 1] !== wb) posts.push(wb);
+  return posts;
+}
+
+/** The X1's lamps: the round headlamps just under the white line, and the two marker lamps over the windscreens. */
+export const X1_LAMP = { y: 1.4, z: 1.1, markerX: L + 0.74, markerY: 3.37, markerZ: 0.17 };
+/** The X1's two windscreens, either side of a pillar: from the pillar out to `z`, `y0` to `y1`. */
+export const X1_SCREEN = { pillar: 0.12, z: 1.26, y0: 2.0, y1: 3.02 };
+/** The X1's flat front face, under the dome: its half width, top and corner radius. */
+export const X1_FACE = { halfW: 1.43, top: 3.2, r: 0.36 };
+/** Where the X1's number is painted twice on its front, under the headlamps either side of the coupler. */
+export const X1_NUMBER = { y: 1.17, z: 0.84, width: 0.5, height: 0.19 };
+/** The X1's white lines, as in photographs of 3084: a broad one well under the windows, a thin one over them. */
+export const X1_STRIPES = { low: [1.54, 1.74] as const, high: [3.07, 3.12] as const, color: rgb(0xe9edef) };
+/** The destination signs' canvas, which every front and side sign of a train shares. */
+export const DEST_CANVAS = { width: 512, height: 80 };
+/**
+ * The destination card in the outer bottom corner of the X1's left windscreen as seen from ahead (`+z` at `+x`), near
+ * the shape of the destination canvas (`DEST_CANVAS`) so its print is not squeezed.
+ */
+export const X1_CARD = { y: X1_SCREEN.y0 + 0.13, z: 0.84, width: 0.72, height: 0.13 };
+
+/** How far out a rounded section reaches at height `y`: its half width, less where its top corner rounds off. */
+function halfWidthAt(halfW: number, y1: number, r: number, y: number): number {
+  const over = y - (y1 - r);
+  return over <= 0 ? halfW : halfW - r + Math.sqrt(Math.max(0, r * r - over * over));
+}
+
+/**
+ * The X1's front: the body runs on nearly full width to a flat front with well-rounded corners, its top falling
+ * away into the roof. Two windscreens in black rubber either side of a pillar, real glass to see into the cab
+ * through, the marker lamps' dark housing over them, round lamp rims either side of the number, and a dark buffer
+ * beam with the coupler's yellow and black plate under it.
+ */
+function x1Nose(ext: MeshBuilder, glass: MeshBuilder, end: 1 | -1, C: Palette): void {
+  // Each section of the nose as `[dx, half width, bottom, top, corner radius]`.
+  const sections: Array<[number, number, number, number, number]> = [
+    [0, W, 0.45, 3.62, 0.3],
+    [0.3, 1.49, 0.47, 3.62, 0.4],
+    [0.5, 1.47, 0.5, 3.57, 0.46],
+    [0.66, 1.45, 0.53, 3.43, 0.44],
+    [NOSE, X1_FACE.halfW, 0.55, X1_FACE.top, X1_FACE.r],
+  ];
+  const rings = sections.map(([dx, halfW, y0, y1, r]) => roundedRing(end * (L + dx), halfW, y0, y1, r));
+  // Over the face the top falls back into the roof as a grey dome, the marker lamps set into it.
+  sweep(ext, rings, (p, n) => (p.y < 1.0 ? C.skirt : n.y > 0.7 ? C.roof : C.nose));
+  const fx = end * (L + NOSE);
+  // The white lines run on round the nose's sides and across the face.
+  if (C.stripes) {
+    // Below the rounding the nose's sides are flat, so the broad line needs fewer facets than the thin one up in it.
+    const facets = { low: [0, 1, sections.length - 1], high: sections.map((_, k) => k) };
+    const proudAt = (dx: number) => 0.018 - (dx / NOSE) * 0.01;
+    for (const band of ['low', 'high'] as const) {
+      const [y0, y1] = X1_STRIPES[band];
+      const at = facets[band];
+      for (let k = 0; k + 1 < at.length; k++) {
+        const [da, wa, , ta, ra] = sections[at[k]];
+        const [db, wb, , tb, rb] = sections[at[k + 1]];
+        const pa = proudAt(da), pb = proudAt(db);
+        for (const side of [-1, 1]) {
+          const z = (w: number, t: number, r: number, y: number, p: number) => side * (halfWidthAt(w, t, r, y) + p);
+          const p0 = new Vector3(end * (L + da), y0, z(wa, ta, ra, y0, pa));
+          const p1 = new Vector3(end * (L + db), y0, z(wb, tb, rb, y0, pb));
+          const p2 = new Vector3(end * (L + db), y1, z(wb, tb, rb, y1, pb));
+          const p3 = new Vector3(end * (L + da), y1, z(wa, ta, ra, y1, pa));
+          if (end * side < 0) ext.quad(p0, p3, p2, p1, X1_STRIPES.color);
+          else ext.quad(p0, p1, p2, p3, X1_STRIPES.color);
+        }
+      }
+      // Trapezoid across the flat face so the top line meets the rounded corners cleanly at both edges.
+      const w0 = halfWidthAt(X1_FACE.halfW, X1_FACE.top, X1_FACE.r, y0) + 0.008;
+      const w1 = halfWidthAt(X1_FACE.halfW, X1_FACE.top, X1_FACE.r, y1) + 0.008;
+      const sx = fx + end * 0.012;
+      const q0 = new Vector3(sx, y0, -w0), q1 = new Vector3(sx, y0, w0), q2 = new Vector3(sx, y1, w1), q3 = new Vector3(sx, y1, -w1);
+      if (end > 0) ext.quad(q0, q3, q2, q1, X1_STRIPES.color);
+      else ext.quad(q0, q1, q2, q3, X1_STRIPES.color);
+    }
+  }
+  const ring = (outer: Ring, inner: Ring, color: Paint) => {
+    for (let i = 0; i < outer.p.length; i++) {
+      const j = (i + 1) % outer.p.length;
+      ext.tri(outer.p[i], inner.p[i], inner.p[j], color);
+      ext.tri(outer.p[i], inner.p[j], outer.p[j], color);
+    }
+  };
+  // The painted front round one opening for both windscreens, which the pillar then splits.
+  const S = X1_SCREEN;
+  const opening = roundedRing(fx, S.z, S.y0, S.y1, 0.09);
+  ring(roundedRing(fx, X1_FACE.halfW, 0.55, X1_FACE.top, X1_FACE.r), opening, (p) => (p.y < 1.0 ? C.skirt : C.nose));
+  const center = new Vector3(fx + end * 0.004, (S.y0 + S.y1) / 2, 0);
+  for (let i = 0; i < opening.p.length; i++) glass.tri(center, opening.p[i], opening.p[(i + 1) % opening.p.length], C.body);
+  const proud = (dx0: number, dx1: number) => [fx + end * dx0, fx + end * dx1] as const;
+  const [r0, r1] = proud(0.005, 0.02);
+  box(ext, r0, r1, S.y0, S.y1, -S.pillar, S.pillar, C.nose);
+  // Black rubber round each pane.
+  const rubber = 0.045;
+  for (const z of [-1, 1]) {
+    const zi = z * S.pillar, zo = z * S.z;
+    box(ext, r0, r1, S.y0, S.y0 + rubber, zi, zo, C.mask);
+    box(ext, r0, r1, S.y1 - rubber, S.y1, zi, zo, C.mask);
+    box(ext, r0, r1, S.y0, S.y1, zo - z * rubber, zo, C.mask);
+    box(ext, r0, r1, S.y0, S.y1, zi, zi + z * rubber, C.mask);
+    // A wiper resting at the bottom of each pane, but upright by the pillar behind the destination card's pane.
+    const wiper = new BoxGeometry(0.02, 0.6, 0.02);
+    const pose = z === end
+      ? new Matrix4().setPosition(fx + end * 0.03, S.y0 + 0.36, z * (S.pillar + 0.08))
+      : new Matrix4().makeRotationX(z * 1.1).setPosition(fx + end * 0.03, S.y0 + 0.2, z * (S.pillar + 0.45));
+    ext.geometry(wiper, pose, C.mask);
+    wiper.dispose();
+  }
+  // The marker lamps' housing on the dome, over the windscreens.
+  box(ext, end * (X1_LAMP.markerX - 0.14), end * (X1_LAMP.markerX - 0.01), X1_LAMP.markerY - 0.09, X1_LAMP.markerY + 0.09, -0.3, 0.3, C.mask);
+  // Rims for the headlamps.
+  for (const z of [-X1_LAMP.z, X1_LAMP.z]) {
+    const rim = new CylinderGeometry(0.12, 0.12, 0.04, 16);
+    ext.geometry(rim, new Matrix4().makeRotationZ(Math.PI / 2).setPosition(fx + end * 0.01, X1_LAMP.y, z), C.mask);
+    rim.dispose();
+  }
+  // The buffer beam, and the coupler's yellow plate with its black chevrons.
+  const [b0, b1] = proud(0, 0.06);
+  box(ext, b0, b1, 0.62, 1.0, -1.3, 1.3, C.skirt);
+  const [p0, p1] = proud(0.06, 0.08);
+  box(ext, p0, p1, 0.86, 1.06, -0.24, 0.24, rgb(0xe0b52a));
+  const [c0, c1] = proud(0.08, 0.09);
+  for (const z of [-0.16, -0.05, 0.06, 0.17]) box(ext, c0, c1, 0.88, 1.04, z - 0.022, z + 0.022, C.mask);
+}
+
 /** Where the X60's cab side begins at `end`, measured toward that end: the window after the last door is kept. */
 function x60Cab(stock: Stock, end: 1 | -1) {
   return x60CabFrom(Math.max(...stock.doors.map((d) => end * d)), SMOOTH_PITCH);
@@ -812,32 +1093,50 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   const cabX = CAB_X;
   const WALL_TOP = 3.05;
 
-  box(floor, -cabX, cabX, FLOOR - 0.05, FLOOR, -inner, inner, C.floor, 4, ['ny']);
+  const spans = cabinSpans(stock);
+  for (const [u0, u1] of spans) box(floor, u0, u1, FLOOR - 0.05, FLOOR, -inner, inner, C.floor, 4, ['ny']);
 
   // Wall lining with window reveals. On the X60, windows stop at `cabPlain` and the rest to the bulkhead is solid wall.
-  const cabPlain = stock.id === 'x60' ? x60Cab(stock, 1).plain : cabX;
+  // Clip every run to `cabinSpans(stock)` so interior walls never bridge across the open gap between coupled units.
+  const cabPlain = C.front === 'x60' ? x60Cab(stock, 1).plain : cabX;
   for (const side of [-1, 1]) {
     const z0 = side * (inner - 0.02);
     const z1 = side * inner;
     const outFace: BoxFace = side > 0 ? 'pz' : 'nz';
-    for (const [a0, b0] of wallSegments(stock)) {
-      const a = Math.max(a0, -cabX);
-      const bb = Math.min(b0, cabX);
-      if (bb <= a) continue;
-      // Line map strip above the windows and cab-side walls alike.
-      box(maps, a, bb, WALL_TOP - 0.09, WALL_TOP, z0, z1, rgb(0xffffff), 4, [outFace, 'py', 'ny']);
-      const wa = Math.max(a, -cabPlain), wb = Math.min(bb, cabPlain);
-      if (a < wa) box(b, a, wa, FLOOR, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace, 'ny']);
-      if (wb < bb) box(b, wb, bb, FLOOR, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace, 'ny']);
-      if (wb <= wa) continue;
-      box(b, wa, wb, FLOOR, WIN_LO, z0, z1, C.lining, 4, [outFace, 'ny']);
-      box(b, wa, wb, WIN_HI, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace]);
-      for (let m = wa; m <= wb; m += 3.2) box(b, m - 0.1, m + 0.1, WIN_LO, WIN_HI, side * (inner - 0.08), z1, C.mullion, 99, [outFace]);
-      // A slim window sill, clear of the side seats' backs.
-      box(b, wa, wb, WIN_LO - 0.03, WIN_LO, side * (inner - 0.08), z1, C.mullion, 99, [outFace, 'ny']);
+    for (const [u0, u1] of spans) {
+      for (const [a0, b0] of wallSegments(stock)) {
+        const a = Math.max(a0, u0);
+        const bb = Math.min(b0, u1);
+        if (bb <= a) continue;
+        // Line map strip above the windows and cab-side walls alike.
+        if (C.modern) box(maps, a, bb, WALL_TOP - 0.09, WALL_TOP, z0, z1, rgb(0xffffff), 4, [outFace, 'py', 'ny']);
+        else box(b, a, bb, WALL_TOP - 0.09, WALL_TOP, z0, z1, C.lining, 4, [outFace, 'py', 'ny']);
+        const wa = Math.max(a, -cabPlain), wb = Math.min(bb, cabPlain);
+        if (a < wa) box(b, a, wa, FLOOR, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace, 'ny']);
+        if (wb < bb) box(b, wb, bb, FLOOR, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace, 'ny']);
+        if (wb <= wa) continue;
+        box(b, wa, wb, FLOOR, WIN_LO, z0, z1, C.lining, 4, [outFace, 'ny']);
+        box(b, wa, wb, WIN_HI, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace]);
+        // The X1's pale posts follow its windows, out to the body, so the painted outside does not show between them.
+        if (!C.fluted) for (let m = wa; m <= wb; m += 3.2) box(b, m - 0.1, m + 0.1, WIN_LO, WIN_HI, side * (inner - 0.08), z1, C.mullion, 99, [outFace]);
+        // A slim window sill, clear of the side seats' backs.
+        box(b, wa, wb, WIN_LO - 0.03, WIN_LO, side * (inner - 0.08), z1, C.mullion, 99, [outFace, 'ny']);
+      }
     }
     for (const d of stock.doors) {
       box(b, d - DOOR_HALF_W, d + DOOR_HALF_W, DOOR_TOP, WALL_TOP, z0, z1, C.lining, 99, [outFace]);
+    }
+    if (C.fluted) {
+      for (const [u0, u1] of spans) {
+        for (const panel of bodyPanels(stock)) {
+          const wa = Math.max(panel.a, u0), wb = Math.min(panel.b, u1);
+          if (wb <= wa) continue;
+          for (const m of windowPosts(panel.a, panel.b, X1_PITCH)) {
+            const x0 = Math.max(wa, m - X1_POST), x1 = Math.min(wb, m + X1_POST);
+            if (x1 > x0) box(b, x0, x1, WIN_LO, WIN_HI, side * (inner - 0.04), side * (W - 0.05), C.lining, 99, [outFace, 'py', 'ny']);
+          }
+        }
+      }
     }
   }
 
@@ -847,7 +1146,9 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     for (const jx of [-1, 1]) {
       for (const side of [-1, 1]) {
         const col = new CylinderGeometry(I.columnRadius, I.columnRadius, WALL_TOP - FLOOR, 8, 1, true);
-        columns.geometry(col, new Matrix4().setPosition(d + jx * (DOOR_HALF_W + I.columnRadius), (FLOOR + WALL_TOP) / 2, side * (inner - I.columnRadius)), rgb(0xffffff), true);
+        const at = new Matrix4().setPosition(d + jx * (DOOR_HALF_W + I.columnRadius), (FLOOR + WALL_TOP) / 2, side * (inner - I.columnRadius));
+        if (C.modern) columns.geometry(col, at, rgb(0xffffff), true);
+        else b.geometry(col, at, C.mullion);
         col.dispose();
       }
     }
@@ -855,14 +1156,19 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
 
   yield;
   // Separate luminous diffusers, ceiling seams and ventilation channels from the C20 reference.
-  // The X60's roof falls away over its cabs, so its ceiling stops at their bulkheads.
-  const ceilingReach = stock.id === 'x60' ? cabX : L;
+  // The X60's roof falls away over its cabs, so its ceiling stops at their bulkheads; at every coupling the ceiling
+  // also stops at the coupled cabs' bulkheads rather than poking into the gap between units.
+  const ceilingReach = C.front === 'x60' ? cabX : L;
+  const isCoupling = (x: number) => stock.couplings.some((c) => Math.abs(c - x) < 1e-6);
   for (const { center: cx, halfLength } of stock.sections) {
     const r = 2.83;
-    const ca = Math.max(-ceilingReach, cx - halfLength + 0.1), cb = Math.min(ceilingReach, cx + halfLength - 0.1);
+    const left = cx - halfLength, right = cx + halfLength;
+    const leftCab = isCoupling(left), rightCab = isCoupling(right);
+    const ca = Math.max(-ceilingReach, left + (leftCab ? CAB_DEPTH : 0.1));
+    const cb = Math.min(ceilingReach, right - (rightCab ? CAB_DEPTH : 0.1));
     roofArc(b, (ca + cb) / 2, 3.42 - r, r, 0.515, cb - ca, C.ceiling);
-    const x0 = Math.max(cx - halfLength + 0.3, -cabX);
-    const x1 = Math.min(cx + halfLength - 0.3, cabX);
+    const x0 = Math.max(left + (leftCab ? CAB_DEPTH : 0.3), -cabX);
+    const x1 = Math.min(right - (rightCab ? CAB_DEPTH : 0.3), cabX);
     if (x0 < x1) {
       // Continuous ceiling panel and side ventilation strips per section instead of 70 segmented boxes.
       box(b, x0, x1, I.ceilingPanelY, I.ceilingPanelY + I.ceilingSeam, -I.ceilingPanelWidth / 2, I.ceilingPanelWidth / 2, rgb(0xd5d8d6), 99, ['py', 'px', 'nx']);
@@ -921,7 +1227,7 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     box(b, x0, x1, FLOOR, FLOOR + 0.1, -0.4, 0.4, C.cab);
     // A poster on the bulkhead either side of the door, above the seats.
     const px = x + facing * 0.012;
-    for (const zc of [-0.95, 0.95]) {
+    if (C.modern) for (const zc of [-0.95, 0.95]) {
       const u = -facing * I.posterWidth * 0.6;
       const y0 = FLOOR + 1.25, y1 = FLOOR + 1.25 + I.posterHeight * 1.2;
       picture(posters, [new Vector3(px, y0, zc - u), new Vector3(px, y0, zc + u), new Vector3(px, y1, zc + u), new Vector3(px, y1, zc - u)]);
@@ -929,7 +1235,7 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   };
   for (const end of [-1, 1] as const) {
     bulkhead(end * cabX, -end as 1 | -1, true);
-    if (stock.id === 'x60') x60DriverCab(s, end, cabX, C);
+    if (C.front === 'x60') x60DriverCab(s, end, cabX, C);
     else driverCab(s, end, cabX, C);
   }
   for (const gx of stock.couplings) for (const end of [-1, 1] as const) bulkhead(gx + end * CAB_DEPTH, end, false);
@@ -939,19 +1245,22 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   const cushions = s.artLayer(weaveTexture());
   const backs = C.patterned ? s.artLayer(seatBackTexture(0.6)) : cushions;
   const yellowBacks = C.patterned ? s.artLayer(seatBackTexture(0.84)) : cushions;
-  const za = I.seatAisle;
   const zw = inner - I.seatEdge;
-  const padWidth = (zw - za) / 2 - I.seatEdge;
   // Crisp low-poly seat pads: 12 triangles per pad instead of 250 from RoundedBoxGeometry (~80 000 tris saved per train).
-  const cushion = new BoxGeometry(I.cushionDepth, I.cushionHeight, padWidth);
-  const backrest = new BoxGeometry(I.backThickness, I.backHeight, padWidth);
-  const shell = new BoxGeometry(I.shellThickness, I.backHeight + I.seatRadius, padWidth + I.seatEdge);
+  // One set per seat width: the X1's three-seat sofas are narrower than its pairs. The shell is one per row: the
+  // seats' shells meet edge to edge, so one across the row looks the same for a third of the triangles.
+  const geometries = new Map<string, BoxGeometry>();
+  const sized = (key: string, make: () => BoxGeometry) => {
+    let geo = geometries.get(key);
+    if (!geo) geometries.set(key, (geo = make()));
+    return geo;
+  };
   const sideCushion = new BoxGeometry(I.sideWidth, I.cushionHeight, I.sideDepth);
   const sideBack = new BoxGeometry(I.sideWidth, I.sideBackHeight, I.backThickness);
   const seats = cabinSeatLayout(style);
   for (let i = 0; i < seats.length; i++) {
     if (i % 40 === 0) yield;
-    const { x, z, fx, kind, priority } = seats[i];
+    const { x, z, fx, kind, priority, width, aisle } = seats[i];
     const side = Math.sign(z);
     const fabric = priority ? C.priority : C.seat;
     const back = priority ? yellowBacks : backs;
@@ -959,19 +1268,25 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     const pan = FLOOR + I.cushionY - I.cushionHeight / 2;
     if (kind === 'facing') {
       const bx = x - fx * I.backOffset;
-      const aisle = Math.abs(z) < (za + zw) / 2;
-      box(b, x - I.cushionDepth / 2, x + I.cushionDepth / 2, FLOOR + I.pedestalHeight, pan, z - (padWidth + I.seatEdge) / 2, z + (padWidth + I.seatEdge) / 2, C.shell, 99, ['py']);
+      const pad = width - I.seatEdge;
+      const cushion = sized(`cushion ${pad}`, () => new BoxGeometry(I.cushionDepth, I.cushionHeight, pad));
+      const backrest = sized(`back ${pad}`, () => new BoxGeometry(I.backThickness, I.backHeight, pad));
       cushions.geometry(cushion, new Matrix4().setPosition(x, FLOOR + I.cushionY, z), seatColor);
       back.geometry(backrest, new Matrix4().makeRotationZ(fx * I.backLean).setPosition(bx, FLOOR + I.backY, z), fabric, true);
-      b.geometry(shell, new Matrix4().makeRotationZ(fx * I.backLean).setPosition(bx - fx * I.shellOffset, FLOOR + I.backY, z), C.shell);
       if (aisle) {
-        // One pedestal under the pair, and a bowed yellow grip along the aisle edge of the backrest.
-        const pz = side * (za + zw) / 2;
+        // Under the row its base and behind it its shell, one pedestal under it, and a bowed yellow grip along the
+        // aisle edge of the backrest.
+        const edge = Math.abs(z) - width / 2;
+        const span = zw - edge;
+        const pz = side * (edge + zw) / 2;
+        box(b, x - I.cushionDepth / 2, x + I.cushionDepth / 2, FLOOR + I.pedestalHeight, pan, pz - span / 2, pz + span / 2, C.shell, 99, ['py']);
+        const shell = sized(`shell ${span}`, () => new BoxGeometry(I.shellThickness, I.backHeight + I.seatRadius, span));
+        b.geometry(shell, new Matrix4().makeRotationZ(fx * I.backLean).setPosition(bx - fx * I.shellOffset, FLOOR + I.backY, pz), C.shell);
         box(b, x - I.pedestalWidth / 2, x + I.pedestalWidth / 2, FLOOR, FLOOR + I.pedestalHeight, pz - I.pedestalWidth / 2, pz + I.pedestalWidth / 2, C.shell, 99, ['py', 'ny']);
         tube([
-          new Vector3(bx, FLOOR + I.backY - I.seatHandleHeight, side * za),
-          new Vector3(bx - fx * I.seatRadius, FLOOR + I.backY, side * (za - I.seatRadius)),
-          new Vector3(bx, FLOOR + I.backY + I.seatHandleHeight, side * za),
+          new Vector3(bx, FLOOR + I.backY - I.seatHandleHeight, side * edge),
+          new Vector3(bx - fx * I.seatRadius, FLOOR + I.backY, side * (edge - I.seatRadius)),
+          new Vector3(bx, FLOOR + I.backY + I.seatHandleHeight, side * edge),
         ], I.poleRadius, C.yellow, 2, 4);
       }
     } else {
@@ -983,7 +1298,7 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
       back.geometry(sideBack, new Matrix4().makeRotationX(side * I.sideBackLean).setPosition(x, FLOOR + I.sideBackY, side * (inner - I.sideBackZ)), fabric, true);
     }
   }
-  for (const geo of [cushion, backrest, shell, sideCushion, sideBack]) geo.dispose();
+  for (const geo of [...geometries.values(), sideCushion, sideBack]) geo.dispose();
 
   yield;
   // A yellow rail over the aisle edge of every run of seats, and a pole in the middle of each row of side seats.
@@ -991,7 +1306,8 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     if (bay.b - bay.a < 1) continue;
     const z = bay.side * bay.z;
     straightRail(new Vector3(bay.a, I.railY, z), new Vector3(bay.b, I.railY, z));
-    if (bay.z > za && bay.b - bay.a > 2) pole((bay.a + bay.b) / 2, bay.side * (bay.z - 0.05), I.railY);
+    // Only along the side seats' rows, which stand off the wall by their depth.
+    if (bay.z > zw - I.sideDepth - 0.05 && bay.b - bay.a > 2) pole((bay.a + bay.b) / 2, bay.side * (bay.z - 0.05), I.railY);
   }
   // Flex areas: a lean bar out from the wall with a lower bar below it, and a pictogram plate.
   const signs = s.artLayer(flexSignTexture());
@@ -1013,12 +1329,13 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     picture(signs, [new Vector3(mid + u, sy - 0.1, face), new Vector3(mid - u, sy - 0.1, face), new Vector3(mid - u, sy + 0.1, face), new Vector3(mid + u, sy + 0.1, face)]);
   }
 
+  const aisle = aisleBounds(style);
   for (const d of stock.doors) {
     yield;
     // Paired overhead U rails and full-height poles at the aisle ends of the glass screens.
     for (const dx of [-0.76, 0.76]) {
-      for (const z of [-za, za]) pole(d + dx, z, I.railY);
-      tube([new Vector3(d + dx, I.railY + I.seatRadius, -za), new Vector3(d + dx, I.railY, 0), new Vector3(d + dx, I.railY + I.seatRadius, za)], I.poleRadius, C.yellow, 4, 4);
+      for (const z of [aisle.neg, aisle.pos]) pole(d + dx, z, I.railY);
+      tube([new Vector3(d + dx, I.railY + I.seatRadius, aisle.neg), new Vector3(d + dx, I.railY, aisle.center), new Vector3(d + dx, I.railY + I.seatRadius, aisle.pos)], I.poleRadius, C.yellow, 4, 4);
     }
     for (const side of [-1, 1]) {
       const wallFace: BoxFace = side > 0 ? 'pz' : 'nz';
@@ -1035,6 +1352,7 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
       // The passenger-information poster, on the aisle side of the column beside the door, above the
       // seat backs, where nothing hides it from the doorway or the aisle. One column per side, alternating.
       // A little past the column's middle, so the pole at the screen's end does not stand in front of it.
+      if (!C.modern) continue;
       const xc = d + side * (DOOR_HALF_W + I.columnRadius + 0.1);
       const zf = side * (inner - 2 * I.columnRadius - 0.012);
       const [x0, x1] = side > 0 ? [xc + I.posterWidth / 2, xc - I.posterWidth / 2] : [xc - I.posterWidth / 2, xc + I.posterWidth / 2];
@@ -1066,14 +1384,21 @@ function driverCab(s: Section, end: number, cabX: number, C: Palette): void {
   box(b, X(L - 1.3), X(L - 0.7), FLOOR + 0.45, FLOOR + 0.58, -0.3, 0.3, C.blue);
   box(b, X(L - 1.34), X(L - 1.22), FLOOR + 0.58, FLOOR + 1.45, -0.28, 0.28, C.blue);
   // Inner lining of the nose and a dark frame around the windscreen.
+  // The X1's two wide windscreens reach out to `X1_SCREEN.z` under a lower dome, so its lining stays outside the glass
+  // and under the dome rather than cutting across the panes like the C20's narrower frame.
   const trim = rgb(0x2a2e33);
-  for (const side of [-1, 1]) box(b, X(L + 0.2), X(nose - 0.08), FLOOR, 3.35, side * 1.18, side * 1.24, rgb(0xcfd3d4));
-  box(b, X(L + 0.2), X(nose - 0.06), 3.28, 3.34, -1.24, 1.24, rgb(0xe7e8e4));
-  const fx0 = X(nose - 0.07);
-  const fx1 = X(nose - 0.03);
-  for (const side of [-1, 1]) box(b, fx0, fx1, FLOOR + 0.7, 3.3, side * 0.97, side * 1.24, trim);
-  box(b, fx0, fx1, 3.13, 3.3, -0.97, 0.97, trim);
-  box(b, fx0, fx1, FLOOR + 0.7, 1.87, -0.97, 0.97, trim);
+  if (C.front === 'x1') {
+    for (const side of [-1, 1]) box(b, X(L + 0.2), X(nose - 0.08), FLOOR, 3.06, side * (X1_SCREEN.z + 0.02), side * (X1_SCREEN.z + 0.08), rgb(0x2a2e33));
+    box(b, X(L + 0.2), X(nose - 0.08), 3.04, 3.1, -1.16, 1.16, rgb(0x2a2e33));
+  } else {
+    for (const side of [-1, 1]) box(b, X(L + 0.2), X(nose - 0.08), FLOOR, 3.35, side * 1.18, side * 1.24, rgb(0xcfd3d4));
+    box(b, X(L + 0.2), X(nose - 0.06), 3.28, 3.34, -1.24, 1.24, rgb(0xe7e8e4));
+    const fx0 = X(nose - 0.07);
+    const fx1 = X(nose - 0.03);
+    for (const side of [-1, 1]) box(b, fx0, fx1, FLOOR + 0.7, 3.3, side * 0.97, side * 1.24, trim);
+    box(b, fx0, fx1, 3.13, 3.3, -0.97, 0.97, trim);
+    box(b, fx0, fx1, FLOOR + 0.7, 1.87, -0.97, 0.97, trim);
+  }
   s.light(X(L - 0.6), 3.1, 0, rgb(0xd9e2ff), 0.35, 3);
 }
 
@@ -1167,6 +1492,18 @@ function glassPanels(glass: MeshBuilder, b: MeshBuilder, C: Palette, stock: Stoc
   }
 }
 
+const PALETTES: Record<Exclude<TrainVariant, 'cab'>, Palette> = { c20: C20, c30: C30_LOOK, x60: X60_LOOK, x1: X1_LOOK, silver: SILVER, retro: RETRO, retro30: RETRO };
+
+/** How a variant's front is laid out. */
+export function frontOf(variant: TrainVariant): Front {
+  return variant === 'cab' ? 'round' : PALETTES[variant].front;
+}
+
+/** The variants with dot-matrix displays inside: today's. The old stock had none. */
+export function hasDisplays(variant: TrainVariant): boolean {
+  return variant === 'c20' || variant === 'c30' || variant === 'x60' || variant === 'cab';
+}
+
 export interface TrainModel {
   exterior: BufferGeometry;
   glass: BufferGeometry;
@@ -1201,7 +1538,7 @@ function* trainModelSteps(variant: TrainVariant): Generator<void, TrainModel> {
   if (variant === 'cab') variant = 'c20';
   let model = models.get(variant);
   if (!model) {
-    const palette = variant === 'silver' ? SILVER : variant === 'retro' || variant === 'retro30' ? RETRO : variant === 'c30' ? C30_LOOK : variant === 'x60' ? X60_LOOK : C20;
+    const palette = PALETTES[variant];
     const stock = stockOf(variant);
     const ext = new MeshBuilder();
     const glass = new MeshBuilder();

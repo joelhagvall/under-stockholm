@@ -98,6 +98,16 @@ function beam(noseX: number): BufferGeometry {
   return beamGeometry;
 }
 
+/** Moves a `headlightBeam`'s two lamps to `lampY`, `lampZ` either side, for a train whose front changes. */
+export function aimLamps(group: Group, lampY: number, lampZ: number): void {
+  const flares = group.children.find((c): c is Points => c instanceof Points);
+  if (!flares) return;
+  const at = flares.geometry.getAttribute('position');
+  for (let i = 0; i < at.count; i++) at.setXYZ(i, at.getX(i), lampY, (i ? 1 : -1) * lampZ);
+  at.needsUpdate = true;
+  flares.geometry.computeBoundingSphere();
+}
+
 /**
  * Headlight effects for one train end, pointing toward +x in local space.
  * Mirror it with `scale.x = -1` for the other end.

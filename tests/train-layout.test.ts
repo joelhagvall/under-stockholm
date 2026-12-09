@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { C20, C30, CAB_DEPTH, CABIN_DESIGN, DOOR_HALF_W, PLATFORM_HALF_L, SEAT_LAYOUT, TRAIN_HALF_L, TRAIN_JOINT_HALF_W, TRAIN_NOSE, X60, type Stock } from '../src/game/layout';
+import { C20, C30, CAB_DEPTH, CABIN_DESIGN, DOOR_HALF_W, PLATFORM_HALF_L, SEAT_LAYOUT, TRAIN_HALF_L, TRAIN_JOINT_HALF_W, TRAIN_NOSE, X1, X60, type Stock } from '../src/game/layout';
 import { MeshBuilder } from '../src/game/gfx/builder';
 import { rgb } from '../src/game/gfx/color';
-import { bodyPanels, cabinSeatLayout, flexAreas, seatBays, unitAisle, wallSegments, type SeatStyle } from '../src/game/trainModel';
+import { aisleCenter, bodyPanels, cabinSeatLayout, clearAislePoint, DEST_CANVAS, flexAreas, frontOf, hasDisplays, seatBays, seatStyle, stockOf, unitAisle, wallSegments, X1_CARD, X1_FACE, X1_LAMP, X1_NUMBER, X1_SCREEN, X1_STRIPES, type SeatStyle } from '../src/game/trainModel';
 import { X60_BAND, X60_DEST, X60_LAMP, X60_NOSE_START, x60CabFrom, x60CabSide, x60FrontX, x60Inside, x60Nose } from '../src/game/x60Front';
 
-const STOCKS: Array<[SeatStyle, Stock]> = [['c20', C20], ['c30', C30]];
+const STOCKS: Array<[SeatStyle, Stock]> = [['c20', C20], ['c30', C30], ['x1', X1]];
 
 for (const [style, stock] of STOCKS) {
   describe(`${stock.id} boarding clearances`, () => {
@@ -29,8 +29,27 @@ for (const [style, stock] of STOCKS) {
       }
     });
 
+    test('the aisle between the seats is wide enough to walk, off the middle or not', () => {
+      // The player is a capsule of radius 0.3 with Rapier's 0.02 controller offset (`player.ts`): 0.64 m across, plus
+      // breathing room so walking down the car does not snag on seat corners.
+      const bays = seatBays(style);
+      const center = aisleCenter(style);
+      let across = 0;
+      for (const p of bays) for (const q of bays) {
+        if (p.side !== 1 || q.side !== -1 || Math.min(p.b, q.b) <= Math.max(p.a, q.a)) continue;
+        across++;
+        expect(p.z + q.z).toBeGreaterThanOrEqual(0.68);
+      }
+      expect(across).toBeGreaterThan(0);
+      // Standing or rising from a seat at `aisleCenter(style)` clears every seat collider plus the 0.02 controller offset.
+      for (const bay of bays) {
+        if (bay.side > 0) expect(center + 0.32).toBeLessThanOrEqual(bay.z);
+        else expect(center - 0.32).toBeGreaterThanOrEqual(-bay.z);
+      }
+    });
+
     test('every section has usable seating and every doorway stops beside the platform', () => {
-      expect(new Set(stock.doors).size).toBe(stock.id === 'c20' ? 21 : 24);
+      expect(new Set(stock.doors).size).toBe({ c20: 21, c30: 24, x60: 12, x1: 18 }[stock.id]);
       for (const section of stock.sections) {
         expect(seatBays(style).some(({ a, b }) => a >= section.center - section.halfLength && b <= section.center + section.halfLength && b > a)).toBe(true);
       }
@@ -70,7 +89,8 @@ for (const [style, stock] of STOCKS) {
     }
   });
 
-  describe(`the ${stock.id} seating`, () => {
+  // The X1 has the old stock's groups of four all along, not today's side seats and flex areas.
+  if (stock.id !== 'x1') describe(`the ${stock.id} seating`, () => {
     const seats = cabinSeatLayout(style);
     /** Stretches of floor between two doors of one section. */
     const between = stock.sections.flatMap((section) => section.doors.slice(1).map((d, i) => [section.doors[i], d] as const));
@@ -241,6 +261,67 @@ describe('the X60 front', () => {
         }
       }
       geo.dispose();
+    }
+  });
+});
+
+describe('the time machine\'s X1 on the commuter lines', () => {
+  test('runs as three two-car units with three doors a side in each car, cab to cab between units', () => {
+    expect(stockOf('x1')).toBe(X1);
+    expect(stockOf('x60')).toBe(X60);
+    expect(seatStyle('x1')).toBe('x1');
+    expect(X1.units.length).toBe(3);
+    expect(X1.sections.length).toBe(6);
+    for (const section of X1.sections) expect(section.doors.length).toBe(3);
+    expect(X1.couplings.length).toBe(2);
+    // A gangway between the A and the B car of each unit, none between units.
+    expect(X1.articulations).toEqual(X1.units);
+    // The cars meet end to end and fill the train exactly.
+    const ends = X1.sections.flatMap((s) => [s.center - s.halfLength, s.center + s.halfLength]).sort((a, b) => a - b);
+    expect(ends[0]).toBeCloseTo(-TRAIN_HALF_L, 6);
+    expect(ends[ends.length - 1]).toBeCloseTo(TRAIN_HALF_L, 6);
+    expect(frontOf('x1')).toBe('x1');
+    expect(frontOf('x60')).toBe('x60');
+  });
+
+  test('has no dot-matrix displays inside, as in 1975', () => {
+    expect(hasDisplays('x1')).toBe(false);
+    expect(hasDisplays('x60')).toBe(true);
+  });
+
+  test('its windscreens, number and lamps fit its flat front without overlapping', () => {
+    // Each windscreen's outer top corner clear inside the front's rounded corner.
+    const corner = Math.hypot(X1_SCREEN.z - (X1_FACE.halfW - X1_FACE.r), Math.max(0, X1_SCREEN.y1 - (X1_FACE.top - X1_FACE.r)));
+    expect(corner).toBeLessThan(X1_FACE.r - 0.08);
+    expect(X1_SCREEN.z).toBeLessThan(X1_FACE.halfW - 0.1);
+    expect(X1_SCREEN.y1).toBeLessThan(X1_LAMP.markerY - 0.11);
+    // As on 3084: the broad white line clear under the windscreens, the headlamps under it, the numbers under them.
+    expect(X1_STRIPES.low[1]).toBeLessThan(X1_SCREEN.y0 - 0.2);
+    expect(X1_STRIPES.high[0]).toBeGreaterThan(X1_SCREEN.y1);
+    expect(X1_LAMP.y + 0.12).toBeLessThan(X1_STRIPES.low[0]);
+    expect(X1_NUMBER.y + X1_NUMBER.height / 2).toBeLessThan(X1_LAMP.y - 0.12);
+    // Above the buffer beam and its coupler plate, and within the face either side of that plate.
+    expect(X1_NUMBER.y - X1_NUMBER.height / 2).toBeGreaterThan(1.06);
+    expect(X1_NUMBER.z - X1_NUMBER.width / 2).toBeGreaterThan(0.24);
+    expect(X1_NUMBER.z + X1_NUMBER.width / 2).toBeLessThan(X1_FACE.halfW - 0.1);
+    // The destination card fits its windscreen, clear of the wiper parked upright by the pillar.
+    expect(X1_CARD.z + X1_CARD.width / 2).toBeLessThan(X1_SCREEN.z - 0.045);
+    expect(X1_CARD.z - X1_CARD.width / 2).toBeGreaterThan(X1_SCREEN.pillar + 0.08 + 0.05);
+    expect(X1_CARD.y - X1_CARD.height / 2).toBeGreaterThan(X1_SCREEN.y0 + 0.045);
+    // Shaped near the shared destination canvas, so its print is not squeezed thin.
+    const squeeze = X1_CARD.width / X1_CARD.height / (DEST_CANVAS.width / DEST_CANVAS.height);
+    expect(squeeze).toBeGreaterThan(0.8);
+    expect(squeeze).toBeLessThan(1.2);
+  });
+
+  test('nudges a rider clear of coupled cabs and the 3-seat sofa when switching from X60 to X1', () => {
+    for (const c of X1.couplings) {
+      const safe = clearAislePoint(X1, 'x1', c, 0.25);
+      expect(Math.abs(safe.x - c)).toBeGreaterThanOrEqual(CAB_DEPTH + 0.45);
+      for (const bay of seatBays('x1')) {
+        if (bay.side > 0) expect(safe.z + 0.3).toBeLessThanOrEqual(bay.z + 1e-6);
+        else expect(safe.z - 0.3).toBeGreaterThanOrEqual(-bay.z - 1e-6);
+      }
     }
   });
 });

@@ -25,7 +25,7 @@ Overview in [README.md](../README.md); controls in [GAMEPLAY.md](GAMEPLAY.md); v
 
 ## The service
 
-- **Rolling stock.** Three-unit C20 trains (renovated interior on modern runs; classic 1975 interior in the time machine and Silverpilen), C30 trains on the red line and every third blue-line service, and X60 trains on pendeltåg.
+- **Rolling stock.** Three-unit C20 trains (renovated interior on modern runs; classic 1975 interior in the time machine and Silverpilen), C30 trains on the red line and every third blue-line service, and X60 trains on pendeltåg (X1 trains in the time machine: dark steel blue with white lines and 2+3 seating).
 - **Pure-function timetable.** Each route runs a deterministic loop from the clock, so trains cannot collide and departure boards derive directly from it. Station dwell scales with station ridership (about 12 s in the suburbs to 30 s at T-Centralen and Slussen).
 - **Tunnels and wind.** Block signals turn red behind trains, points clunk in turnbacks, green signs mark cross-passage emergency exits, occasional "Ej i trafik" trains pass without stopping, and weeknight track-work crews grind joints under flashing beacons. Approaching trains push headlights, piston wind and skidding newspapers ahead of them.
 - **Web Audio and speech.** Synthesized tunnel rumble, motor whine, chimes, door warnings and footsteps, plus Swedish browser speech for announcements and optional nearby voices.
@@ -49,7 +49,7 @@ Overview in [README.md](../README.md); controls in [GAMEPLAY.md](GAMEPLAY.md); v
 - **Staff areas and shelter.** Service corridors into turnback caverns, T-Centralen's staff room, a staff key that opens alarmed exits, shared fixed-phrase notes on staff boards and a civil defence shelter deep under Rådhuset (blast lock, bunks for 480, command room, hand-cranked filter room).
 - **Kymlinge, Silverpilen and the ghost walk.** Follow five clues from T-Centralen to Kymlinge. Once an hour, Silverpilen stops at one station and runs silently to Kymlinge; riding past Kymlinge loops you back to Kungsträdgården at 05:00. A lantern at Kymlinge starts the 1977 night watchman's ghost walk, restarting the stopped clock at the end.
 - **Tickets, inspectors and guard duty.** Tap in with your SL card (or contactless fallback) or jump the gates; inspectors fine 1 850 kr without a ticket. You can also go on duty as a security guard from the pause menu to answer radio calls nearby.
-- **Art walk, 1975, discovery book and showcase.** Plaques on every platform read aloud station art stories; a time machine switches to 1975 (green trains, split-flap boards, period posters); the discovery book tracks hidden moments and hints at the rest; *Se en tur* jumps through eight showcase scenes.
+- **Art walk, 1975, discovery book and showcase.** Plaques on every platform read aloud station art stories; a time machine switches to 1975 (green trains, blue X1 pendeltåg, split-flap boards, period posters); the discovery book tracks hidden moments and hints at the rest; *Se en tur* jumps through eight showcase scenes.
 - **Other players.** Nearby visitors appear as faint ghosts riding the same trains (toggled with `G`), sharing only anonymous positions.
 
 ## Beyond the platform

@@ -70,12 +70,12 @@ export class Player {
   landed = 0;
   running = false;
 
-  sit(seat: Seat, trainX: number, trainZ: number, floorY: number): void {
+  sit(seat: Seat, trainX: number, trainZ: number, floorY: number, aisleZ = 0): void {
     // The collision capsule stays in the aisle, while the view moves onto the cushion.
-    this.teleport(new Vector3(trainX + seat.x, floorY + 0.03, trainZ), seat.yaw);
+    this.teleport(new Vector3(trainX + seat.x, floorY + 0.03, trainZ + aisleZ), seat.yaw);
     this.seated = true;
     this.seatYaw = seat.yaw;
-    this.seatOffsetZ = seat.z;
+    this.seatOffsetZ = seat.z - aisleZ;
     this.jumpTiming.reset();
   }
 

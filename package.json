@@ -12,6 +12,7 @@
     "ghosts": "bun server/ghosts.ts",
     "fps": "bun scripts/fps.ts",
     "shots": "bun scripts/shots.ts",
+    "train-shots": "bun scripts/train-shots.ts",
     "tour": "bun scripts/tour.ts",
     "mem": "bun scripts/mem.ts",
     "load": "bun scripts/load.ts",
