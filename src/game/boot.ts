@@ -75,8 +75,8 @@ import { noiseBurst, placeListener, thump, tone } from './sfx';
 import { Silverpilen, type SilverState } from './silverpilen';
 import { RealSilverpilen, type Rival } from './silverReal';
 import { Timetable, type TrainState } from './timetable';
-import { setWindowFog, Train } from './train';
-import { aisleCenter, clearAislePoint, lineStock, loadTrainModel } from './trainModel';
+import { setWindowFog, Train, trainWarmMeshes } from './train';
+import { aisleCenter, clearAislePoint, lineStock, loadTrainModel, stepTrainModel } from './trainModel';
 import { OpenAirWeather, Weather, type WeatherKind } from './weather';
 import { Disruptions, forStation } from './disruptions';
 import { Warnings } from './warnings';
@@ -92,7 +92,7 @@ import { SettingsPanel } from './settingsPanel';
 import { Gamepads } from './gamepad';
 import { FirstSteps } from './firstSteps';
 import { comeBack, savedPlace, savePlace } from '../place';
-import { cutClock, cutRate, forceCut, powerOut } from './powerCut';
+import { clearForcedCut, cutClock, cutRate, forceCut, powerOut } from './powerCut';
 import { PowerLights, type Torch } from './powerLights';
 
 const FOG = 0x050608;
@@ -2158,6 +2158,27 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   /** This frame's parts, and the slowest frames' kept for `__us.slowFrames()`. */
   const frameLaps: Array<[string, number]> = [];
   const slowLog: Array<{ at: number; ms: number; parts: Record<string, number>; where: string }> = [];
+  const workLog: number[] = [];
+  // Time-machine train models and their GPU buffers/materials, prepared in tiny idle slices after startup so the first
+  // click on 1975 never stalls a frame or delays initial loading.
+  const retroToBuild: Array<'retro' | 'retro30' | 'x1'> = ['retro', 'retro30', 'x1'];
+  const retroToWarm: Object3D[] = [];
+  let retroWarmed = false;
+  function stepRetroPrewarm(budgetMs: number): void {
+    if (retroWarmed) return;
+    if (retroToWarm.length) {
+      const next = retroToWarm.shift()!;
+      world.warm?.(next);
+      if (!retroToWarm.length && !retroToBuild.length) retroWarmed = true;
+      return;
+    }
+    const variant = retroToBuild[0];
+    if (!variant) { retroWarmed = true; return; }
+    if (stepTrainModel(variant, budgetMs)) {
+      retroToBuild.shift();
+      retroToWarm.push(...trainWarmMeshes(variant));
+    }
+  }
   let lapAt = 0;
   const lap = debug ? (name: string) => {
     const t = performance.now();
@@ -2284,7 +2305,8 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     }
     lap('player');
     // Whatever lies close by must be built now, even after a teleport; a little further off, a few ms at a time.
-    world.keepUp(player.feet.x, 6, !riding && !driving ? world.walkwayAhead(player.feet) : null);
+    const built = world.keepUp(player.feet.x, 4, !riding && !driving ? world.walkwayAhead(player.feet) : null);
+    if (!built && !retroWarmed && (manualDt !== null || performance.now() - now < 5)) stepRetroPrewarm(2);
     lap('build');
     for (let i = 0; i < services.length; i++) {
       const s = services[i];
@@ -2675,7 +2697,8 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       for (const s of world.stations) {
         // SL's real reports of a broken escalator win over the made-up day's.
         const broken = escalatorOutOfOrder(time, s.index) || disruptions.escalatorOut(s.name);
-        s.clutter.setDay(time, broken);
+        // Only redraw 2048x640 poster atlases for stations near enough to see (avoids multi-station spikes on era switch).
+        if (Math.abs(s.cx - player.feet.x) < 420) s.clutter.setDay(time, broken);
         for (const esc of s.escalators) esc.stoppedLane = broken ? -1 : 0;
       }
       const fogged = season(time) === 'winter' && isCold(weather.state.temperature);
@@ -2706,10 +2729,13 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     lap('render');
     workMs = performance.now() - now;
     if (debug) {
-      const ms = performance.now() - now;
-      if (ms > 40) {
+      if (manualDt === null) {
+        workLog.push(workMs);
+        if (workLog.length > 5000) workLog.shift();
+      }
+      if (workMs > 40) {
         const here = world.locate(player.feet);
-        slowLog.push({ at: Math.round(time), ms: Math.round(ms), parts: Object.fromEntries(frameLaps.filter(([, v]) => v > 2).map(([k, v]) => [k, Math.round(v)])), where: `${here.station !== null ? net.stations[here.station].name : '-'} ${here.area} x=${Math.round(player.feet.x)}` });
+        slowLog.push({ at: Math.round(time), ms: Math.round(workMs), parts: Object.fromEntries(frameLaps.filter(([, v]) => v > 2).map(([k, v]) => [k, Math.round(v)])), where: `${here.station !== null ? net.stations[here.station].name : '-'} ${here.area} x=${Math.round(player.feet.x)}` });
         if (slowLog.length > 40) slowLog.shift();
       }
     }
@@ -2876,6 +2902,16 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
           if (clear) slowLog.length = 0;
           return out;
         },
+        /** Per-frame CPU+render work times in ms (independent of display vsync), for `scripts/fps.ts`. */
+        workFrames(clear = false) {
+          const out = [...workLog];
+          if (clear) workLog.length = 0;
+          return out;
+        },
+        /** Whether the 1975 train models have finished idle prebuilding and GPU warming. */
+        get retroReady() {
+          return retroWarmed;
+        },
         /**
          * Back to full resolution, as at the start, for timing a scene: the slow frames of a warm-up (building what
          * lies near a station far off) lower it a notch, and it only comes back after a minute of quick frames.
@@ -2946,6 +2982,9 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         /** A made-up power cut, as `?stromavbrott` makes, starting `after` seconds from now. */
         powerCut(after = 2, seconds = 150) {
           forceCut(time + after, seconds);
+        },
+        clearPowerCut() {
+          clearForcedCut();
         },
         drive: () => startDriving(),
         stopDriving: () => stopDriving(),

@@ -14,6 +14,7 @@ import {
   MeshLambertMaterial,
   Vector3,
   type Material,
+  type Object3D,
 } from 'three';
 import { createCanvasSign, fitText, FONT, MONO, redraw, type CanvasSign } from './gfx/signs';
 import { detailTexture, doorLeafTexture } from './gfx/textures';
@@ -64,6 +65,28 @@ const doorEdgeMaterial = new MeshBasicMaterial({ color: 0x727b82 });
 const retroDoorMaterial = new MeshLambertMaterial({ color: 0x4d8a5c });
 /** The X1's doors are the body's dark steel blue, with a window: the shared leaf, tinted. */
 const x1DoorMaterial = new MeshLambertMaterial({ map: doorLeafTexture(), color: 0xffdab3, transparent: true });
+const tmpDoorMatrix = new Matrix4();
+
+/** Temporary objects for warming a cached train variant's shared geometries, door material and headlamp flares on the GPU. */
+export function trainWarmMeshes(variant: TrainVariant): Object3D[] {
+  const model = trainModel(variant);
+  const doorSurface = variant === 'x1' ? x1DoorMaterial : variant === 'retro' || variant === 'retro30' ? retroDoorMaterial : doorMaterial;
+  // Match `this.leaves`'s InstancedMesh so WebGL compiles the instanced door shader before the first era switch.
+  const leaves = new InstancedMesh(leafGeometry, [doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorSurface, interiorDoorMaterial], 1);
+  leaves.setMatrixAt(0, tmpDoorMatrix.identity());
+  const lamp = lampOf(frontOf(variant));
+  const meshes: Object3D[] = [
+    new Mesh(model.exterior, exteriorMaterial),
+    new Mesh(model.glass, glassMaterial),
+    leaves,
+    headlightBeam(L + NOSE, lamp.y, lamp.z),
+  ];
+  model.interior.traverse((o) => {
+    const m = o as Mesh;
+    if (m.isMesh && m.geometry && m.material) meshes.push(new Mesh(m.geometry, m.material));
+  });
+  return meshes;
+}
 
 const CLEAR_GLASS = { color: 0x34495a, opacity: 0.32 };
 const FOGGED_GLASS = { color: 0xc3ccd0, opacity: 0.55 };
@@ -300,8 +323,10 @@ export class Train {
     this.exteriorMesh = new Mesh(model.exterior, mats.exterior);
     this.glassMesh = new Mesh(model.glass, mats.glass);
     this.group.add(this.exteriorMesh, this.interior, this.glassMesh);
-    this.collectInterior();
-    if (variant === 'silver') this.fadeMaterials.push(mats.exterior, mats.door, ...this.interiorColors.map((entry) => entry.material));
+    if (variant === 'silver') {
+      this.collectInterior();
+      this.fadeMaterials.push(mats.exterior, mats.door, ...this.interiorColors.map((entry) => entry.material));
+    }
 
     const doorSurface = variant === 'x1' ? x1DoorMaterial : variant === 'retro' || variant === 'retro30' ? retroDoorMaterial : mats.door;
     this.leaves = new InstancedMesh(leafGeometry, [doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorSurface, interiorDoorMaterial], MOST_DOORS * 4);
@@ -372,9 +397,11 @@ export class Train {
     this.logoMesh = new Mesh(geoms.logo, this.logoSign.material);
     this.infoMesh = new Mesh(geoms.info, this.infoSign.material);
     this.signs.add(this.destMesh, this.logoMesh, this.infoMesh);
-    this.displays = new Mesh(displayGeometry(this.stock), this.insideSign.material);
-    this.displays.visible = this.interiorShown && hasDisplays(this.look);
-    this.group.add(this.displays);
+    if (hasDisplays(this.look)) {
+      this.displays = new Mesh(displayGeometry(this.stock), this.insideSign.material);
+      this.displays.visible = this.interiorShown;
+      this.group.add(this.displays);
+    }
     this.paintLogo();
     if (this.destText) drawDestination(this.destSign, this.destText, this.front === 'x1');
     if (this.insideText) drawDestination(this.insideSign, this.insideText);
@@ -477,9 +504,16 @@ export class Train {
     this.group.remove(this.interior);
     this.interior = next;
     this.group.add(next);
-    this.collectInterior();
     (this.leaves.material as Material[])[4] = !past ? this.doorLook : variant === 'x1' ? x1DoorMaterial : retroDoorMaterial;
-    if (this.displays) this.displays.visible = this.interiorShown && hasDisplays(variant);
+    if (hasDisplays(variant)) {
+      if (!this.displays && this.insideSign) {
+        this.displays = new Mesh(displayGeometry(this.stock), this.insideSign.material);
+        this.group.add(this.displays);
+      }
+      if (this.displays) this.displays.visible = this.interiorShown;
+    } else if (this.displays) {
+      this.displays.visible = false;
+    }
     if (!relaid && this.collidersBuilt) {
       this.addSeatColliders();
       for (const collider of this.seatColliders) collider.setEnabled(this.solid);
@@ -509,7 +543,8 @@ export class Train {
     }
     const open = this.doorOpen;
     this.doorOpen = -1;
-    this.setDoors(Math.max(0, open), this.doorSide);
+    // Hidden far-away trains defer door-matrix updates until they are shown or ticked.
+    if (this.seen || this.solid) this.setDoors(Math.max(0, open), this.doorSide);
   }
 
   /** Out of service: hidden and without colliders. */
@@ -536,6 +571,7 @@ export class Train {
     if (inView === this.seen) return;
     this.seen = inView;
     this.group.visible = this.active && inView;
+    if (inView && this.doorOpen < 0) this.setDoors(0, this.doorSide);
   }
 
   /** Far from the player a train's colliders rest: there is nothing out there to hit, and Rapier need not move them. */
@@ -576,7 +612,8 @@ export class Train {
     this.placeColliders();
     const open = this.doorOpen;
     this.doorOpen = -1;
-    this.setDoors(Math.max(0, open), this.doorSide);
+    // Hidden far-away trains defer door-matrix updates until they are shown or ticked.
+    if (this.seen || this.solid) this.setDoors(Math.max(0, open), this.doorSide);
   }
 
   get isActive(): boolean {
@@ -634,7 +671,7 @@ export class Train {
     if (o === this.doorOpen && side === this.doorSide) return;
     this.doorOpen = o;
     this.doorSide = side;
-    const m = new Matrix4();
+    const m = tmpDoorMatrix;
     let i = 0;
     const leafW = DOOR_HALF_W;
     for (const s of [-1, 1] as const) {

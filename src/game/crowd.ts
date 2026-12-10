@@ -242,24 +242,35 @@ function figurePoint(pose: FigurePose, lx: number, ly: number, lz: number): [num
 }
 
 let phoneMaterial: PointsMaterial | null = null;
+const phoneGeometries = new Map<SeatStyle, BufferGeometry>();
 
-function phoneGlows(seats: PassengerPose[]): Points {
+/** Shared phone-glow geometry per seating style: five across the whole network instead of one per train. */
+function phoneGeometry(style: SeatStyle, seats: PassengerPose[]): BufferGeometry {
+  let geo = phoneGeometries.get(style);
+  if (!geo) {
+    const position: number[] = [];
+    const color: number[] = [];
+    seats.forEach((pose, i) => {
+      if (!hasPhone(i)) return;
+      // The screen in the hand, and its blue light on the face above it.
+      position.push(...figurePoint(pose, ...phoneScreen(true)));
+      color.push(0.55, 0.75, 1);
+      position.push(...figurePoint(pose, 0.06, 1.3, 0.16));
+      color.push(0.12, 0.24, 0.5);
+    });
+    geo = new BufferGeometry();
+    geo.setAttribute('position', new Float32BufferAttribute(position, 3));
+    geo.setAttribute('color', new Float32BufferAttribute(color, 3));
+    geo.computeBoundingSphere();
+    phoneGeometries.set(style, geo);
+  }
+  return geo;
+}
+
+function phoneGlows(style: SeatStyle, seats: PassengerPose[]): Points {
   // The soft sprite needs a canvas; headless tests build crowds without one.
   phoneMaterial ??= new PointsMaterial({ size: 0.28, map: typeof document === 'undefined' ? null : glowTexture(), vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false });
-  const position: number[] = [];
-  const color: number[] = [];
-  seats.forEach((pose, i) => {
-    if (!hasPhone(i)) return;
-    // The screen in the hand, and its blue light on the face above it.
-    position.push(...figurePoint(pose, ...phoneScreen(true)));
-    color.push(0.55, 0.75, 1);
-    position.push(...figurePoint(pose, 0.06, 1.3, 0.16));
-    color.push(0.12, 0.24, 0.5);
-  });
-  const geo = new BufferGeometry();
-  geo.setAttribute('position', new Float32BufferAttribute(position, 3));
-  geo.setAttribute('color', new Float32BufferAttribute(color, 3));
-  const points = new Points(geo, phoneMaterial);
+  const points = new Points(phoneGeometry(style, seats), phoneMaterial);
   points.name = 'phone-glow';
   return points;
 }
@@ -388,7 +399,7 @@ export class Crowd {
       const pram = new Mesh(pramGeo, propMaterial());
       pram.visible = false;
       host.add(pram);
-      const phones = phoneGlows(seats);
+      const phones = phoneGlows(train.seating, seats);
       phones.visible = false;
       host.add(phones);
       // Every third train has a dog standing by the doors, out of the way of the seats.
@@ -458,13 +469,8 @@ export class Crowd {
       t.seatsDrawn = false;
       drawCount(t.mesh, t.seats.length);
       this.placeDoorProps(t);
-      // The phone glows follow the passengers to their new seats.
-      const phones = phoneGlows(t.seats);
-      phones.visible = t.phones.visible;
-      t.phones.geometry.dispose();
-      t.phones.removeFromParent();
-      t.host.add(phones);
-      t.phones = phones;
+      // The phone glows follow the passengers to their new seats without allocating per-train geometries.
+      t.phones.geometry = phoneGeometry(t.seating, t.seats);
     }
   }
 

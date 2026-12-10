@@ -29,7 +29,7 @@ import {
   TUBE_WALL_H,
 } from '../layout';
 import { CONNECTORS, ghostX, hallDir, isOutdoor, lineEnd, stationRise, viaductAt, type HallDef, type Network } from '../line';
-import { buildOpenTrack, buildOpenTurnback, buildTunnelMouth, FLAT, OPEN, type Clearing, type Ground } from './outdoor';
+import { buildOpenTurnback, buildTunnelMouth, FLAT, OPEN, openTrackSteps, type Clearing, type Ground } from './outdoor';
 import { OSM_HALF_X, OsmData, type OsmPatch } from './osm';
 import { streetKey } from './osmKey';
 import { StreetLayers, hasStreetFile } from './streetLayers';
@@ -117,8 +117,8 @@ const SHOW_STEP = 40;
 const MUST_REACH = 150;
 /** Within this, a missing section gets a few milliseconds of every frame until it is done. */
 const NEAR_REACH = 400;
-/** Meshes with more vertices than this are warmed on the GPU in a step of their own. */
-const WARM_ALONE = 20_000;
+/** Meshes with more vertices than this (or with a texture) are warmed on the GPU in a step of their own. */
+const WARM_ALONE = 4_000;
 
 /**
  * The whole network, as one straight corridor along x (see `routes.ts`): the
@@ -176,6 +176,8 @@ export class World {
   private lastStreetChildren = -1;
   private readonly underGroups = new Set<Object3D>();
   private stationOrder: StationInfo[] | null = null;
+  /** Whether `keepUp` already ran a lazy build step this frame, so `update` does not pile another on top. */
+  private builtThisFrame = false;
 
   private constructor(readonly net: Network) {
     this.stationX = net.x;
@@ -642,7 +644,7 @@ export class World {
         buildBridge(s, p, x0, x1, halfW, city.wide ? [-TRACK_Z, TRACK_Z] : tracks);
         yield;
         buildCity(s, x0, x1, halfW, cityAnchors(net));
-      } else buildOpenTrack(s, p, x0, x1, seed, osm, ground, clear.map((u) => u.square), clear.map((u) => u.hall), halfW);
+      } else yield* openTrackSteps(s, p, x0, x1, seed, osm, ground, clear.map((u) => u.square), clear.map((u) => u.hall), halfW);
       yield;
       for (const [x, dir] of mouths) buildTunnelMouth(s, p, x, dir, tracks, halfW + 1, !!city);
       yield;
@@ -958,15 +960,19 @@ export class World {
     }
   }
 
-  /** Warms a new group's meshes on the GPU: each big mesh in a step of its own, then everything else together. */
+  /** Warms a new group's meshes on the GPU: each heavy or textured mesh in a step of its own, then the rest together. */
   private *warmSteps(group: Object3D): Generator<void, void> {
     if (!this.warm) return;
-    const big: Object3D[] = [];
+    const solo: Object3D[] = [];
     group.traverse((o) => {
-      const geo = (o as Mesh).geometry;
-      if (geo && (geo.getAttribute('position')?.count ?? 0) > WARM_ALONE) big.push(o);
+      const m = o as Mesh;
+      if (!m.geometry) return;
+      const verts = m.geometry.getAttribute('position')?.count ?? 0;
+      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+      const textured = mats.some((mat) => Boolean((mat as MeshBasicMaterial).map));
+      if (verts > WARM_ALONE || textured) solo.push(o);
     });
-    for (const mesh of big) {
+    for (const mesh of solo) {
       yield;
       this.warm(mesh);
     }
@@ -1036,16 +1042,19 @@ export class World {
   /**
    * Per frame: what lies within `MUST_REACH` of `x` is built now, whatever it takes; what lies within `NEAR_REACH`
    * gets up to `budget` milliseconds of building, so a train running ahead of the lazy builds costs a little every
-   * frame instead of one long stall.
+   * frame instead of one long stall. Returns true when any build step ran this frame.
    */
-  keepUp(x: number, budget = 6, ahead: number | null = null): void {
+  keepUp(x: number, budget = 4, ahead: number | null = null): boolean {
     this.ahead = ahead;
-    while (this.buildNear(x, MUST_REACH));
+    let built = false;
+    while (this.buildNear(x, MUST_REACH)) built = true;
     const until = performance.now() + budget;
-    while (performance.now() < until && this.buildNear(x, NEAR_REACH));
+    while (performance.now() < until && this.buildNear(x, NEAR_REACH)) built = true;
     // The far end of a walkway is one step away past its middle, however far off it is built: build it on the way.
-    if (ahead !== null) while (performance.now() < until && this.buildNear(ahead, MUST_REACH));
+    if (ahead !== null) while (performance.now() < until && this.buildNear(ahead, MUST_REACH)) built = true;
+    this.builtThisFrame = built;
     this.show(x);
+    return built;
   }
 
   /** Builds everything near `x` right away, e.g. after a teleport. */
@@ -1075,8 +1084,10 @@ export class World {
   update(dt: number, time: number, focusX?: number): void {
     for (const u of this.updaters) u(dt);
     this.kymlinge.update(time);
+    const skipBuild = this.builtThisFrame;
+    this.builtThisFrame = false;
     if (focusX !== undefined) {
-      this.buildNear(focusX, BUILD_REACH);
+      if (!skipBuild) this.buildNear(focusX, BUILD_REACH);
       this.show(focusX);
     }
   }

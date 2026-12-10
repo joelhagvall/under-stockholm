@@ -207,26 +207,31 @@ export function buildClutter(s: Section, place: ClutterPlace): StationClutter {
   let drawnDay = -1;
   let drawnBroken: boolean | null = null;
   let drawnEra = era.get();
+  const hasPosters = place.posters !== false;
   return {
     outOfOrder,
     setDay(epoch, real) {
       const day = dayNumber(epoch);
       const broken = real ?? escalatorOutOfOrder(epoch, index);
-      if (day === drawnDay && broken === drawnBroken && era.get() === drawnEra) return;
-      const date = new Date(day * 86400000);
-      const bunDay = date.getUTCMonth() === 9 && date.getUTCDate() === 4;
-      if (day !== drawnDay || era.get() !== drawnEra) {
+      const postersChanged = hasPosters && (day !== drawnDay || era.get() !== drawnEra);
+      const brokenChanged = broken !== drawnBroken;
+      if (!postersChanged && !brokenChanged) return;
+      if (postersChanged) {
+        const date = new Date(day * 86400000);
+        const bunDay = date.getUTCMonth() === 9 && date.getUTCDate() === 4;
         drawnEra = era.get();
         for (let p = 0; p < POSTER.slots; p++) {
           const seed = Math.floor(hash01(day * 31 + p, index + 90) * 1e9);
           drawPoster(ctx, p * POSTER.w, 0, POSTER.w, POSTER.h, seed, day, bunDay && p === 2 && !era.past ? 'Kanelbullens dag' : undefined, era.past);
         }
       }
-      drawEscalatorNotice(ctx, 0, NOTICE.y, NOTICE.w, NOTICE.h, broken);
-      drawEscalatorNotice(ctx, NOTICE.w, NOTICE.y, NOTICE.w, NOTICE.h, broken);
+      if (brokenChanged) {
+        drawEscalatorNotice(ctx, 0, NOTICE.y, NOTICE.w, NOTICE.h, broken);
+        drawEscalatorNotice(ctx, NOTICE.w, NOTICE.y, NOTICE.w, NOTICE.h, broken);
+        outOfOrder.visible = broken;
+      }
       drawnDay = day;
       drawnBroken = broken;
-      outOfOrder.visible = broken;
       texture.needsUpdate = true;
     },
   };

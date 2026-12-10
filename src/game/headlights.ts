@@ -98,14 +98,28 @@ function beam(noseX: number): BufferGeometry {
   return beamGeometry;
 }
 
+const flareGeometries = new Map<string, BufferGeometry>();
+
+/** Shared two-lamp point geometry for one front layout (at most four across the whole network). */
+function flareGeometry(noseX: number, lampY: number, lampZ: number): BufferGeometry {
+  const key = `${noseX}:${lampY}:${lampZ}`;
+  let geo = flareGeometries.get(key);
+  if (!geo) {
+    geo = new BufferGeometry();
+    geo.setAttribute('position', new Float32BufferAttribute([noseX + 0.08, lampY, -lampZ, noseX + 0.08, lampY, lampZ], 3));
+    geo.computeBoundingSphere();
+    flareGeometries.set(key, geo);
+  }
+  return geo;
+}
+
 /** Moves a `headlightBeam`'s two lamps to `lampY`, `lampZ` either side, for a train whose front changes. */
 export function aimLamps(group: Group, lampY: number, lampZ: number): void {
   const flares = group.children.find((c): c is Points => c instanceof Points);
   if (!flares) return;
-  const at = flares.geometry.getAttribute('position');
-  for (let i = 0; i < at.count; i++) at.setXYZ(i, at.getX(i), lampY, (i ? 1 : -1) * lampZ);
-  at.needsUpdate = true;
-  flares.geometry.computeBoundingSphere();
+  const noseX = (flares.userData.noseX as number | undefined) ?? (flares.geometry.getAttribute('position').getX(0) - 0.08);
+  const next = flareGeometry(noseX, lampY, lampZ);
+  if (flares.geometry !== next) flares.geometry = next;
 }
 
 /**
@@ -119,8 +133,8 @@ export function headlightBeam(noseX: number, lampY: number, lampZ: number, tail 
   const lit = new Mesh(beam(noseX), m.beam);
   lit.renderOrder = 1;
   group.add(lit);
-  const flares = new BufferGeometry();
-  flares.setAttribute('position', new Float32BufferAttribute([noseX + 0.08, lampY, -lampZ, noseX + 0.08, lampY, lampZ], 3));
-  group.add(new Points(flares, m.flare));
+  const points = new Points(flareGeometry(noseX, lampY, lampZ), m.flare);
+  points.userData.noseX = noseX;
+  group.add(points);
   return group;
 }

@@ -35,9 +35,9 @@ const everything = !flags.has('--perf') && !flags.has('--web') && !flags.has('--
 const PERF = everything || flags.has('--perf');
 /** A little of the performance gates, fast enough for every push: the rest runs at night. */
 const SMOKE = !PERF && flags.has('--smoke');
-/** The scenes and leak scenario the smoke level runs: open water, riding aboard (interior + reflections + crowd) and branch streaming. */
-const SMOKE_SCENES = 'Gamla stan,A minute aboard,Akalla';
-const SMOKE_LEAKS = 'Travelling';
+/** The scenes and leak scenarios the smoke level runs: open water, riding aboard, branch streaming and live 1975 switch. */
+const SMOKE_SCENES = 'over the water,A minute aboard,Akalla,1975 time machine';
+const SMOKE_LEAKS = 'Travelling,Commuter 1975';
 const WEB = everything || flags.has('--web');
 const DEVICE = flags.has('--device');
 const ACCEPT = flags.has('--accept');
@@ -47,50 +47,69 @@ const SCRATCH = join(root, 'perf/.run');
 
 /**
  * The floor. A number on the wrong side of these fails, baseline or not. Smoothness is judged by the share of frames
- * over 20 ms (`slow`, in percent), not the 95th percentile: at 60 Hz a frame takes 16.7 ms or 33.3 ms and little in
- * between, so the percentile jumps from one to the other as soon as 5% of frames miss, and a scene at the edge fails
- * one run in three. The share moves smoothly with how often frames miss. The percentile is still reported.
+ * over 20 ms (`slow`, in percent), `p99`, `worst`, and actual CPU+render work time (`workP95`, `workWorst`) so CPU
+ * regressions are caught even while masked by 60 Hz vsync on fast hardware.
  */
-const LIMITS = {
+export const LIMITS = {
   fps: {
-    desktop: { fps: 57, slow: 2, hitches: 0, worst: 40, pixelRatio: 2 },
-    // The CPU six times slower: tight floor locked in after geometry, batching and frame-loop optimizations.
-    phone: { fps: 57, slow: 5, hitches: 1, worst: 50, pixelRatio: 1.5 },
+    desktop: { fps: 58, p99: 20, slow: 1, hitches: 0, worst: 34, workP95: 8, workWorst: 25, pixelRatio: 2 },
+    // The CPU six times slower: tight floor locked in after geometry, batching, streaming and era-prewarm optimizations.
+    phone: { fps: 58, p99: 35, slow: 3, hitches: 0, worst: 50, workP95: 12, workWorst: 42, pixelRatio: 1.5 },
     // A real phone draws slower than the emulated one, and its GPU is the unknown: a floor, not a target.
-    device: { fps: 45, slow: 25, hitches: 2, worst: 120, pixelRatio: 1 },
-  } as Record<string, { fps: number; slow: number; hitches: number; worst: number; pixelRatio: number }>,
+    device: { fps: 45, p99: 40, slow: 25, hitches: 2, worst: 120, workP95: 25, workWorst: 90, pixelRatio: 1 },
+  } as Record<string, { fps: number; p99: number; slow: number; hitches: number; worst: number; workP95: number; workWorst: number; pixelRatio: number }>,
   /** Seconds from the click until physics, the starting view and its first GPU render are ready. */
-  load: { desktop: 2, phone: 11 } as Record<string, number>,
+  load: { desktop: 1.8, phone: 10.5 } as Record<string, number>,
   web: { performance: 100, accessibility: 100, seo: 100, 'best-practices': 90, pa11yErrors: 0 },
 };
 
 /** How much a number may drift from the baseline before it counts as a regression: the noise between runs, and a little. */
-const DRIFT = {
-  fps: 3, slow: (b: number) => b + 4, calls: (b: number) => b * 1.1 + 5, triangles: (b: number) => b * 1.12 + 2_000,
-  readyS: (b: number) => b * 1.2 + 0.3, loadingS: (b: number) => b * 1.25 + 0.25, bytes: (b: number) => b * 1.05 + 20_000,
+export const DRIFT = {
+  fps: 3,
+  p99: (b: number) => b + 18,
+  slow: (b: number) => b + 3,
+  workP95: (b: number) => b * 1.45 + 3.0,
+  calls: (b: number) => b * 1.08 + 4,
+  triangles: (b: number) => b * 1.08 + 1_500,
+  readyS: (b: number) => b * 1.2 + 0.3,
+  loadingS: (b: number) => b * 1.25 + 0.25,
+  bytes: (b: number) => b * 1.05 + 20_000,
 };
 
-interface Baseline { at: string; commit: string; fps?: FpsReport; load?: LoadReport }
+export interface Baseline { at: string; commit: string; fps?: FpsReport; load?: LoadReport }
 interface LastRun { at: string; commit: string; tree: string | null; shape: string; baseline: string | null; passed: boolean; scope: { perf: boolean; smoke: boolean; web: boolean }; failures: string[]; retried?: string[]; fps?: FpsReport; load?: LoadReport; mem?: MemReport; web?: Record<string, Record<string, number>> }
 
-const failures: string[] = [];
-
 /** What is wrong with one scene's frame rates, against the floor and the baseline, keyed by the check that missed. */
-function judgeFps(profile: string, scene: string, r: Result): Map<string, string> {
+export function judgeFps(profile: string, scene: string, r: Result, baseline: Baseline | null, accept = false): Map<string, string> {
   const limit = LIMITS.fps[profile];
   const out = new Map<string, string>();
   if (r.fps < limit.fps) out.set('fps', `${r.fps} fps, floor ${limit.fps}`);
+  if (r.p99 > limit.p99) out.set('p99', `p99 ${r.p99} ms, ceiling ${limit.p99}`);
   if (r.slow > limit.slow) out.set('slow', `${r.slow}% of frames over 20 ms, at most ${limit.slow}%`);
   if (r.hitches > limit.hitches) out.set('hitches', `${r.hitches} frames over 50 ms, at most ${limit.hitches}`);
   if (r.worst > limit.worst) out.set('worst', `worst frame ${r.worst} ms, ceiling ${limit.worst}`);
+  if (r.workP95 > limit.workP95) out.set('workP95', `work p95 ${r.workP95} ms, ceiling ${limit.workP95}`);
+  if (r.workWorst > limit.workWorst) out.set('workWorst', `worst work ${r.workWorst} ms, ceiling ${limit.workWorst}`);
   if (r.pixelRatio < limit.pixelRatio) out.set('pixelRatio', `resolution fell to ${r.pixelRatio}, floor ${limit.pixelRatio}`);
   const b: Result | undefined = baseline?.fps?.[profile]?.[scene];
-  if (!b || ACCEPT) return out;
+  if (!b || accept) return out;
   if (r.fps < b.fps - DRIFT.fps) out.set('fps was', `${r.fps} fps, was ${b.fps}`);
+  if (b.p99 !== undefined && r.p99 > DRIFT.p99(b.p99)) out.set('p99 was', `p99 ${r.p99} ms, was ${b.p99}`);
   if (r.slow > DRIFT.slow(b.slow)) out.set('slow was', `${r.slow}% of frames over 20 ms, was ${b.slow}%`);
+  if (b.workP95 !== undefined && b.workP95 > 0 && r.workP95 > DRIFT.workP95(b.workP95)) out.set('workP95 was', `work p95 ${r.workP95} ms, was ${b.workP95}`);
   if (r.calls > DRIFT.calls(b.calls)) out.set('calls', `${r.calls} draw calls, was ${b.calls}`);
   if (r.triangles > DRIFT.triangles(b.triangles)) out.set('triangles', `${r.triangles} triangles, was ${b.triangles}`);
   return out;
+}
+
+/**
+ * Combines a failed first run and its retry: a clean retry clears a transient OS hitch, while failing both runs
+ * always fails the gate even when the two runs tripped different checks.
+ */
+export function combineRetry(first: Map<string, string>, second: Map<string, string>): string[] {
+  if (!first.size || !second.size) return [];
+  const both = [...second].filter(([check]) => first.has(check)).map(([, f]) => f);
+  return both.length ? both : [...second.values()];
 }
 
 /**
@@ -113,6 +132,8 @@ function machineBusy(): string | null {
   } catch { /* No ps: the load alone. */ }
   return busy.length ? `the machine was busy before timing: ${busy.join(', ')}` : null;
 }
+async function main(): Promise<void> {
+const failures: string[] = [];
 const fail = (what: string) => { failures.push(what); console.log(`  FAIL ${what}`); };
 
 /** Runs a command in the project, streaming its output; false when it exits with an error. */
@@ -186,7 +207,7 @@ if ((PERF || SMOKE) && !failures.length) {
       const again: Record<string, string[]> = {};
       const missed = new Map<string, string[]>();
       for (const [profile, scenes] of Object.entries(report)) {
-        for (const [scene, r] of Object.entries(scenes)) if (judgeFps(profile, scene, r).size) (again[profile] ??= []).push(scene);
+        for (const [scene, r] of Object.entries(scenes)) if (judgeFps(profile, scene, r, baseline, ACCEPT).size) (again[profile] ??= []).push(scene);
       }
       for (const [profile, scenes] of Object.entries(again)) {
         const retryJson = join(SCRATCH, `fps-again-${profile}.json`);
@@ -196,17 +217,17 @@ if ((PERF || SMOKE) && !failures.length) {
         for (const scene of scenes) {
           const r = retried[profile]?.[scene];
           if (!r) continue;
-          const first = judgeFps(profile, scene, report[profile][scene]);
-          const second = judgeFps(profile, scene, r);
-          const both = [...second].filter(([check]) => first.has(check)).map(([, f]) => f);
-          console.log(`  ${profile}, ${scene}: first ${[...first.values()].join('; ')}; again ${both.length ? 'missed too' : second.size ? `passed the same checks, missed ${[...second.values()].join('; ')}` : 'passed'}`);
-          missed.set(`${profile}\n${scene}`, both);
+          const first = judgeFps(profile, scene, report[profile][scene], baseline, ACCEPT);
+          const second = judgeFps(profile, scene, r, baseline, ACCEPT);
+          const failed = combineRetry(first, second);
+          console.log(`  ${profile}, ${scene}: first ${[...first.values()].join('; ')}; again ${failed.length ? `missed too (${failed.join('; ')})` : 'passed'}`);
+          missed.set(`${profile}\n${scene}`, failed);
           report[profile][scene] = r;
           (last.retried ??= []).push(`${profile}, ${scene}`);
         }
       }
       for (const [profile, scenes] of Object.entries(report)) {
-        for (const [scene, r] of Object.entries(scenes)) for (const f of missed.get(`${profile}\n${scene}`) ?? judgeFps(profile, scene, r).values()) fail(`${profile}, ${scene}: ${f}${busy ? ` (${busy})` : ''}`);
+        for (const [scene, r] of Object.entries(scenes)) for (const f of missed.get(`${profile}\n${scene}`) ?? judgeFps(profile, scene, r, baseline, ACCEPT).values()) fail(`${profile}, ${scene}: ${f}${busy ? ` (${busy})` : ''}`);
       }
     }
   } finally {
@@ -297,3 +318,6 @@ if (ACCEPT && last.passed && PERF && !moved) {
 }
 console.log(failures.length ? `\n${failures.length} problem${failures.length > 1 ? 's' : ''}:\n  ${failures.join('\n  ')}\n\nNot good enough to ship.` : '\nAll gates passed.');
 process.exit(failures.length ? 1 : 0);
+}
+
+if (import.meta.main) await main();

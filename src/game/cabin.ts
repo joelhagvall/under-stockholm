@@ -41,11 +41,18 @@ interface Aboard {
   center: number;
 }
 
-/** The free seat the newspaper was left on. */
+const paperSeats = new Map<SeatStyle, ReturnType<typeof cabinSeats>[number]>();
+
+/** The free seat the newspaper was left on, cached per seating style. */
 function newspaperSeat(style: SeatStyle) {
-  const taken = occupiedSeatPoses(style);
-  const free = cabinSeats(style).filter((seat) => !taken.some((p) => Math.abs(p.x - seat.x) < 0.2 && Math.abs(p.z - seat.z) < 0.2));
-  return free[Math.min(free.length - 1, 4)];
+  let seat = paperSeats.get(style);
+  if (!seat) {
+    const taken = occupiedSeatPoses(style);
+    const free = cabinSeats(style).filter((s) => !taken.some((p) => Math.abs(p.x - s.x) < 0.2 && Math.abs(p.z - s.z) < 0.2));
+    seat = free[Math.min(free.length - 1, 4)];
+    paperSeats.set(style, seat);
+  }
+  return seat;
 }
 
 export class CabinLife {
@@ -68,17 +75,22 @@ export class CabinLife {
     const gapMaterial = new MeshBasicMaterial({ color: 0x07090b });
     const edgeMaterial = new MeshBasicMaterial({ color: 0x9aa4aa });
     const canGeo = canGeometry();
+    // Shared across every train: four static geometries instead of fourteen per train.
+    const paperGeo = new PlaneGeometry(0.42, 0.31);
+    const heartGeo = new PlaneGeometry(0.34, 0.34);
+    const gapGeo = new BoxGeometry(1.1, 0.07, 0.01);
+    const edgeGeo = new BoxGeometry(1.1, 0.012, 0.02);
 
     trains.forEach((train, index) => {
       const can = new Mesh(canGeo, propMaterial());
       train.aboard.add(can);
 
-      const paper = new Mesh(new PlaneGeometry(0.42, 0.31), paperMaterial);
+      const paper = new Mesh(paperGeo, paperMaterial);
       paper.rotation.set(-Math.PI / 2, 0, 0.4 + index * 0.3);
       train.aboard.add(paper);
 
       // The heart is wiped into the fog on a window by the seats.
-      const heart = new Mesh(new PlaneGeometry(0.34, 0.34), heartMaterial);
+      const heart = new Mesh(heartGeo, heartMaterial);
       heart.visible = false;
       train.aboard.add(heart);
 
@@ -86,9 +98,9 @@ export class CabinLife {
       const gaps = new Group();
       for (let k = 0; k < 3; k++) {
         for (const s of [-1, 1]) {
-          const gap = new Mesh(new BoxGeometry(1.1, 0.07, 0.01), gapMaterial);
+          const gap = new Mesh(gapGeo, gapMaterial);
           gap.position.set(0, WIN_HI - 0.06, s * (W - 0.04));
-          const edge = new Mesh(new BoxGeometry(1.1, 0.012, 0.02), edgeMaterial);
+          const edge = new Mesh(edgeGeo, edgeMaterial);
           edge.position.set(0, WIN_HI - 0.1, s * (W - 0.07));
           gaps.add(gap, edge);
         }

@@ -69,17 +69,24 @@ export class StreetLayers {
     const { ox, oz, turn } = streetOrigin(file, cx, f, rank);
     yield;
     const s = new Section(`street-osm-${key}`, OPEN_AMBIENT, false, true);
-    // In the open, walls a little wider than the same houses along the tracks below, which stand into the street.
-    const built = yield* streetOsmSteps(s, this.physics, file, { y: f.y, ox, oz, turn, square: f.square, clear: f.hall ? [f.hall] : [], walk: f.walk, inflate: at.door ? 0.3 : 0, seed });
-    yield;
-    const group = yield* s.finishSteps();
-    const windows = built.windows;
-    if (windows) {
-      const m = windows.material as MeshBasicMaterial;
-      windows.onBeforeRender = () => {
-        m.opacity = (windowsOf()?.material as MeshBasicMaterial | undefined)?.opacity ?? 0;
-      };
+    let built: Awaited<ReturnType<typeof streetOsmSteps>> extends Generator<void, infer R> ? R | null : never = null;
+    let handedOff = false;
+    try {
+      // In the open, walls a little wider than the same houses along the tracks below, which stand into the street.
+      built = yield* streetOsmSteps(s, this.physics, file, { y: f.y, ox, oz, turn, square: f.square, clear: f.hall ? [f.hall] : [], walk: f.walk, inflate: at.door ? 0.3 : 0, seed });
+      yield;
+      const group = yield* s.finishSteps();
+      const windows = built.windows;
+      if (windows) {
+        const m = windows.material as MeshBasicMaterial;
+        windows.onBeforeRender = () => {
+          m.opacity = (windowsOf()?.material as MeshBasicMaterial | undefined)?.opacity ?? 0;
+        };
+      }
+      handedOff = true;
+      return { group, release: () => { for (const c of built!.colliders) this.physics.remove(c); } };
+    } finally {
+      if (!handedOff && built) for (const c of built.colliders) this.physics.remove(c);
     }
-    return { group, release: () => { for (const c of built.colliders) this.physics.remove(c); } };
   }
 }

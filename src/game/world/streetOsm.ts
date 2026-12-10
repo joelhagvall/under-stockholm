@@ -442,6 +442,8 @@ export function* streetOsmSteps(s: Section, physics: Physics, file: StreetFile, 
   const hole = at.clear.reduce((u, q) => ({ x0: Math.min(u.x0, q.x0), x1: Math.max(u.x1, q.x1), z0: Math.min(u.z0, q.z0), z1: Math.max(u.z1, q.z1) }), SQ);
   const cx = (SQ.x0 + SQ.x1) / 2, cz = (SQ.z0 + SQ.z1) / 2;
   const colliders: StaticCollider[] = [];
+  let handedOff = false;
+  try {
   const r = (k: number, salt: number) => hash01(at.seed * 7919 + k, salt);
 
   // The base, out to the fog, round the square.
@@ -653,7 +655,11 @@ export function* streetOsmSteps(s: Section, physics: Physics, file: StreetFile, 
     windows.position.set(ox, 0, oz);
     s.extras.add(windows);
   }
+  handedOff = true;
   return { colliders, windows };
+  } finally {
+    if (!handedOff) for (const c of colliders) physics.remove(c);
+  }
 }
 
 /** A sign with each street's name within reach: on the wall of a house along it, or else on a post by the kerb. */

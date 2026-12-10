@@ -33,6 +33,10 @@ interface Scene {
   travel?: number;
   /** How long to time it, instead of the default. */
   seconds?: number;
+  /** Live actions triggered at `atS` seconds into the measurement (for catching transition hitches like era switches). */
+  during?: Array<{ atS: number; run: string }>;
+  /** Restores clean state after the scene finishes so nothing bleeds into the next scene. */
+  cleanup?: string;
 }
 
 export const SCENES: Scene[] = [
@@ -51,6 +55,19 @@ export const SCENES: Scene[] = [
   // The commuter trains: an open platform under its roof and the overhead line, and out toward Södertälje at their speed.
   { name: 'Sollentuna, commuter platform', set: "__us.goto(__us.world.stations.findIndex((s) => s.name === 'Sollentuna'))" },
   { name: 'Riding the commuter train to Södertälje', set: "__us.goto(__us.world.stations.findIndex((s) => s.name === 'Stuvsta'))", travel: 33 },
+  // Live 1975 time-machine switch (X60 <-> X1 relayout + retro stock) caught in flight.
+  {
+    name: 'Sollentuna, 1975 time machine',
+    set: "__us.goto(__us.world.stations.findIndex((s) => s.name === 'Sollentuna'))",
+    during: [{ atS: 1.2, run: "__us.era.set('1975', false)" }, { atS: 3.8, run: "__us.era.set('now', false)" }],
+    cleanup: "__us.era.set('now', false)",
+  },
+  // Power cut with dynamic torch shaders and beams in a busy station.
+  { name: 'T-Centralen, power cut', set: '__us.goto(1); __us.powerCut(0, 150)', cleanup: '__us.clearPowerCut()' },
+  // Open-air snow shader and falling snow particles over water.
+  { name: 'Gamla stan, snow', set: "__us.goto(31); __us.setWeather('snow')", cleanup: "__us.setWeather('clear')" },
+  // Driving mode from the cab.
+  { name: 'Driving a train', set: '__us.drive()', cleanup: '__us.stopDriving()' },
 ];
 
 interface Profile {
@@ -66,13 +83,13 @@ export const PROFILES: Record<string, Profile> = {
   device: { viewport: null, cpu: 1, device: true },
 };
 
-export interface Result { fps: number; p95: number; p99: number; slow: number; worst: number; hitches: number; pixelRatio: number; calls: number; triangles: number }
+export interface Result { fps: number; p95: number; p99: number; slow: number; worst: number; hitches: number; workP95: number; workWorst: number; pixelRatio: number; calls: number; triangles: number }
 /** What `--json` writes: per profile, per scene. */
 export type FpsReport = Record<string, Record<string, Result>>;
 
 /** Frame times over `seconds`, from the page's own requestAnimationFrame, and where the adaptive resolution ended up. */
-async function measure(page: Page, seconds: number, travel = 0): Promise<Result> {
-  return page.evaluate(async (seconds: number, travel: number) => {
+async function measure(page: Page, seconds: number, travel = 0, during: Array<{ atS: number; run: string }> = []): Promise<Result> {
+  return page.evaluate(async (seconds: number, travel: number, during: Array<{ atS: number; run: string }>) => {
     const deltas: number[] = [];
     const tasks: Array<{ start: number; ms: number; what: string }> = [];
     const w = window as unknown as { __tasks?: typeof tasks };
@@ -87,16 +104,32 @@ async function measure(page: Page, seconds: number, travel = 0): Promise<Result>
         }
       }).observe({ type: 'long-animation-frame', buffered: false });
     } catch { /* Not supported. */ }
+    const us = (window as unknown as {
+      __us: {
+        player: { feet: { x: number; y: number; clone(): { setX(x: number): { setY(y: number): unknown } } }; teleport(p: unknown): void };
+        renderer: { getPixelRatio(): number; info: { render: { calls: number; triangles: number } } };
+        workFrames?: (clear?: boolean) => number[];
+      };
+    }).__us;
+    us.workFrames?.(true);
     let last = performance.now();
+    const start = last;
     const end = last + seconds * 1000;
-    const player = (window as unknown as { __us: { player: { feet: { x: number; y: number; clone(): { setX(x: number): { setY(y: number): unknown } } }; teleport(p: unknown): void } } }).__us.player;
+    const player = us.player;
     // Travelling keeps the height it starts at, as from a train: left to the walker, the capsule dragged through walls
     // fell through the air or was pushed up an escalator, and the scene timed wherever that took it.
     const height = player.feet.y;
+    const pending = during.map((d) => ({ at: start + d.atS * 1000, run: d.run, done: false }));
     await new Promise<void>((done) => {
       const tick = (t: number) => {
         deltas.push(t - last);
         if (travel) player.teleport(player.feet.clone().setX(player.feet.x + (travel * (t - last)) / 1000).setY(height));
+        for (const step of pending) {
+          if (!step.done && t >= step.at) {
+            step.done = true;
+            new Function(step.run)();
+          }
+        }
         last = t;
         if (t < end) requestAnimationFrame(tick);
         else done();
@@ -104,7 +137,7 @@ async function measure(page: Page, seconds: number, travel = 0): Promise<Result>
       requestAnimationFrame(tick);
     });
     const sorted = [...deltas].sort((a, b) => a - b);
-    const us = (window as unknown as { __us: { renderer: { getPixelRatio(): number; info: { render: { calls: number; triangles: number } } } } }).__us;
+    const work = [...(us.workFrames?.(true) ?? [])].sort((a, b) => a - b);
     return {
       fps: Math.round((1000 * deltas.length) / deltas.reduce((a, b) => a + b, 0)),
       p95: Math.round(sorted[Math.floor(sorted.length * 0.95)] * 10) / 10,
@@ -112,11 +145,13 @@ async function measure(page: Page, seconds: number, travel = 0): Promise<Result>
       slow: Math.round((100 * deltas.filter((d) => d > 20).length) / deltas.length),
       worst: Math.round(sorted[sorted.length - 1]),
       hitches: deltas.filter((d) => d > 50).length,
+      workP95: work.length ? Math.round(work[Math.floor(work.length * 0.95)] * 10) / 10 : 0,
+      workWorst: work.length ? Math.round(work[work.length - 1] * 10) / 10 : 0,
       pixelRatio: Math.round(us.renderer.getPixelRatio() * 100) / 100,
       calls: us.renderer.info.render.calls,
       triangles: us.renderer.info.render.triangles,
     };
-  }, seconds, travel);
+  }, seconds, travel, during);
 }
 
 /** Runs an adb command and returns what it printed; throws with adb's own words when it fails. */
@@ -194,7 +229,7 @@ async function run(name: string, p: Profile, report: FpsReport): Promise<void> {
     await page.evaluate('window.__fpsBase = Math.floor(__us.time / 60) * 60');
     const size = p.viewport ? `${p.viewport.width}x${p.viewport.height} @${p.viewport.deviceScaleFactor}x, CPU ${p.cpu}x slower` : (await page.evaluate('`${innerWidth}x${innerHeight} @${devicePixelRatio}x, ` + navigator.userAgent.match(/Android[^;)]*/)?.[0]')) as string;
     console.log(`\n${name} (${size})`);
-    console.log('scene'.padEnd(30), 'fps', '  p95 ms', '  p99 ms', ' >20ms', ' worst', ' >50ms', ' pixels', ' calls', ' triangles');
+    console.log('scene'.padEnd(32), 'fps', '  p95 ms', '  p99 ms', ' >20ms', ' worst', ' >50ms', ' work95', ' workMax', ' pixels', ' calls', ' triangles');
     const results: Record<string, Result> = {};
     for (const scene of SCENES) {
       if (SCENES_WANTED.length && !SCENES_WANTED.some((s) => scene.name.toLowerCase().includes(s))) continue;
@@ -206,23 +241,25 @@ async function run(name: string, p: Profile, report: FpsReport): Promise<void> {
       // Aboard, the warm-up below lasts as long as the builds take, and the train runs on meanwhile: note the moment of
       // boarding, to go back to it before timing, so the minute always covers the same stretch of line.
       if (aboard) await page.evaluate('window.__fpsAboard = __us.time');
-      // Time to build what lies near, and for the resolution to settle: at least four seconds, and on until nothing is
-      // left to build within reach, so a scene is timed as a player finds it, whichever scene ran before (on a slow
-      // phone the builds around a far station take longer than that).
+      // Time to build what lies near (including async OSM/street fetches), finish idle retro prewarming, and let resolution settle.
       await new Promise((r) => setTimeout(r, 4000));
-      await page.waitForFunction('!__us.world.building && !__us.world.paused.length', { timeout: 30_000, polling: 250 }).catch(() => {});
+      await page.waitForFunction('!__us.world.hasPendingBuild(__us.player.feet.x) && __us.retroReady', { timeout: 30_000, polling: 250 }).catch(() => {});
       // The warm-up's slow frames may have lowered the resolution: each scene starts at full, so where it ends up is its own.
       await page.evaluate('__us.resetResolution?.()');
       await new Promise((r) => setTimeout(r, 1000));
       await page.evaluate(aboard ? '__us.jump(__fpsAboard)' : '__us.time = __fpsBase + 30');
       await page.evaluate('__us.slowFrames(true)');
-      const r = await measure(page, scene.seconds ?? (scene.travel ? SECONDS * 2 : SECONDS), scene.travel);
+      const r = await measure(page, scene.seconds ?? (scene.travel ? SECONDS * 2 : SECONDS), scene.travel, scene.during);
       results[scene.name] = r;
       const tasks = (await page.evaluate('window.__tasks ?? []')) as Array<{ ms: number; what: string }>;
       if (process.argv.includes('--why')) for (const t of tasks) console.log('    long frame', t.ms, 'ms:', t.what);
       const slow = (await page.evaluate('__us.slowFrames(true)')) as Array<{ ms: number; parts: Record<string, number>; where: string }>;
-      if (process.argv.includes('--why')) for (const f of slow.filter((f) => f.ms > 50)) console.log('   ', f.ms, 'ms', f.where, JSON.stringify(f.parts));
-      console.log(scene.name.padEnd(30), String(r.fps).padStart(3), String(r.p95).padStart(8), String(r.p99).padStart(8), `${r.slow}%`.padStart(6), String(r.worst).padStart(6), String(r.hitches).padStart(6), String(r.pixelRatio).padStart(7), String(r.calls).padStart(6), String(r.triangles).padStart(10));
+      if (process.argv.includes('--why')) for (const f of slow.filter((f) => f.ms > 40)) console.log('   ', f.ms, 'ms', f.where, JSON.stringify(f.parts));
+      if (scene.cleanup) {
+        await page.evaluate(scene.cleanup);
+        if (scene.cleanup.includes('stopDriving')) await new Promise((r) => setTimeout(r, 1200));
+      }
+      console.log(scene.name.padEnd(32), String(r.fps).padStart(3), String(r.p95).padStart(8), String(r.p99).padStart(8), `${r.slow}%`.padStart(6), String(r.worst).padStart(6), String(r.hitches).padStart(6), String(r.workP95).padStart(7), String(r.workWorst).padStart(8), String(r.pixelRatio).padStart(7), String(r.calls).padStart(6), String(r.triangles).padStart(10));
     }
     report[name] = results;
     if (device) await page.close();

@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
-import type { InstancedMesh, Mesh } from 'three';
+import type { InstancedMesh, Mesh, Points } from 'three';
+import { combineRetry, judgeFps, LIMITS, type Baseline } from '../scripts/check';
+import type { Result } from '../scripts/fps';
+import { era } from '../src/game/era';
 import { figureMesh } from '../src/game/figures';
 import { MeshBuilder } from '../src/game/gfx/builder';
 import { rgb } from '../src/game/gfx/color';
@@ -10,10 +13,13 @@ import { Operations } from '../src/game/operations';
 import { loadRapier, Physics } from '../src/game/physics';
 import { aisleCenter, L, NOSE, seatBays, trainModel, W, WIN_HI, WIN_LO, X1_SCREEN } from '../src/game/trainModel';
 import { buildBridge } from '../src/game/world/city';
+import { buildClutter } from '../src/game/world/clutter';
 import { escalatorSteps } from '../src/game/world/escalator';
+import { openTrackSteps } from '../src/game/world/outdoor';
 import { Section } from '../src/game/world/section';
 import { archProfile, extrudeRock } from '../src/game/world/shapes';
 import { buildStation } from '../src/game/world/station';
+import { streetOsmSteps, type StreetFile } from '../src/game/world/streetOsm';
 
 function triCount(mesh: { geometry: { index: { count: number } | null; getAttribute(name: string): { count: number } } }): number {
   return (mesh.geometry.index ? mesh.geometry.index.count : mesh.geometry.getAttribute('position').count) / 3;
@@ -124,7 +130,7 @@ async function withCanvasStub<T>(fn: () => T | Promise<T>): Promise<T> {
 
 test('train models stay within exterior, interior and glass triangle budgets', async () => {
   await withCanvasStub(() => {
-    for (const variant of ['c20', 'c30', 'x60', 'x1'] as const) {
+    for (const variant of ['c20', 'c30', 'x60', 'x1', 'retro', 'retro30', 'silver'] as const) {
       const model = trainModel(variant);
       const extTris = (model.exterior.index ? model.exterior.index.count : model.exterior.getAttribute('position').count) / 3;
       const glassTris = (model.glass.index ? model.glass.index.count : model.glass.getAttribute('position').count) / 3;
@@ -358,4 +364,151 @@ test('dry-pass station build allocates zero meshes and full underground station 
     if (prev === undefined) delete (globalThis as { document?: unknown }).document;
     else (globalThis as { document?: unknown }).document = prev;
   }
+});
+
+test('trains, cabin props, headlights and crowd phone glows share geometries and leak zero Rapier colliders across era switches', async () => {
+  await withCanvasStub(async () => {
+    const { Train } = await import('../src/game/train');
+    const { Crowd } = await import('../src/game/crowd');
+    const { CabinLife } = await import('../src/game/cabin');
+    const { aimLamps, headlightBeam } = await import('../src/game/headlights');
+    const physics = new Physics(await loadRapier());
+    const trains = [
+      new Train(physics, 1, 'x60', true, true),
+      new Train(physics, 2, 'x60', true, true),
+      new Train(physics, 3, 'c20', true, true),
+      new Train(physics, 4, 'c30', true, true),
+    ];
+    const cabin = new CabinLife(trains);
+    const crowd = new Crowd([0], trains);
+
+    // Cabin props share their 4 static geometries across all trains instead of allocating per train.
+    const aboardGeos = new Set<unknown>();
+    for (const t of trains) t.aboard.traverse((o) => { if ((o as Mesh).isMesh) aboardGeos.add((o as Mesh).geometry); });
+    expect(aboardGeos.size).toBeLessThanOrEqual(5);
+
+    // Headlight flare geometries are shared across trains and swapped without mutating per-train buffers.
+    const beamA = headlightBeam(L + NOSE, 1.73, 0.83);
+    const beamB = headlightBeam(L + NOSE, 1.73, 0.83);
+    const flaresOf = (g: ReturnType<typeof headlightBeam>) => (g.children.find((c) => (c as Points).isPoints) as Points).geometry;
+    expect(flaresOf(beamA)).toBe(flaresOf(beamB));
+    aimLamps(beamA, 1.52, 1.1);
+    aimLamps(beamB, 1.52, 1.1);
+    expect(flaresOf(beamA)).toBe(flaresOf(beamB));
+
+    // Phone glows share one geometry per seating style across era switches.
+    const phonesOf = (t: InstanceType<typeof Train>) => (t.group.children.find((c) => c.name === 'phone-glow') as Points).geometry;
+    expect(phonesOf(trains[0])).toBe(phonesOf(trains[1]));
+
+    const collidersBefore = physics.world.colliders.len();
+    for (let k = 0; k < 10; k++) {
+      for (const t of trains) t.setLook('retro');
+      crowd.setSeating();
+      cabin.setSeating();
+      expect(phonesOf(trains[0])).toBe(phonesOf(trains[1]));
+      for (const t of trains) t.setLook('c20');
+      crowd.setSeating();
+      cabin.setSeating();
+      expect(phonesOf(trains[0])).toBe(phonesOf(trains[1]));
+    }
+    expect(physics.world.colliders.len()).toBe(collidersBefore);
+  });
+});
+
+test('aborting streetOsmSteps mid-generator removes all Rapier colliders it already created', async () => {
+  await withCanvasStub(async () => {
+    const physics = new Physics(await loadRapier());
+    const file: StreetFile = {
+      entrance: null,
+      urban: true,
+      names: [],
+      trees: [],
+      buildings: [[120, null, 0, 0, 0, 100, 0, 100, 100, 0, 100]],
+      roads: [],
+      areas: [],
+    };
+    const gen = streetOsmSteps(new Section('abort-street', rgb(0x4a4a4a), false, true), physics, file, {
+      y: 0, ox: 0, oz: 0, turn: 0, square: { x0: 40, x1: 50, z0: 40, z1: 50 }, clear: [], walk: { x0: -30, x1: 30, z0: -30, z1: 30 }, inflate: 0, seed: 1,
+    });
+    // Advance until buildings have created colliders, then abort before completion (as World.evict does).
+    while (physics.world.colliders.len() === 0) {
+      if (gen.next().done) break;
+    }
+    expect(physics.world.colliders.len()).toBeGreaterThan(0);
+    gen.return(undefined as never);
+    expect(physics.world.colliders.len()).toBe(0);
+  });
+});
+
+test('open-air track streaming yields across long stretches and open-air clutter skips poster redraws on era switches', async () => {
+  // Stub 2D canvas for facadeTexture() and poster/notice drawing.
+  let fillRects = 0;
+  const noop = () => {};
+  const ctx = new Proxy({ font: '', fillStyle: '', strokeStyle: '', textAlign: 'left', textBaseline: 'alphabetic', lineWidth: 1, globalAlpha: 1 } as Record<string, unknown>, {
+    get(target, prop: string) {
+      if (prop in target) return target[prop];
+      if (prop === 'fillRect') return () => { fillRects++; };
+      if (prop === 'measureText') return () => ({ width: 20 });
+      if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop: noop });
+      return noop;
+    },
+    set(target, prop: string, val) { target[prop] = val; return true; },
+  });
+  const prev = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+  const prevEra = era.get();
+  try {
+    const s = new Section('open-yield', rgb(0x4a4a4a), false, true);
+    const steps = openTrackSteps(s, new Physics(), 0, 700, 1);
+    let yields = 0;
+    while (!steps.next().done) yields++;
+    // A 700 m open stretch must split into many frame slices so it never stalls a phone frame.
+    expect(yields).toBeGreaterThanOrEqual(6);
+
+    // An open-air station without posters must not redraw poster slots when the era changes.
+    const clutter = buildClutter(new Section('open-clutter', rgb(0x4a4a4a), false, true), {
+      index: 12, cx: 0, exitDir: 1, benches: [], pillars: [], hallX: (a) => a, hallY: 0, hallHalfW: 6, posters: false,
+    });
+    const epoch = Date.UTC(2026, 8, 23, 8, 5) / 1000;
+    clutter.setDay(epoch, false);
+    const afterFirst = fillRects;
+    era.set(prevEra === '1975' ? 'now' : '1975', false);
+    clutter.setDay(epoch, false);
+    expect(fillRects).toBe(afterFirst);
+  } finally {
+    era.set(prevEra, false);
+    if (prev === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document?: unknown }).document = prev;
+  }
+});
+
+test('perf gate catches vsync-masked CPU regressions, p99 spikes and dual-failure retries', () => {
+  const baseResult: Result = { fps: 60, p95: 16.7, p99: 16.8, slow: 0, worst: 17, hitches: 0, workP95: 4.0, workWorst: 7.0, pixelRatio: 1.5, calls: 70, triangles: 120_000 };
+  const baseline: Baseline = { at: '2026-12-09T00:00:00Z', commit: 'test', fps: { phone: { Scene: baseResult } } };
+
+  // Healthy run passes cleanly.
+  expect(judgeFps('phone', 'Scene', baseResult, baseline).size).toBe(0);
+
+  // CPU regression masked by 60 Hz vsync (still 60 fps, 16.8 ms p99) is caught by workP95 drift.
+  const cpuSlide = judgeFps('phone', 'Scene', { ...baseResult, workP95: 9.5 }, baseline);
+  expect(cpuSlide.has('workP95 was')).toBe(true);
+
+  // Tail-frame p99 regression is caught against both floor and baseline.
+  const p99Slide = judgeFps('phone', 'Scene', { ...baseResult, p99: LIMITS.fps.phone.p99 + 1 }, baseline);
+  expect(p99Slide.has('p99')).toBe(true);
+  expect(p99Slide.has('p99 was')).toBe(true);
+
+  // A hitch or slow worst frame on phone is never tolerated.
+  expect(judgeFps('phone', 'Scene', { ...baseResult, worst: 55, hitches: 1 }, baseline).has('hitches')).toBe(true);
+
+  // Draw-call and triangle drift are caught tightly.
+  expect(judgeFps('phone', 'Scene', { ...baseResult, calls: 85 }, baseline).has('calls')).toBe(true);
+  expect(judgeFps('phone', 'Scene', { ...baseResult, triangles: 135_000 }, baseline).has('triangles')).toBe(true);
+
+  // Retry logic: clean second run clears a lone transient hitch, but two failed runs NEVER pass even on different checks.
+  const missWorst = new Map([['worst', 'worst frame 80 ms, ceiling 45']]);
+  const missSlow = new Map([['slow', '6% of frames over 20 ms, at most 3%']]);
+  expect(combineRetry(missWorst, new Map())).toEqual([]);
+  expect(combineRetry(missWorst, missSlow)).toEqual(['6% of frames over 20 ms, at most 3%']);
+  expect(combineRetry(missWorst, missWorst)).toEqual(['worst frame 80 ms, ceiling 45']);
 });

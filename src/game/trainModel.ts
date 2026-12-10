@@ -1511,6 +1511,26 @@ export interface TrainModel {
 }
 
 const models = new Map<TrainVariant, TrainModel>();
+const building = new Map<TrainVariant, Generator<void, TrainModel>>();
+
+function modelKey(variant: TrainVariant): TrainVariant {
+  return variant === 'cab' ? 'c20' : variant;
+}
+
+/** Whether `variant`'s shared model is already built and cached. */
+export function hasTrainModel(variant: TrainVariant): boolean {
+  return models.has(modelKey(variant));
+}
+
+function modelGenerator(variant: TrainVariant): Generator<void, TrainModel> {
+  const key = modelKey(variant);
+  let gen = building.get(key);
+  if (!gen) {
+    gen = trainModelSteps(key);
+    building.set(key, gen);
+  }
+  return gen;
+}
 
 /**
  * Built once per variant. Each variant's interior has its own materials, so
@@ -1518,20 +1538,34 @@ const models = new Map<TrainVariant, TrainModel>();
  * exterior materials (see `variantMaterials`), so it shares the C20 model.
  */
 export function trainModel(variant: TrainVariant = 'c20'): TrainModel {
-  const steps = trainModelSteps(variant);
+  const key = modelKey(variant);
+  const ready = models.get(key);
+  if (ready) return ready;
+  const steps = modelGenerator(key);
   let result = steps.next();
   while (!result.done) result = steps.next();
+  building.delete(key);
   return result.value;
+}
+
+/** Advances building `variant` for at most `budgetMs` milliseconds; returns true once it is cached. */
+export function stepTrainModel(variant: TrainVariant, budgetMs: number): boolean {
+  const key = modelKey(variant);
+  if (models.has(key)) return true;
+  const steps = modelGenerator(key);
+  const until = performance.now() + budgetMs;
+  do {
+    if (steps.next().done) {
+      building.delete(key);
+      return true;
+    }
+  } while (performance.now() < until);
+  return false;
 }
 
 /** Prepares the shared model behind the loading screen without one long construction task. */
 export async function loadTrainModel(variant: TrainVariant): Promise<void> {
-  let started = performance.now();
-  for (const _ of trainModelSteps(variant)) {
-    if (performance.now() - started < LOADING_SLICE_MS) continue;
-    await nextFrame();
-    started = performance.now();
-  }
+  while (!stepTrainModel(variant, LOADING_SLICE_MS)) await nextFrame();
 }
 
 function* trainModelSteps(variant: TrainVariant): Generator<void, TrainModel> {

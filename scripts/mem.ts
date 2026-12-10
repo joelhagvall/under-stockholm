@@ -28,8 +28,8 @@ const SCENE = arg('scene', '');
 const JSON_OUT = arg('json', '');
 if (!Number.isSafeInteger(ROUNDS) || ROUNDS < 1) throw new Error('--rounds must be a positive integer');
 
-/** How much may grow over all measured rounds before it counts as a leak. */
-const MARGIN = { heapMB: 10, blinkMB: 10, canvases: 6, nodes: 80, listeners: 30 };
+/** How much may grow over all measured rounds before it counts as a leak. World colliders (excluding lazy one-time train colliders) must not grow at all. */
+const MARGIN = { heapMB: 8, blinkMB: 6, canvases: 6, nodes: 50, listeners: 20, colliders: 0 };
 
 interface Scenario {
   name: string;
@@ -56,8 +56,17 @@ const SCENARIOS: Scenario[] = [
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', key: 'k' })); await wait(1200);
       await step(2, 15); __us.goto(0); await settle();`,
   },
+  // Commuter X60 <-> X1 era switching: tears down and rebuilds Rapier colliders, doors, signs and props.
+  {
+    name: 'Commuter 1975 era switch',
+    round: `const i = __us.world.stations.findIndex((s) => s.name === 'Sollentuna');
+      __us.goto(i); await settle();
+      __us.era.set('1975', false); await step(2, 15);
+      __us.era.set('now', false); await step(2, 15);`,
+  },
 ];
-const scenarios = SCENARIOS.filter((scenario) => !SCENE || scenario.name.toLowerCase().includes(SCENE.toLowerCase()));
+const wanted = SCENE.toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+const scenarios = SCENARIOS.filter((scenario) => !wanted.length || wanted.some((w) => scenario.name.toLowerCase().includes(w)));
 if (!scenarios.length) throw new Error(`No leak scenario matches "${SCENE}"`);
 
 /** Hooks three.js and the canvases in the page, so what is uploaded, freed and still alive can be counted. */
@@ -105,7 +114,7 @@ const ORPHANS = `(() => {
   return { geometries: g.length, textures: t.length, sample: [...g, ...t].slice(0, 5).map(where) };
 })()`;
 
-interface Sample { heapMB: number; blinkMB: number; canvases: number; nodes: number; listeners: number }
+interface Sample { heapMB: number; blinkMB: number; canvases: number; nodes: number; listeners: number; colliders: number }
 /** What `--json` writes: per scenario, how much each count grew over the measured rounds, and what was left on the GPU. */
 export type MemReport = Record<string, Sample & { orphans: number; leak: boolean }>;
 const report: MemReport = {};
@@ -117,8 +126,11 @@ async function sample(page: Page, cdp: CDPSession): Promise<Sample> {
   await cdp.send('HeapProfiler.collectGarbage');
   const heap = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number; embedderHeapUsedSize?: number };
   const dom = (await cdp.send('Memory.getDOMCounters')) as { nodes: number; jsEventListeners: number };
-  const canvases = (await page.evaluate('window.__canvases.filter((r) => r.deref()).length')) as number;
-  return { heapMB: heap.usedSize / 1e6, blinkMB: (heap.embedderHeapUsedSize ?? 0) / 1e6, canvases, nodes: dom.nodes, listeners: dom.jsEventListeners };
+  const [canvases, colliders] = (await page.evaluate(`(() => {
+    const trainCols = __us.services.reduce((n, s) => n + s.train.colliders.length, 0);
+    return [window.__canvases.filter((r) => r.deref()).length, __us.physics.world.colliders.len() - trainCols];
+  })()`)) as [number, number];
+  return { heapMB: heap.usedSize / 1e6, blinkMB: (heap.embedderHeapUsedSize ?? 0) / 1e6, canvases, nodes: dom.nodes, listeners: dom.jsEventListeners, colliders };
 }
 
 async function start(page: Page): Promise<void> {
@@ -168,6 +180,8 @@ async function start(page: Page): Promise<void> {
     };
   `);
   await page.evaluate(TRACK);
+  // Let idle retro prewarm finish before warm-up so its shared models are never mistaken for mid-run uploads.
+  await page.evaluate('(async () => { let n = 0; while (!__us.retroReady && n++ < 200) await step(1 / 15, 15); })()');
 }
 
 const browser = await puppeteer.launch({
@@ -180,7 +194,7 @@ const browser = await puppeteer.launch({
 const VIEWPORT = SOFTWARE_GL ? { width: 320, height: 180 } : { width: 1280, height: 720 };
 let failed = false;
 try {
-  console.log('scenario'.padEnd(26), 'heap MB', '   blink MB', '  canvases', '   nodes', ' listeners', '  GPU left over');
+  console.log('scenario'.padEnd(26), 'heap MB', '   blink MB', '  canvases', '   nodes', ' listeners', ' colliders', '  GPU left over');
   for (const scenario of scenarios) {
     // A fresh page per scenario, so one's leftovers never count against the next.
     const page = await browser.newPage();
@@ -226,10 +240,11 @@ try {
       grew('canvases') > MARGIN.canvases && 'canvases',
       grew('nodes') > MARGIN.nodes && 'DOM nodes',
       grew('listeners') > MARGIN.listeners && 'event listeners',
+      grew('colliders') > MARGIN.colliders && 'Rapier colliders',
     ].filter(Boolean);
     const change = (k: keyof Sample, digits = 0) => `${before[k].toFixed(digits)}→${after[k].toFixed(digits)}`;
-    console.log(scenario.name.padEnd(26), change('heapMB').padStart(9), change('blinkMB').padStart(11), change('canvases').padStart(11), change('nodes').padStart(9), change('listeners').padStart(10), `  ${orphans.geometries} geo, ${orphans.textures} tex`);
-    report[scenario.name] = { heapMB: grew('heapMB'), blinkMB: grew('blinkMB'), canvases: grew('canvases'), nodes: grew('nodes'), listeners: grew('listeners'), orphans: orphans.geometries + orphans.textures, leak: bad.length > 0 };
+    console.log(scenario.name.padEnd(26), change('heapMB').padStart(9), change('blinkMB').padStart(11), change('canvases').padStart(11), change('nodes').padStart(9), change('listeners').padStart(10), change('colliders').padStart(10), `  ${orphans.geometries} geo, ${orphans.textures} tex`);
+    report[scenario.name] = { heapMB: grew('heapMB'), blinkMB: grew('blinkMB'), canvases: grew('canvases'), nodes: grew('nodes'), listeners: grew('listeners'), colliders: grew('colliders'), orphans: orphans.geometries + orphans.textures, leak: bad.length > 0 };
     if (bad.length) {
       failed = true;
       console.log(`  LEAK over ${ROUNDS} rounds: ${bad.join(', ')}${orphans.sample.length ? ` (left over: ${orphans.sample.join(', ')})` : ''}`);
