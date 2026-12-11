@@ -10,6 +10,7 @@ import { escalatorHeight, escalatorRun } from '../escalatorMotion';
 import { foldedPhysics, shiftZ } from './shifted';
 import { buildWalkway, WALKWAY, walkwayZones, type WalkwayEnd } from './walkway';
 import { FLAT, OPEN, openGround, type Clearing, type Ground } from './outdoor';
+import { buildTramStop, tramClearing } from './tram';
 import type { OsmPatch } from './osm';
 import { buildCity, cityAnchors, cityHouse, railings } from './city';
 import type { BoxFace, MeshBuilder, Paint } from '../gfx/builder';
@@ -861,7 +862,9 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
     yield;
     buildCity(s, xa, xb, halfW, cityAnchors(net));
   } else if (outdoor) {
-    openGround(s, physics, xa, xb, index * 17 + 5, true, osm ? [osm] : [], squares, ground, twin ? halfW : OPEN.fenceZ);
+    // A light rail stop beside the tracks takes the ground on its side (`tram.ts`).
+    const tram = def.canopy?.tram;
+    openGround(s, physics, xa, xb, index * 17 + 5, true, osm ? [osm] : [], tram ? [...squares, tramClearing(tram, xa, xb)] : squares, ground, twin ? halfW : OPEN.fenceZ);
     if (def.canopy?.cutting) buildCutting(s, physics, def.canopy.cutting, xa, xb, squares);
     if (viaduct) {
       // Open over the escalators down through the island, and no pier where a hall stands under the deck.
@@ -1040,7 +1043,10 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
     }
     // Elsewhere the station's own roof, over as much of the platform as the real one covers (`canopy.ts`), or a deck
     // over it all.
-    else if (def.canopy?.deck !== undefined) buildDeck(s, physics, def.canopy, xa, xb, halfW, islands, free, lampColor);
+    else if (def.canopy?.deck !== undefined) {
+      buildDeck(s, physics, def.canopy, xa, xb, halfW, islands, free, lampColor);
+      if (def.canopy.tram) buildTramStop(s, physics, def.canopy.tram, cx, xa, xb, def.canopy.deck, lampColor);
+    }
     else for (const zi of islands) {
       if (zi === islands[0] && def.canopy?.globe) buildGlobe(s, cx, def.canopy.globe);
       buildCanopy(s, physics, def.canopy, zi, cx, roofSpans, free);

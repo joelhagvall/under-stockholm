@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { announcementAt, AnnouncementTracker, ARRIVAL_LEAD, NEXT_STOP_PLATFORM_LEAD, T_CENTRALEN_PLATFORM_LEAD } from '../src/game/announcements';
-import { ARRIVAL_PAUSE, RECORDED_ANNOUNCEMENTS, WARNING_PAUSE } from '../src/game/announcementSignal';
+import { announcementAt, AnnouncementTracker, ARRIVAL_LEAD, ARRIVAL_PAUSE, NEXT_STOP_PLATFORM_LEAD, T_CENTRALEN_PLATFORM_LEAD, WARNING_PAUSE } from '../src/game/announcements';
 import { BLUE_LINE, NETWORK, serviceDestination, isLineTerminal, routeTimetables } from '../src/game/line';
 import { PLATFORM_HALF_L, TRAIN_HALF_L } from '../src/game/layout';
 import { DEPARTURE_HOLD, DOOR_SLIDE, DOOR_WARNING } from '../src/game/timetable';
@@ -32,7 +31,6 @@ test('onboard announcements follow only the occupied train and its current phase
   expect(announcementAt(NETWORK, [other, service(platformEntry(stop) - 2)], aboard)?.text).toContain('Nästa: T-Centralen.');
   const event = announcementAt(NETWORK, [service(arrival + 1), other], aboard);
   expect(event?.text).toBe('T-Centralen.');
-  expect(event?.recording).toBe('tCentralenArrival');
   expect(event?.startAllowed).toBe(false);
   const closing = arrival + timetable.stopDuration(stop) - DEPARTURE_HOLD - DOOR_WARNING - DOOR_SLIDE + 0.01;
   expect(announcementAt(NETWORK, [service(closing)], aboard)).toBeNull();
@@ -88,7 +86,7 @@ function platformEntry(stopIndex: number): number {
   return after;
 }
 
-test('T-Centralen starts three seconds before entry, continues transfer and warning while rolling in, and ends on its recorded name', () => {
+test('T-Centralen starts three seconds before entry, continues transfer and warning while rolling in, and ends on its name', () => {
   for (const track of [1, 2] as const) {
     const k = timetable.stopIndex(1, track);
     const due = timetable.arrival(k);
@@ -98,7 +96,6 @@ test('T-Centralen starts three seconds before entry, continues transfer and warn
       expect(announcementAt(NETWORK, [service(t)], aboard)).toBeNull();
     }
     const next = announcementAt(NETWORK, [service(entry - T_CENTRALEN_PLATFORM_LEAD + 0.01)], aboard)!;
-    expect(next.recording).toBe('tCentralenApproach');
     expect(next.text).toContain('Nästa: T-Centralen.');
     expect(next.text).toContain(BLUE_LINE.stations[1].transfer!);
     expect(next.alightingWarning).toBe(true);
@@ -112,7 +109,6 @@ test('T-Centralen starts three seconds before entry, continues transfer and warn
     }
     const stopped = announcementAt(NETWORK, [service(due + 1)], aboard)!;
     expect(events).toEqual([next.key, stopped.key]);
-    expect(stopped.recording).toBe('tCentralenArrival');
     expect(stopped.startAllowed).toBe(false);
   }
 });
@@ -131,7 +127,6 @@ test('Kungsträdgården and the branch terminals end the line', () => {
     expect(stopped.key).toBe(rolling.key);
     expect(stopped.startAllowed).toBe(false);
   }
-  expect(announcementAt(NETWORK, [service(timetable.arrival(timetable.stopIndex(akalla, 1)) - 0.5)], aboard)?.recording).toBe('akallaTerminalArrival');
 });
 
 test('the Hjulsta route calls at its own branch and ends at Hjulsta', () => {
@@ -142,12 +137,9 @@ test('the Hjulsta route calls at its own branch and ends at Hjulsta', () => {
   const due = tt.arrival(k);
   const event = announcementAt(NETWORK, [service(due + 1, 7, tt)], aboard)!;
   expect(event.caption).toContain('Hjulsta');
-  expect(event.recording).toBe('hjulstaTerminalArrival');
   expect(tt.stateAt(due + 1).x).toBeCloseTo(tt.stationX[hjulsta]);
-  // Solna strand has no recording and falls back to speech.
   const strand = BLUE_LINE.stations.findIndex((s) => s.name === 'Solna strand');
   const arrival = announcementAt(NETWORK, [service(tt.arrival(tt.stopIndex(strand, 1)) + 1, 7, tt)], aboard)!;
-  expect(arrival.recording).toBeUndefined();
   expect(arrival.text).toContain('Solna strand.');
 });
 
@@ -207,25 +199,6 @@ test('service destinations use the real blue-line branches consistently in both 
   }
   expect(isLineTerminal(NETWORK, 3, 1)).toBe(false);
   expect(isLineTerminal(NETWORK, 0, 2)).toBe(true);
-});
-
-test('every station selects original recordings and terminal clips follow the direction', () => {
-  for (const track of [1, 2] as const) {
-    for (const station of timetable.route) {
-      const k = timetable.stopIndex(station, track);
-      const entry = platformEntry(k);
-      const next = announcementAt(NETWORK, [service(entry - 1)], aboard)!;
-      const rolling = announcementAt(NETWORK, [service(timetable.arrival(k) - 0.5)], aboard)!;
-      expect(next.recording).toBeDefined();
-      expect(rolling.recording).toBeDefined();
-      if (station === 0) {
-        expect(next.recording).toBe(track === 2 ? 'kungstradgardenTerminalApproach' : 'kungstradgardenApproach');
-        expect(rolling.recording).toBe(track === 2 ? 'kungstradgardenTerminalArrival' : 'kungstradgardenArrival');
-      }
-      if (station === 3) expect(rolling.recording).toBe('fridhemsplanArrival');
-      if (station === 5) expect(rolling.recording).toBe('vastraskogenArrival');
-    }
-  }
 });
 
 test('every next-station notice starts at the platform approach, not earlier in the tunnel', () => {
@@ -312,34 +285,16 @@ test('traffic information is read out between stations, once per train, and neve
   expect(tracker.update(announcementAt(NETWORK, [service(start + 1)], aboard, disruption)).event).toBeNull();
 });
 
-test('every station call ends on a recorded name, never the browser voice', () => {
-  for (const tt of routes) {
-    for (const [k, stop] of tt.stops.entries()) {
-      if (stop.kind !== 'station' || BLUE_LINE.stations[stop.station].name === 'Solna strand') continue;
-      const events: Array<string | undefined> = [];
-      const tracker = new AnnouncementTracker();
-      for (let t = tt.arrival(k) - 40; t < tt.arrival(k) + 5; t += 0.25) {
-        const notice = tracker.update(announcementAt(NETWORK, [service(t, 7, tt)], aboard));
-        // This stop's own calls; the turnback notice after a terminal is not a station call.
-        if (notice.changed && notice.event && /:(next|arrival)$/.test(notice.event.key) && notice.event.key.includes(`:${k}:`)) events.push(notice.event.recording);
-      }
-      expect(events.length).toBeGreaterThan(0);
-      expect(events.every(Boolean)).toBe(true);
-      expect(events.at(-1)).toMatch(/Arrival$/);
-    }
-  }
-});
-
 test('at every station the name comes as the train stops, well clear of the approach and warning', () => {
   for (const tt of routes) {
     for (const [k, stop] of tt.stops.entries()) {
       if (stop.kind !== 'station') continue;
       const due = tt.arrival(k);
       const tracker = new AnnouncementTracker();
-      const starts: Record<string, { at: number; recording?: string }> = {};
+      const starts: Record<string, { at: number }> = {};
       for (let t = due - 40; t < due + 5; t += 0.05) {
         const notice = tracker.update(announcementAt(NETWORK, [service(t, 7, tt)], aboard));
-        if (notice.changed && notice.event?.key.includes(`:${k}:`)) starts[notice.event.key.split(':').pop()!] = { at: t, recording: notice.event.recording };
+        if (notice.changed && notice.event?.key.includes(`:${k}:`)) starts[notice.event.key.split(':').pop()!] = { at: t };
       }
       const { next, arrival } = starts;
       expect(next).toBeDefined();
@@ -347,9 +302,8 @@ test('at every station the name comes as the train stops, well clear of the appr
       // The name starts about a second before the train comes to rest, never earlier.
       expect(arrival.at).toBeGreaterThanOrEqual(due - ARRIVAL_LEAD - 0.1);
       expect(arrival.at).toBeLessThan(due);
-      // The approach (with its signal) and the warning are over, with at least the usual breath before the name.
-      const approach = next.recording ? RECORDED_ANNOUNCEMENTS[next.recording as keyof typeof RECORDED_ANNOUNCEMENTS].duration + 0.8 : 4;
-      expect(next.at + approach + WARNING_PAUSE + 4.35 + ARRIVAL_PAUSE).toBeLessThanOrEqual(arrival.at);
+      // The approach and the warning are over, with at least the usual breath before the name.
+      expect(next.at + 4 + WARNING_PAUSE + 4.35 + ARRIVAL_PAUSE).toBeLessThanOrEqual(arrival.at);
     }
   }
 });

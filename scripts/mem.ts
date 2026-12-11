@@ -128,7 +128,7 @@ async function sample(page: Page, cdp: CDPSession): Promise<Sample> {
   const dom = (await cdp.send('Memory.getDOMCounters')) as { nodes: number; jsEventListeners: number };
   const [canvases, colliders] = (await page.evaluate(`(() => {
     const trainCols = __us.services.reduce((n, s) => n + s.train.colliders.length, 0);
-    return [window.__canvases.filter((r) => r.deref()).length, __us.physics.world.colliders.len() - trainCols];
+    return [window.__canvases.filter((r) => r.deref()).length, __us.physics.colliderCount - trainCols];
   })()`)) as [number, number];
   return { heapMB: heap.usedSize / 1e6, blinkMB: (heap.embedderHeapUsedSize ?? 0) / 1e6, canvases, nodes: dom.nodes, listeners: dom.jsEventListeners, colliders };
 }
@@ -240,7 +240,7 @@ try {
       grew('canvases') > MARGIN.canvases && 'canvases',
       grew('nodes') > MARGIN.nodes && 'DOM nodes',
       grew('listeners') > MARGIN.listeners && 'event listeners',
-      grew('colliders') > MARGIN.colliders && 'Rapier colliders',
+      grew('colliders') > MARGIN.colliders && 'physics colliders',
     ].filter(Boolean);
     const change = (k: keyof Sample, digits = 0) => `${before[k].toFixed(digits)}→${after[k].toFixed(digits)}`;
     console.log(scenario.name.padEnd(26), change('heapMB').padStart(9), change('blinkMB').padStart(11), change('canvases').padStart(11), change('nodes').padStart(9), change('listeners').padStart(10), change('colliders').padStart(10), `  ${orphans.geometries} geo, ${orphans.textures} tex`);

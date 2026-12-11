@@ -10,7 +10,7 @@ import { createCanvasSign, withoutSigns } from '../src/game/gfx/signs';
 import { C30, DOOR_HALF_W, TRAIN_JOINT_HALF_W, X1, X60 } from '../src/game/layout';
 import { NETWORK, networkServices, networkSlots } from '../src/game/line';
 import { Operations } from '../src/game/operations';
-import { loadRapier, Physics } from '../src/game/physics';
+import { Physics } from '../src/game/physics';
 import { aisleCenter, L, NOSE, seatBays, trainModel, W, WIN_HI, WIN_LO, X1_SCREEN } from '../src/game/trainModel';
 import { buildBridge } from '../src/game/world/city';
 import { buildClutter } from '../src/game/world/clutter';
@@ -166,8 +166,8 @@ test('the time machine turns the commuter trains into X1s and back, and the metr
     expect(bornX1.stock).toBe(X60);
     expect(body(bornX1)).toBe(trainModel('x60').exterior);
     // Switching X60 -> X1 moves the rolling can into the shifted aisle, keeps onboard props by real X1 doors,
-    // and rebuilds and places the train's Rapier colliders at its world pose.
-    const physics = new Physics(await loadRapier());
+    // and rebuilds and places the train's colliders at its world pose.
+    const physics = new Physics();
     const commuter = new Train(physics, 11, 'x60', true, true);
     commuter.place(1200, 4);
     const crowd = new Crowd([0], [commuter]);
@@ -177,7 +177,7 @@ test('the time machine turns the commuter trains into X1s and back, and the metr
     cabin.setSeating();
     expect(commuter.stock).toBe(X1);
     let colliders = 0;
-    physics.world.forEachCollider((c) => {
+    physics.forEachCollider((c) => {
       colliders++;
       expect(Math.abs(c.translation().x - 1200)).toBeLessThan(L + 5);
     });
@@ -192,23 +192,20 @@ test('the time machine turns the commuter trains into X1s and back, and the metr
     expect(pram).toBeDefined();
     expect(X1.doors.some((d) => Math.abs(d - pram!.position.x) < 0.3)).toBe(true);
 
-    // Real Rapier walk test inside the relaid X1: the player capsule walks cleanly down the shifted aisle, is stopped
+    // Real capsule walk test inside the relaid X1: the player capsule walks cleanly down the shifted aisle, is stopped
     // by the coupled cab at x = +23, boards through an open X1 door, and can pass x = +23 again back in X60.
-    const R = physics.R;
-    const capsule = physics.world.createCollider(R.ColliderDesc.capsule(0.55, 0.3));
-    const ctrl = physics.world.createCharacterController(0.02);
+    const pos = { x: 1200 - 18, y: 1.1 + 0.85, z: 4 + aisleCenter('x1') };
     const walk = (dx: number, dz: number, steps: number) => {
-      physics.world.step();
       for (let i = 0; i < steps; i++) {
-        ctrl.computeColliderMovement(capsule, { x: dx, y: 0, z: dz });
-        const m = ctrl.computedMovement();
-        const t = capsule.translation();
-        capsule.setTranslation({ x: t.x + m.x, y: t.y + m.y, z: t.z + m.z });
+        const m = physics.moveCapsule(pos, 0.55, 0.3, { x: dx, y: 0, z: dz }, { offset: 0.02, wasGrounded: true });
+        pos.x += m.x;
+        pos.y += m.y;
+        pos.z += m.z;
       }
-      return capsule.translation();
+      return { ...pos };
     };
     const floorY = 1.1 + 0.85;
-    capsule.setTranslation({ x: 1200 - 18, y: floorY, z: 4 + aisleCenter('x1') });
+    pos.x = 1200 - 18; pos.y = floorY; pos.z = 4 + aisleCenter('x1');
     const afterWalk = walk(0.25, 0, 144);
     expect(afterWalk.x - 1200, 'walk along X1 middle unit').toBeGreaterThan(17);
     // Continuing into the coupled cab at +23 must stop at the bulkhead, not pass through.
@@ -217,12 +214,12 @@ test('the time machine turns the commuter trains into X1s and back, and the metr
     // Boarding through an open X1 doorway on the +z side works.
     commuter.setDoors(1, 1);
     const doorX = X1.doors[0];
-    capsule.setTranslation({ x: 1200 + doorX, y: floorY, z: 4 + W + 0.45 });
+    pos.x = 1200 + doorX; pos.y = floorY; pos.z = 4 + W + 0.45;
     const boarded = walk(0, -0.1, 20);
     expect(boarded.z - 4, 'walked in through open X1 door').toBeLessThan(W - 0.6);
     // Back in X60 the coupling at +23 is gone and the player walks straight past it.
     commuter.setLook('c20');
-    capsule.setTranslation({ x: 1200 + 18, y: floorY, z: 4 });
+    pos.x = 1200 + 18; pos.y = floorY; pos.z = 4;
     const past23 = walk(0.25, 0, 40);
     expect(past23.x - 1200, 'walk past x=+23 back in X60').toBeGreaterThan(26);
   });
@@ -366,13 +363,13 @@ test('dry-pass station build allocates zero meshes and full underground station 
   }
 });
 
-test('trains, cabin props, headlights and crowd phone glows share geometries and leak zero Rapier colliders across era switches', async () => {
+test('trains, cabin props, headlights and crowd phone glows share geometries and leak zero colliders across era switches', async () => {
   await withCanvasStub(async () => {
     const { Train } = await import('../src/game/train');
     const { Crowd } = await import('../src/game/crowd');
     const { CabinLife } = await import('../src/game/cabin');
     const { aimLamps, headlightBeam } = await import('../src/game/headlights');
-    const physics = new Physics(await loadRapier());
+    const physics = new Physics();
     const trains = [
       new Train(physics, 1, 'x60', true, true),
       new Train(physics, 2, 'x60', true, true),
@@ -400,7 +397,7 @@ test('trains, cabin props, headlights and crowd phone glows share geometries and
     const phonesOf = (t: InstanceType<typeof Train>) => (t.group.children.find((c) => c.name === 'phone-glow') as Points).geometry;
     expect(phonesOf(trains[0])).toBe(phonesOf(trains[1]));
 
-    const collidersBefore = physics.world.colliders.len();
+    const collidersBefore = physics.colliderCount;
     for (let k = 0; k < 10; k++) {
       for (const t of trains) t.setLook('retro');
       crowd.setSeating();
@@ -411,13 +408,13 @@ test('trains, cabin props, headlights and crowd phone glows share geometries and
       cabin.setSeating();
       expect(phonesOf(trains[0])).toBe(phonesOf(trains[1]));
     }
-    expect(physics.world.colliders.len()).toBe(collidersBefore);
+    expect(physics.colliderCount).toBe(collidersBefore);
   });
 });
 
-test('aborting streetOsmSteps mid-generator removes all Rapier colliders it already created', async () => {
+test('aborting streetOsmSteps mid-generator removes all colliders it already created', async () => {
   await withCanvasStub(async () => {
-    const physics = new Physics(await loadRapier());
+    const physics = new Physics();
     const file: StreetFile = {
       entrance: null,
       urban: true,
@@ -431,12 +428,12 @@ test('aborting streetOsmSteps mid-generator removes all Rapier colliders it alre
       y: 0, ox: 0, oz: 0, turn: 0, square: { x0: 40, x1: 50, z0: 40, z1: 50 }, clear: [], walk: { x0: -30, x1: 30, z0: -30, z1: 30 }, inflate: 0, seed: 1,
     });
     // Advance until buildings have created colliders, then abort before completion (as World.evict does).
-    while (physics.world.colliders.len() === 0) {
+    while (physics.colliderCount === 0) {
       if (gen.next().done) break;
     }
-    expect(physics.world.colliders.len()).toBeGreaterThan(0);
+    expect(physics.colliderCount).toBeGreaterThan(0);
     gen.return(undefined as never);
-    expect(physics.world.colliders.len()).toBe(0);
+    expect(physics.colliderCount).toBe(0);
   });
 });
 

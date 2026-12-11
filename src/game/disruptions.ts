@@ -78,10 +78,10 @@ export function parseDisruptions(body: unknown, now: number): Disruption[] {
 }
 
 /** Whether a message is about any of these line numbers. */
-export const onLines = (d: Disruption, lines: string[]) => !d.lines.length || d.lines.some((n) => lines.includes(n));
+export const onLines = (d: Disruption, lines: readonly string[]) => !d.lines.length || d.lines.some((n) => lines.includes(n));
 
 /** Messages for one station's board, of the lines (SL's numbers) that call there: its own first, then the rest of those lines. */
-export function forStation(list: Disruption[], station: string, lines: string[]): Disruption[] {
+export function forStation(list: readonly Disruption[], station: string, lines: readonly string[]): Disruption[] {
   const ours = list.filter((d) => onLines(d, lines));
   return [...ours.filter((d) => d.stations.includes(station)), ...ours.filter((d) => !d.stations.includes(station))];
 }

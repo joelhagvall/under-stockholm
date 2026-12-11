@@ -4,7 +4,7 @@ import { escalatorRun } from '../src/game/escalatorMotion';
 import { withoutSigns } from '../src/game/gfx/signs';
 import { INCLINE, PLATFORM_Y } from '../src/game/layout';
 import { hallDir, isOutdoor, NETWORK } from '../src/game/line';
-import { Physics, loadRapier } from '../src/game/physics';
+import { Physics } from '../src/game/physics';
 import { cabinFloor, inclinePose, inclineSteps, tripTime, type InclineZone } from '../src/game/world/incline';
 import { Section } from '../src/game/world/section';
 import { World } from '../src/game/world/world';
@@ -31,10 +31,9 @@ describe('inclined lift', () => {
     expect(cabinFloor(D, RISE)).toBeCloseTo(PLATFORM_Y + RISE);
   });
 
-  test('carries whoever stands in it from the platform to the hall, both ways round', async () => {
-    const R = await loadRapier();
+  test('carries whoever stands in it from the platform to the hall, both ways round', () => {
     for (const e of [1, -1] as const) {
-      const physics = new Physics(R);
+      const physics = new Physics();
       const lift = withoutSigns(() => {
         const steps = inclineSteps(new Section('incline-test', [1, 1, 1], true), physics, 80 * e, e, RISE, 0);
         let r = steps.next();

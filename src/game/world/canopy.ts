@@ -6,6 +6,7 @@ import { CANOPY, PLATFORM_Y, STATION_DESIGN, VIADUCT } from '../layout';
 import { OPEN, type Clearing, type Ground } from './outdoor';
 import type { Physics } from '../physics';
 import type { Section } from './section';
+import type { TramStopDef } from './tram';
 
 /**
  * What stands over an open-air platform, as the real station has it: most of the 1950s stations have a roof of
@@ -34,6 +35,8 @@ export interface CanopyDef {
   building?: number;
   /** A concrete deck over the whole station, tracks and all, as under a town centre: its underside's colour. */
   deck?: number;
+  /** Under a deck, the island's columns clad in this colour, and their heads in `eaves` (Gullmarsplan's black and red). */
+  cladding?: number;
   /** Under a deck, walls beside the tracks instead of the open air: their colour (Vällingby's green mosaic). */
   walls?: number;
   /**
@@ -48,6 +51,8 @@ export interface CanopyDef {
   viaduct?: true;
   /** A great white globe in view, as the arena beside Globen: its middle from the station's (along, across), radius and height. */
   globe?: readonly [number, number, number, number];
+  /** A light rail stop beside the tracks under the same deck, as Tvärbanan's at Gullmarsplan (`tram.ts`). */
+  tram?: TramStopDef;
 }
 
 type Span = readonly [number, number];
@@ -219,10 +224,18 @@ export function buildDeck(s: Section, physics: Physics, c: CanopyDef, xa: number
     for (const dx of CANOPY.postXs) {
       const x = (xa + xb) / 2 + dx;
       if (!free(x, 0.6)) continue;
-      // A column that spreads into the deck like a tree.
-      s.lit.box({ x: x - 0.3, y: PLATFORM_Y, z: zi - 0.3 }, { x: x + 0.3, y: Y - 0.8, z: zi + 0.3 }, under, [], 1);
-      s.lit.box({ x: x - 1.2, y: Y - 0.8, z: zi - 1.2 }, { x: x + 1.2, y: Y, z: zi + 1.2 }, under);
-      physics.box({ x: x - 0.32, y: PLATFORM_Y, z: zi - 0.32 }, { x: x + 0.32, y: Y, z: zi + 0.32 });
+      // A column that spreads into the deck like a tree, or one clad in a colour, its head in another.
+      if (c.cladding !== undefined) {
+        const head = PLATFORM_Y + 2.4;
+        s.lit.box({ x: x - 0.4, y: PLATFORM_Y, z: zi - 0.4 }, { x: x + 0.4, y: head, z: zi + 0.4 }, rgb(c.cladding), [], 0.5);
+        s.lit.box({ x: x - 0.45, y: head, z: zi - 0.45 }, { x: x + 0.45, y: head + 1.1, z: zi + 0.45 }, rgb(c.eaves ?? c.cladding), [], 1);
+        s.lit.box({ x: x - 0.3, y: head + 1.1, z: zi - 0.3 }, { x: x + 0.3, y: Y, z: zi + 0.3 }, under, [], 1);
+      } else {
+        s.lit.box({ x: x - 0.3, y: PLATFORM_Y, z: zi - 0.3 }, { x: x + 0.3, y: Y - 0.8, z: zi + 0.3 }, under, [], 1);
+        s.lit.box({ x: x - 1.2, y: Y - 0.8, z: zi - 1.2 }, { x: x + 1.2, y: Y, z: zi + 1.2 }, under);
+      }
+      const r = c.cladding !== undefined ? 0.42 : 0.32;
+      physics.box({ x: x - r, y: PLATFORM_Y, z: zi - r }, { x: x + r, y: Y, z: zi + r });
     }
     for (let x = xa + 6; x < xb; x += 9) s.light(x, Y - 0.4, zi, lamp, 0.5, 9);
   }

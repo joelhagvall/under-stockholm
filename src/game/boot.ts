@@ -3,9 +3,11 @@ import { usesTouchControls } from '../device';
 import { chosenLang, saveLang } from '../lang';
 import { TouchControls } from './touchControls';
 import { AdditiveBlending, Color, Fog, HemisphereLight, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3, WebGLRenderer, WebGLRenderTarget, type BufferGeometry, type Object3D } from 'three';
+import { boardEta, LastTrainCache, realArrival, stationBanner } from './departures';
+import { LifeRunner } from './lifeRunner';
+import { EXPLORE_MODE, isDriving, isPhotoFrozen, isPhotoMode, reduceMode, type PlayMode } from './modes';
 import { Audio, dopplerFactor, radialClosingSpeed, reverbWetFor } from './audio';
 import { announcementAt, AnnouncementTracker } from './announcements';
-import { RECORDED_ANNOUNCEMENTS, STATION_RECORDINGS } from './announcementSignal';
 import { Ambience, type AmbientTrain } from './ambience';
 import { Busker } from './busker';
 import { Saxophonist } from './saxophone';
@@ -14,6 +16,7 @@ import { escalatorOutOfOrder, isCold, occasion, summerHeat } from './calendar';
 import { busyness, formatClock, season, serviceOpen, stockholm, stockholmEpoch, summerTimetable } from './clock';
 import { Driver } from './driver';
 import { Effects, type EffectTrain } from './effects';
+import { Trams } from './trams';
 import { Festivities } from './festivities';
 import { Critters } from './critters';
 import { BAG_SIZE, LOST_KINDS, LostProperty } from './lostProperty';
@@ -67,7 +70,7 @@ import { DOOR_HALF_W, HALL_HALF_W, PLATFORM_HALF_L, PLATFORM_HALF_W, PLATFORM_Y,
 import { isLineTerminal, NETWORK, networkServices, networkSlots, ridership, serviceDestination, stationIndex as indexOf } from './line';
 import { Night, stationLight } from './night';
 import { Operations, startTime } from './operations';
-import { loadRapier, Physics, type Rapier } from './physics';
+import { Physics } from './physics';
 import { Player } from './player';
 import { RealTrains } from './realService';
 import { realTrainsAvailable, type Journey } from './sl';
@@ -77,13 +80,13 @@ import { RealSilverpilen, type Rival } from './silverReal';
 import { Timetable, type TrainState } from './timetable';
 import { setWindowFog, Train, trainWarmMeshes } from './train';
 import { aisleCenter, clearAislePoint, lineStock, loadTrainModel, stepTrainModel } from './trainModel';
-import { OpenAirWeather, Weather, type WeatherKind } from './weather';
-import { Disruptions, forStation } from './disruptions';
+import { OpenAirWeather, Weather } from './weather';
+import { Disruptions } from './disruptions';
 import { Warnings } from './warnings';
 import { Wind, type WindTrain } from './wind';
 import { AdaptiveResolution, RENDER_SCALES } from './resolution';
 import { World } from './world/world';
-import { underHall, type DepartureRow } from './world/station';
+import type { DepartureRow } from './world/station';
 import { Sky, SKY_RADIUS } from './world/sky';
 import { setDaylight } from './world/section';
 import { LOADING_SLICE_MS, nextFrame } from './frames';
@@ -92,7 +95,7 @@ import { SettingsPanel } from './settingsPanel';
 import { Gamepads } from './gamepad';
 import { FirstSteps } from './firstSteps';
 import { comeBack, savedPlace, savePlace } from '../place';
-import { clearForcedCut, cutClock, cutRate, forceCut, powerOut } from './powerCut';
+import { cutClock, cutRate, forceCut, powerOut } from './powerCut';
 import { PowerLights, type Torch } from './powerLights';
 
 const FOG = 0x050608;
@@ -159,43 +162,9 @@ interface Service {
 
 const format = (template: string, values: Record<string, string | number>) => template.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key]));
 
-interface SpectorCapture { commands: Array<{ name: string; commandArguments: ArrayLike<unknown>; [key: string]: unknown }> }
-interface SpectorLike { onCapture: { add(cb: (c: SpectorCapture) => void): void }; captureCanvas(canvas: HTMLCanvasElement, commands?: number, quick?: boolean): void }
-
-/** A SpectorJS capture in numbers: draws per program, the biggest draws and how often state changes. */
-function summarizeCapture(capture: SpectorCapture) {
-  const names = new Map<string, number>();
-  const perProgram = new Map<number, { draws: number; vertices: number }>();
-  const draws: Array<{ id: number; vertices: number; program: number }> = [];
-  let program = -1;
-  let programs = 0;
-  for (const c of capture.commands) {
-    names.set(c.name, (names.get(c.name) ?? 0) + 1);
-    if (c.name === 'useProgram') { program = programs++; continue; }
-    if (!c.name.startsWith('draw')) continue;
-    const a = c.commandArguments;
-    const count = Number(c.name.startsWith('drawArrays') ? a[2] : a[1]) * (c.name.endsWith('Instanced') ? Number(a[c.name.startsWith('drawArrays') ? 3 : 4]) : 1);
-    const p = perProgram.get(program) ?? { draws: 0, vertices: 0 };
-    p.draws++;
-    p.vertices += count;
-    perProgram.set(program, p);
-    draws.push({ id: draws.length, vertices: count, program });
-  }
-  return {
-    commands: capture.commands.length,
-    draws: draws.length,
-    programSwitches: programs,
-    calls: Object.fromEntries([...names].sort((a, b) => b[1] - a[1]).slice(0, 12)),
-    biggest: draws.sort((a, b) => b.vertices - a.vertices).slice(0, 10),
-    byProgram: [...perProgram].sort((a, b) => b[1].vertices - a[1].vertices).slice(0, 10).map(([p, v]) => ({ program: p, ...v })),
-  };
-}
-
 export interface GameOptions {
   /** Open with the showcase tour instead of on a platform. */
   showcase?: boolean;
-  /** Physics can download while the game module itself is still loading. */
-  physicsReady?: Promise<Rapier>;
   /** Start where the player last stood instead of aboard an arriving train. */
   resume?: boolean;
   /** A station picked in the network view: start aboard a train pulling in there, or on its platform. */
@@ -238,16 +207,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   };
   setProgress(0);
   await nextFrame();
-  // The physics binary is most of the download: the shared models and then the world are built while it still comes
-  // in (on a phone the game's scripts are there in half the time), their static boxes queued until it is up.
   const physics = new Physics();
-  const physicsUp = (options.physicsReady ?? loadRapier()).then((R) => {
-    loadMark('physics-start');
-    physics.attach(R);
-    loadMark('physics-done');
-  });
-  // Handled at once, so a failure is not reported as unhandled before it is awaited below.
-  void physicsUp.catch(() => {});
   await loadTrainModel('c20');
   await loadTrainModel('c30');
   await loadTrainModel('x60');
@@ -275,8 +235,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   loadMark('world-start');
   const world = await World.load(physics, net, (fraction) => setProgress(0.05 + fraction * 0.45));
   loadMark('world-done');
-  // Choose and build the starting view while the physics binary is still downloading. The layout already has
-  // every station's spawn and colliders; geometry needs neither Rapier nor a player instance.
+  // Choose and build the starting view.
   const lineServices = networkServices(net);
   const timetables = lineServices.flatMap((s) => s.timetables);
   const timetable = timetables[0];
@@ -314,8 +273,6 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   await world.prepare(startX);
   loadMark('near-done');
   setProgress(0.7);
-  // Trains, the player and everything after them need Rapier itself.
-  await physicsUp;
   scene.add(world.group);
   // The sky over the open-air stretches; underground the rock hides it.
   const sky = new Sky();
@@ -725,6 +682,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   const coffee = new Coffee(scene, player.camera, world.stations, (amount) => fares.spend(amount), (message, seconds) => hud.say(message, seconds));
   world.interactables.push(...coffee.interactables);
   const effects = new Effects(scene, world.stations);
+  const trams = new Trams(scene, world.stations.flatMap((s) => { const tram = net.stations[s.index].canopy?.tram; return tram ? [{ cx: s.cx, tram }] : []; }));
   const festivities = new Festivities(scene, world.stations, services.map((s) => s.train), { say: ambient.say });
   world.interactables.push(...festivities.interactables);
   const preacher = new Preacher(scene, world.stations, {
@@ -776,7 +734,8 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     },
   });
 
-  let driving = false;
+  let mode: PlayMode = EXPLORE_MODE;
+  const driving = () => isDriving(mode);
   const practice = new Train(physics, 90, 'cab');
   scene.add(practice.group);
   // The practice line runs straight along x: the trunk and the Akalla branch.
@@ -831,13 +790,10 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     location.reload();
   });
   let paused = !debug;
-  let photoMode = false;
-  let photoFrozen = false;
   let touch: TouchControls | null = null;
   const setPhotoMode = (on: boolean) => {
-    if (photoMode === on) return;
-    photoMode = on;
-    photoFrozen = false;
+    if (isPhotoMode(mode) === on) return;
+    mode = reduceMode(mode, on ? { type: 'enterPhoto' } : { type: 'exitPhoto' });
     hud.setPhotoMode(on, false);
     if (on) {
       if (paused) setPaused(false);
@@ -848,12 +804,12 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     }
   };
   const togglePhotoFreeze = () => {
-    if (!photoMode) return;
-    photoFrozen = !photoFrozen;
-    hud.setPhotoFrozen(photoFrozen);
+    if (!isPhotoMode(mode)) return;
+    mode = reduceMode(mode, { type: 'togglePhotoFreeze' });
+    hud.setPhotoFrozen(isPhotoFrozen(mode));
   };
   const capturePhoto = () => {
-    if (!photoMode) return;
+    if (!isPhotoMode(mode)) return;
     renderer.render(scene, player.camera);
     const station = world.nearestStation(player.feet.x).name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'metro';
     const stamp = formatClock(time).replace(':', '');
@@ -873,14 +829,13 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   const setPaused = (value: boolean) => {
     renderNeeded = true;
     paused = value;
-    if (value && photoMode) {
-      photoMode = false;
-      photoFrozen = false;
+    if (value && isPhotoMode(mode)) {
+      mode = reduceMode(mode, { type: 'pause' });
       hud.setPhotoMode(false, false);
     }
     player.enabled = listening = !value;
     hud.setPaused(value);
-    touch?.setEnabled(!value && !photoMode);
+    touch?.setEnabled(!value && !isPhotoMode(mode));
     if (value) {
       impactFlash.clear(); hud.setFlash(null); clearCoyote();
       player.resetInput(); audio.suspend(); hud.setTicket(pauseStatus()); bag.showCollection(lost.kinds, LOST_KINDS);
@@ -943,21 +898,24 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   });
   hud.unstuckButton.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (driving) stopDriving();
+    if (driving()) stopDriving();
     else if (!respawning && !saver.active && !show.active) respawn(text.unstuck.done);
     resume();
   });
   hud.driverButton.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (driving) stopDriving(); else startDriving();
+    if (driving()) stopDriving(); else startDriving();
     resume();
   });
   hud.guardButton.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (guard.active) guard.stop();
-    else if (!saver.active && !show.active && !life) {
-      if (driving) stopDriving();
+    if (guard.active) {
+      guard.stop();
+      mode = reduceMode(mode, { type: 'exitGuard' });
+    } else if (!saver.active && !show.active && !life) {
+      if (driving()) stopDriving();
       guard.start(world.nearestStation(player.feet.x).index, inStation(world.locate(player.feet)));
+      mode = reduceMode(mode, { type: 'enterGuard' });
     }
     fares.onDuty = guard.active;
     hud.setGuardButton(guard.active);
@@ -965,16 +923,16 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     resume();
   });
   real.setEnabled(realWanted);
-  canvas.addEventListener('click', () => { if (!touchMode && !photoMode) resume(); });
+  canvas.addEventListener('click', () => { if (!touchMode && !isPhotoMode(mode)) resume(); });
   /** In photo mode the cursor stays free for the bar; dragging the canvas aims the camera. */
   let photoDrag: { x: number; y: number } | null = null;
   canvas.addEventListener('pointerdown', (e) => {
-    if (!photoMode) return;
+    if (!isPhotoMode(mode)) return;
     photoDrag = { x: e.clientX, y: e.clientY };
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!photoMode || !photoDrag) return;
+    if (!isPhotoMode(mode) || !photoDrag) return;
     player.look((e.clientX - photoDrag.x) * 1.4, (e.clientY - photoDrag.y) * 1.4);
     photoDrag.x = e.clientX;
     photoDrag.y = e.clientY;
@@ -995,7 +953,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   /** While writing a note the mouse is free, and that must not pause the game. */
   let typing = false;
   document.addEventListener('pointerlockchange', () => {
-    if (!touchMode && !debug && !typing && !photoMode) setPaused(document.pointerLockElement !== canvas);
+    if (!touchMode && !debug && !typing && !isPhotoMode(mode)) setPaused(document.pointerLockElement !== canvas);
   });
   noteWriter.open = () => {
     if (typing) return;
@@ -1036,7 +994,8 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     blackout: (during) => hud.blackout(during),
   });
   const startSaver = () => {
-    if (saver.active || driving) return;
+    if (saver.active || driving()) return;
+    mode = reduceMode(mode, { type: 'enterScreensaver' });
     audio.start();
     if (document.pointerLockElement) document.exitPointerLock();
     setPaused(false);
@@ -1046,6 +1005,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   };
   const stopSaver = () => {
     if (!saver.active) return;
+    mode = reduceMode(mode, { type: 'exitScreensaver' });
     saver.stop();
     player.driveEye = null;
     hud.setScreensaver(false);
@@ -1147,7 +1107,8 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     blackout: (during) => hud.blackout(during),
   }, scenes);
   const startShow = () => {
-    if (show.active || saver.active || driving) return;
+    if (show.active || saver.active || driving()) return;
+    mode = reduceMode(mode, { type: 'enterShowcase' });
     audio.start();
     if (document.pointerLockElement) document.exitPointerLock();
     showSaved = { weather: weather.state, era: era.get(), real: realWanted, feet: player.feet.clone(), yaw: player.yaw, pitch: player.pitch };
@@ -1163,6 +1124,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   };
   const stopShow = () => {
     if (!show.active || !showSaved) return;
+    mode = reduceMode(mode, { type: 'exitShowcase' });
     const saved = showSaved;
     show.end();
     showSaved = null;
@@ -1229,11 +1191,12 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     l.until = time + LIFE_BEFORE + LIFE_AFTER;
   };
   const startLife = () => {
-    if (life || show.active || saver.active || driving) return;
+    if (life || show.active || saver.active || driving()) return;
     const from = serviceOpen(time) ? time : time + 6 * 3600;
     const run = lifeRun(from);
     if (!run) return;
     endGuardDuty();
+    mode = reduceMode(mode, { type: 'enterLife' });
     audio.start();
     if (document.pointerLockElement) document.exitPointerLock();
     life = { service: run.service, stops: run.stops, scenes: lifeScenes(run.stops.length), index: 0, until: Infinity, seat: null, cutting: true,
@@ -1250,6 +1213,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   };
   function stopLife(): void {
     if (!life) return;
+    mode = reduceMode(mode, { type: 'exitLife' });
     const saved = life.saved;
     life = null;
     lifeYear = null;
@@ -1319,15 +1283,15 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   window.addEventListener('keydown', (e) => {
     if (e.repeat || settingsPanel.capturing || (e.target instanceof HTMLElement && e.target.closest('button, input, select, textarea, a'))) return;
     const action = settings.action(e.code);
-    if (photoMode) {
+    if (isPhotoMode(mode)) {
       if (e.code === 'Escape' || action === 'photo') { setPhotoMode(false); return; }
       if (e.code === 'Space') { e.preventDefault(); togglePhotoFreeze(); return; }
       if (e.code === 'Enter') { e.preventDefault(); capturePhoto(); return; }
       return;
     }
     if (e.code === 'Escape') { pause(); return; }
-    if (action === 'photo' && !driving && !saver.active && !show.active && !life) { setPhotoMode(true); return; }
-    if (action === 'screensaver' && !driving) { startSaver(); return; }
+    if (action === 'photo' && !driving() && !saver.active && !show.active && !life) { setPhotoMode(true); return; }
+    if (action === 'screensaver' && !driving()) { startSaver(); return; }
     if (action === 'passengers') toggleCrowd();
     if (action === 'mute') toggleSound();
     if (action === 'motion') toggleMotion();
@@ -1336,8 +1300,8 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     if (action === 'ghosts') toggleGhosts();
     if (action === 'map') hud.toggleMap();
     if (!player.enabled) return;
-    if (action === 'drive') { if (driving) stopDriving(); else startDriving(); return; }
-    if (driving) {
+    if (action === 'drive') { if (driving()) stopDriving(); else startDriving(); return; }
+    if (driving()) {
       if (action === 'forward' || e.code === 'ArrowUp') driver.throttle(1);
       if (action === 'back' || e.code === 'ArrowDown') driver.throttle(-1);
       if (action === 'jump') driver.emergencyBrake();
@@ -1400,7 +1364,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   // Where the player stands is kept every few seconds, for "continue where you were" on the landing page.
   let placeTimer = 0;
   function rememberPlace(): void {
-    if (debug || saver.active || show.active || driving || loopOffset || respawning || era.past) return;
+    if (debug || saver.active || show.active || driving() || loopOffset || respawning || era.past) return;
     const s = world.nearestStation(player.feet.x);
     // Aboard, or somewhere odd, the nearest station's platform is the safer place to come back to.
     const odd = riding || player.feet.y < -1;
@@ -1410,7 +1374,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   }
   // A left click punches, while the mouse is captured.
   canvas.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || !player.enabled || driving || document.pointerLockElement !== canvas) return;
+    if (e.button !== 0 || !player.enabled || driving() || document.pointerLockElement !== canvas) return;
     for (const rush of rushes) rush.punch();
   });
 
@@ -1454,7 +1418,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       if (t.isActive && t.containsFeet(feet)) return t;
     }
     if (silverTrain.isActive && silverTrain.containsFeet(feet)) return silverTrain;
-    if (driving && driver.train.containsFeet(feet)) return driver.train;
+    if (driving() && driver.train.containsFeet(feet)) return driver.train;
     return null;
   };
 
@@ -1462,7 +1426,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   let brakeReady = 0;
   const brakeTalk = new Set<string>();
   const brakeService = () => {
-    if (realOn || driving || !riding || time < brakeReady) return null;
+    if (realOn || driving() || !riding || time < brakeReady) return null;
     const svc = services.find((s) => s.train === riding && s.active && s.state);
     if (!svc || svc.brake || !svc.state || svc.state.phase !== 'moving' || svc.state.speed < 4) return null;
     if (svc.timetable.stops[svc.state.next].kind !== 'station') return null;
@@ -1491,7 +1455,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   world.interactables.push(brakeHandle);
 
   function interactSeat(): void {
-    if (driving) return;
+    if (driving()) return;
     if (player.seated) {
       player.stand();
       return;
@@ -1527,7 +1491,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     const waited = stageWaiting > 0 && !lineLive[0] && !real.failed;
     stageWaiting = 0;
     staged = true;
-    if (waited || driving || saver.active || show.active) return;
+    if (waited || driving() || saver.active || show.active) return;
     if (followClock) jumpTime(Date.now() / 1000 + (ghosts.clockOffset ?? 0) + loopOffset);
     if (!serviceOpen(time)) return;
     const best = arrivalTrain();
@@ -1607,7 +1571,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       const next = real.schedules[leg.line].nextDepartures(leg.from, leg.track, cutClock(time), 6).find((d) => numbers.has(d.journey.line) && d.departs <= 60 * 60);
       if (!next) return null;
       // As the board says it: "Nu" from half a minute before (`updateRealDepartures`).
-      const seconds = realArrival(next.journey, next.departs, leg.from, leg.track);
+      const seconds = realArrival(services, next.journey, next.departs, leg.from, leg.track);
       return at(seconds < 30 ? 0 : seconds);
     }
     const next = operations.nextArrivals(time, leg.from, leg.track, 6, undefined, leg.line).find((a) => leg.routes.includes(operations.routeOf(a.service)));
@@ -1626,7 +1590,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   }
   function startTrip(from: string, to: string): void {
     const plan = planTrip(net, from, to);
-    if (!plan || driving || saver.active || show.active || life || respawning) return;
+    if (!plan || driving() || saver.active || show.active || life || respawning) return;
     trip = new TripGuide(net, plan);
     tripGone = 0;
     staged = true;
@@ -1765,18 +1729,19 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   /** Something else has taken over the player: no radio meanwhile. */
   function endGuardDuty(): void {
     guard.stop(true);
+    mode = reduceMode(mode, { type: 'exitGuard' });
     fares.onDuty = false;
     hud.setGuardButton(false);
     hud.setGuard(null);
   }
 
   function startDriving(): void {
-    if (driving || respawning) return;
+    if (driving() || respawning) return;
     endGuardDuty();
     const nearest = driverRoute.reduce((a, b) => (Math.abs(world.stationX[b] - player.feet.x) < Math.abs(world.stationX[a] - player.feet.x) ? b : a));
     respawning = true;
     void hud.blackout(() => {
-      driving = true;
+      mode = reduceMode(mode, { type: 'enterDriving' });
       audio.cancelAnnouncement();
       for (const s of services) { s.active = false; s.train.setActive(false); }
       silverTrain.setActive(false);
@@ -1790,10 +1755,10 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   }
 
   function stopDriving(): void {
-    if (!driving) return;
+    if (!driving()) return;
     respawning = true;
     void hud.blackout(() => {
-      driving = false;
+      mode = reduceMode(mode, { type: 'exitDriving' });
       player.driveEye = null;
       const at = driver.platformStation;
       const station = at !== null ? world.stations[driverRoute[at]] : world.nearestStation(driver.train.position.x);
@@ -1837,7 +1802,6 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   }
 
   let departuresTimer = 0;
-  let warmedLine = -1;
   let flicker = false;
   /** The board header takes turns: the last trains, then each of SL's messages for the station and SMHI's warnings, six seconds each. */
   /** The year on the boards while a life on the blue line plays. */
@@ -1849,23 +1813,11 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     const line = riding ? services.find((s) => s.train === riding)?.line : undefined;
     return slLines(line !== undefined ? [line] : station !== null ? net.stations[station].lines : []);
   };
-  function banner(station: number, lastTrain?: string): string | undefined {
-    if (lifeYear !== null) return String(lifeYear);
-    const texts = [...(lastTrain ? [lastTrain] : []), ...forStation(disruptions.active, net.stations[station].name, slLines(net.stations[station].lines)).map((d) => d.header), ...warnings.notices.map((d) => d.header)];
-    return texts.length ? texts[Math.floor(time / 6) % texts.length] : undefined;
-  }
-  /** The last train before the night break at each station and track, cached for a minute. */
-  const lastTrains = new Map<string, { at: number; value: number | null }>();
-  function lastTrainAt(station: number, track: 1 | 2): number | null {
-    const key = `${station}:${track}`;
-    let cached = lastTrains.get(key);
-    if (!cached || Math.abs(time - cached.at) > 60 || (cached.value !== null && time > cached.value)) {
-      const eta = operations.lastArrival(time, station, track, 5 * 3600);
-      cached = { at: time, value: eta === null ? null : time + eta };
-      lastTrains.set(key, cached);
-    }
-    return cached.value;
-  }
+  const banner = (station: number, lastTrain?: string) => stationBanner(
+    time, lifeYear, net.stations[station].name, slLines(net.stations[station].lines), disruptions.active, warnings.notices, lastTrain,
+  );
+  const lastTrains = new LastTrainCache();
+  const lastTrainAt = (station: number, track: 1 | 2) => lastTrains.get(time, station, track, (t, s, tr, h) => operations.lastArrival(t, s, tr, h));
   function updateDepartures(): void {
     flicker = !flicker;
     const open = serviceOpen(time);
@@ -1890,10 +1842,10 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         if (!next.length) return [{ track: number, line: '', destination: text.clock.lastTrainGone, eta: '' }];
         // A train that ends its run here takes no one further: one row says so.
         const tt = operations.timetableOf(next[0].service);
-        if (tt.stops[tt.stopIndex(s.index, track)].terminal) return [{ track: number, line: '', destination: 'Slutstation', eta: boardEta(next[0].eta) }];
+        if (tt.stops[tt.stopIndex(s.index, track)].terminal) return [{ track: number, line: '', destination: 'Slutstation', eta: boardEta(next[0].eta, time) }];
         return next.map((a) => {
           const destination = serviceDestination(net, operations.routeOf(a.service), track);
-          return { track: number, line: destination.number, destination: a.last ? `${destination.name} · ${text.clock.lastTrain}` : destination.name, eta: boardEta(a.eta) };
+          return { track: number, line: destination.number, destination: a.last ? `${destination.name} · ${text.clock.lastTrain}` : destination.name, eta: boardEta(a.eta, time) };
         });
       });
       // A board glitches just before Silverpilen passes.
@@ -1910,21 +1862,6 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     }
   }
 
-  /**
-   * Seconds until a real journey's train is in at a station, as its board counts: SL's departure, but none once the
-   * train stands there (it waits at the platform for that departure) or is moments from it.
-   */
-  function realArrival(journey: Journey, departs: number, station: number, track: 1 | 2): number {
-    const svc = services.find((v) => v.active && v.state && v.journey?.id === journey.id);
-    if (!svc?.state) return departs;
-    const k = svc.timetable.stopIndex(station, track);
-    const st = svc.state;
-    if (k < 0) return departs;
-    if (st.phase !== 'moving' && st.stop === k) return 0;
-    if (st.phase === 'moving' && st.next === k) return Math.min(departs, svc.timetable.secondsUntil(svc.clock, k) / Math.max(0.1, svc.rate));
-    return departs;
-  }
-
   /** Boards in real mode show SL's own countdown to departure, for each line's platforms, and "Nu" once the train is in. */
   function updateRealDepartures(s: (typeof world.stations)[number]): void {
     s.setDepartures(s.platformTracks.flatMap((pt) => realRows(s, pt)), null, banner(s.index));
@@ -1934,14 +1871,9 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   function realRows(s: (typeof world.stations)[number], pt: (typeof s.platformTracks)[number]): DepartureRow[] {
     const next = real.schedules[pt.line].nextDepartures(s.index, pt.track, cutClock(time), BOARD_ROWS).filter((d) => d.departs <= 60 * 60);
     if (!next.length) return [{ track: pt.number, line: '', destination: text.real.noTrains, eta: '' }];
-    const eta = (d: (typeof next)[number]) => boardEta(realArrival(d.journey, d.departs, s.index, pt.track), 30);
+    const eta = (d: (typeof next)[number]) => boardEta(realArrival(services, d.journey, d.departs, s.index, pt.track), time, 30);
     if (isLineTerminal(net, s.index, pt.track)) return [{ track: pt.number, line: '', destination: 'Slutstation', eta: eta(next[0]) }];
     return next.map((d) => ({ track: pt.number, line: d.journey.line, destination: d.journey.destination, eta: eta(d) }));
-  }
-
-  /** A countdown as the boards show it: "Nu" once the train is in, minutes, or the clock time for one far off. */
-  function boardEta(seconds: number, now = 20): string {
-    return seconds < now ? 'Nu' : seconds > 45 * 60 ? formatClock(time + seconds) : `${Math.ceil(seconds / 60)} min`;
   }
 
   /**
@@ -1996,7 +1928,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         svc.journey = null;
         active = operations.inService(time, svc.index);
       }
-      active &&= !driving;
+      active &&= !driving();
       const st = stateOf(svc);
       const turning = svc.timetable.stops[st.stop].kind === 'turnback' && st.phase === 'waiting';
       if (svc.delay && !svc.brake && turning && Math.abs(st.x - player.feet.x) > 300 && riding !== svc.train) svc.delay = 0;
@@ -2031,7 +1963,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   }
 
   function updateExpress(): void {
-    const st = driving || realOn ? null : express.stateAt(time);
+    const st = driving() || realOn ? null : express.stateAt(time);
     expressState = st;
     expressTrain.setActive(st !== null);
     if (!st) return;
@@ -2042,7 +1974,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
 
   function updateSilver(): void {
     let st: SilverState | null = null;
-    if (driving) st = null;
+    if (driving()) st = null;
     else if (lineLive[0]) {
       rivals.length = 0;
       for (const s of services) if (s.line === 0 && s.active) rivals.push(s.train.position);
@@ -2186,6 +2118,130 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     frameLaps.push([name, t - lapAt]);
     lapAt = t;
   } : () => {};
+  interface FrameLifeCtx {
+    here: ReturnType<World['locate']>;
+    hour: number;
+    rider: Service | undefined;
+    rideSpeed: number;
+    out: typeof audio.output;
+  }
+  type WorldConditions = Parameters<Crowd['setConditions']>[0];
+  const lifeRunner = new LifeRunner<FrameLifeCtx, WorldConditions>()
+    .add({ name: 'critters', phase: 'life', update: (c, dt) => critters.update(dt, c.here, world.stations, player.feet, critterTrains, c.hour > 6 && c.hour < 21.5 && serviceOpen(time), c.out) })
+    .add({ name: 'lost', phase: 'life', update: (c, dt) => lost.update(dt, player.feet, c.out, player.camera) })
+    .add({ name: 'ghostWalker', phase: 'life', update: (_c, dt) => ghostWalker.update(dt, player.feet.x) })
+    .add({
+      name: 'guard',
+      phase: 'life',
+      active: () => guard.active,
+      update: (c, dt) => {
+        if (saver.active || show.active) { endGuardDuty(); return; }
+        const post = world.nearestStation(player.feet.x).index;
+        guard.update(dt, player.feet, post, c.out);
+        hud.setGuard(guard.readout(player.feet, post, inStation(c.here)));
+      },
+    })
+    .add({ name: 'signals', phase: 'life', update: (c, dt) => signals.update(dt, signalTrains, player.feet.x, shuntServices, c.out, player.feet) })
+    .add({ name: 'trackWork', phase: 'life', update: (c, dt) => trackWork.update(dt, time, player.feet, c.out) })
+    .add({
+      name: 'exploration',
+      phase: 'life',
+      update: (c) => {
+        const found = riding ? null : exploration.visit(c.here, player.feet.x);
+        if (found) hud.notice(text.explore.found, inLanguage(found), 3);
+        if (!player.seated) playerSeat = null;
+      },
+    })
+    .add({ name: 'carriageLife', phase: 'life', update: (c, dt) => carriageLife.update(dt, time, services, riding, busyness(time), playerSeat, player.feet, people, c.out) })
+    .add({ name: 'rideLight', phase: 'life', update: (c, dt) => rideLight.update(dt, riding, c.here.area === 'tunnel' || (!!c.here.label && c.here.area === 'track'), c.rideSpeed, { feet: player.feet, yaw: player.yaw, seated: player.seated, seatYaw: player.seatYaw, seatSide: player.seatSide }) })
+    .add({
+      name: 'footsteps',
+      phase: 'life',
+      update: (c) => {
+        if (!driving() && (player.stepped > 0 || player.landed > 0)) {
+          const surface: Surface = riding ? 'rubber' : c.here.area === 'escalator' ? 'metal' : c.here.area === 'track' || c.here.area === 'tunnel' ? (player.feet.y < 0.5 ? 'gravel' : 'concrete')
+            : c.here.area === 'service' || c.here.label === text.kymlinge.name ? 'concrete' : c.here.label ? 'tile' : 'stone';
+          if (player.landed > 0) {
+            footsteps.land(player.landed, surface, c.out);
+            if (player.landed > 0.25) haptic(player.landed * 0.28, player.landed * 0.16, 55);
+          }
+          if (player.stepped > 0) footsteps.update(player.stepped, player.running, surface, c.out);
+        } else footsteps.rest();
+      },
+    })
+    .add({ name: 'coffee', phase: 'life', update: (c, dt) => coffee.update(dt, time, c.out) })
+    .add({
+      name: 'platformLife',
+      phase: 'life',
+      update: (c, dt) => {
+        const onPlatform = c.here.station !== null && !c.here.label && (c.here.area === 'platform' || c.here.area === 'track') ? world.stations[c.here.station] : null;
+        platformLife.update(dt, time, onPlatform, player.feet, platformServices, people, c.out, era.past);
+      },
+    })
+    .add({
+      name: 'regulars',
+      phase: 'life',
+      update: (c, dt) => {
+        const near = c.here.station !== null && (c.here.area === 'platform' || c.here.area === 'track' || c.here.area === 'hall' || c.here.area === 'escalator') ? world.stations[c.here.station] : null;
+        regulars.update(dt, time, near, player.feet, services, riding, people && !era.past, realOn);
+      },
+    })
+    .add({ name: 'festivities', phase: 'life', update: (c, dt) => festivities.update(dt, time, c.here, player.feet, services, c.rider ? { index: c.rider.index, train: c.rider.train } : null, occasion(time), people, c.out) })
+    .add({ name: 'disruptions', phase: 'life', update: (_c, dt) => disruptions.update(dt) })
+    .add({ name: 'warnings', phase: 'life', update: (_c, dt) => warnings.update(dt) })
+    .add({ name: 'buskers', phase: 'life', update: (c, dt) => { for (const busker of buskers) busker.update(dt, time, player.camera.position, c.out); } })
+    .add({ name: 'saxophonists', phase: 'life', update: (c, dt) => { for (const sax of saxophonists) sax.update(dt, time, player.camera.position, c.out); } })
+    .add({ name: 'beltRiders', phase: 'life', update: (_c, dt) => { for (const riders of beltRiders) riders.update(dt, time, player.feet, people, world.escalatorsRunning, busyness(time), era.past); } })
+    .add({
+      name: 'crowdPressure',
+      phase: 'effects',
+      update: (c, dt) => {
+        player.push.set(0, 0, 0);
+        player.pace = 1;
+        preacher.update(dt, time, c.here, player.feet, riding && riding !== driver.train ? riding : null, c.out);
+        player.pace = Math.min(player.pace, preacher.pace);
+        for (const rush of rushes) {
+          rush.update(dt, time, player.feet, player.yaw, c.out);
+          player.push.add(rush.push);
+          player.pace = Math.min(player.pace, rush.pace);
+        }
+      },
+      onConditions: (cond) => {
+        crowd.setConditions(cond);
+        stationWeights.forEach((w, i) => { escalatorBusy[i] = Math.min(1, cond.busy * w); });
+        for (const rush of rushes) rush.setConditions(cond);
+      },
+    })
+    .add({ name: 'effects', phase: 'effects', update: (c) => effects.update(time, player.feet, movingTrains, riding, weather.state.temperature, c.out) })
+    .add({ name: 'trams', phase: 'effects', update: () => trams.update(time, player.feet.x, era.past) })
+    .add({
+      name: 'ambience',
+      phase: 'effects',
+      update: (c, dt) => ambience.update({
+        time, dt, listener: player.feet, location: c.here, trains: movingTrains, riding: movingTrains.find((m) => m.train === riding) ?? null,
+        people, busy: busyness(time), occasion: occasion(time), escalatorsRunning: world.escalatorsRunning, tourists: summerTimetable(time), past: era.past,
+      }, c.out),
+    })
+    .add({ name: 'hallLife', phase: 'effects', update: (c, dt) => hallLife.update(dt, time, c.here.area === 'hall' ? c.here.station : null, player.feet, player.camera, isCold(weather.state.temperature)) })
+    .add({
+      name: 'fares',
+      phase: 'effects',
+      update: (c, dt) => {
+        // Only the trains in sight carry inspectors anyone could meet (their figures ride in the train's group, hidden with it).
+        fareServices.length = 0;
+        let ridingFare: FareService | null = null;
+        for (let i = 0; i < services.length; i++) {
+          const s = services[i];
+          if (!s.state || (s.train !== riding && Math.abs(s.state.x - player.feet.x) >= INSPECTOR_REACH)) continue;
+          const fs: FareService = { index: s.index, train: s.train, time: s.clock, state: s.state, active: s.active, timetable: s.timetable };
+          fareServices.push(fs);
+          if (s.train === riding) ridingFare = fs;
+        }
+        fares.update(dt, time, player.feet, ridingFare, fareServices, c.out);
+      },
+    });
+  const lifeCtx: FrameLifeCtx = { here: { station: null, area: 'tunnel' }, hour: 12, rider: undefined, rideSpeed: 0, out: null };
+
   function frame(): void {
     const now = performance.now();
     lapAt = now;
@@ -2194,7 +2250,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     const frameMs = now - last;
     last = now;
     if (document.hidden && manualDt === null) return;
-    pads.poll(dt, !paused && player.enabled && !saver.active && !show.active, driving);
+    pads.poll(dt, !paused && player.enabled && !saver.active && !show.active, driving());
     if (paused) {
       if (renderNeeded) {
         renderer.render(scene, player.camera);
@@ -2221,7 +2277,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       workMs = performance.now() - now;
       return;
     }
-    if (photoMode && photoFrozen) {
+    if (isPhotoFrozen(mode)) {
       player.tremor(dt);
       hud.setFlash(impactFlash.step(dt));
       renderer.render(scene, player.camera);
@@ -2255,7 +2311,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     updateTrains(true, dt);
     updateSilver();
     updateExpress();
-    if (driving) driver.update(dt);
+    if (driving()) driver.update(dt);
     lap('trains');
 
     // A train that goes out of service, or a real one at the end of its run, sets its riders down at the nearest terminal.
@@ -2268,7 +2324,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       }).catch((err) => reportError(err, false)).finally(() => { respawning = false; });
     }
 
-    // Only the static boxes near the player are switched on (`FOCUS`): Rapier's step pays for every one that is.
+    // Only the static boxes near the player are active (`FOCUS`): keeps collision queries O(local boxes).
     physics.focus(player.feet.x);
     physics.step(dt);
     lap('physics');
@@ -2292,10 +2348,10 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     player.setRide(rideDistance, rideSpeed, rideAcceleration, motion && riding !== null);
     player.update(dt);
     // On foot, the Hjulsta side of the junction tunnel leads back into the Akalla side (see `World.junctionWalk`).
-    const crossing = !riding && !driving ? world.junctionWalk(player.feet) : null;
+    const crossing = !riding && !driving() ? world.junctionWalk(player.feet) : null;
     if (crossing) player.teleport(player.feet.clone().add(new Vector3(crossing.dx, 0, crossing.dz)));
     // Past the middle of a walkway between two lines' stations, on into the other's copy of it.
-    const across = !riding && !driving ? world.walkwayCross(player.feet) : null;
+    const across = !riding && !driving() ? world.walkwayCross(player.feet) : null;
     if (across) {
       const pitch = player.pitch;
       player.teleport(across.to, player.yaw + across.turn);
@@ -2305,7 +2361,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     }
     lap('player');
     // Whatever lies close by must be built now, even after a teleport; a little further off, a few ms at a time.
-    const built = world.keepUp(player.feet.x, 4, !riding && !driving ? world.walkwayAhead(player.feet) : null);
+    const built = world.keepUp(player.feet.x, 4, !riding && !driving() ? world.walkwayAhead(player.feet) : null);
     if (!built && !retroWarmed && (manualDt !== null || performance.now() - now < 5)) stepRetroPrewarm(2);
     lap('build');
     for (let i = 0; i < services.length; i++) {
@@ -2326,7 +2382,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     riding = trainUnderFeet();
     const here = world.locate(player.feet);
     const listenerLocation = here;
-    const availableSeat = !driving && riding && Math.abs(player.feet.y - PLATFORM_Y) < 0.2 && nearestSeat(player.feet.x - riding.position.x, player.feet.z - riding.position.z, occupiedSeatPoses(riding.seating), riding.seating);
+    const availableSeat = !driving() && riding && Math.abs(player.feet.y - PLATFORM_Y) < 0.2 && nearestSeat(player.feet.x - riding.position.x, player.feet.z - riding.position.z, occupiedSeatPoses(riding.seating), riding.seating);
     brakeHandle.pos.copy(player.feet).y += 1;
     // The driver's messages while the train stands.
     const braked = services.find((s) => s.brake && s.train === riding);
@@ -2342,13 +2398,13 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         audio.announce(text.brake.onward, () => hud.say(text.brake.onward, 6), () => {}, true);
       }
     }
-    const usable = driving ? null : interactCoyote.update(world.interactableNear(player.feet), dt, interactValid);
-    const climbable = !driving && !!climbCoyote.update(world.canClimb(player.feet), dt, climbValid);
+    const usable = driving() ? null : interactCoyote.update(world.interactableNear(player.feet), dt, interactValid);
+    const climbable = !driving() && !!climbCoyote.update(world.canClimb(player.feet), dt, climbValid);
     touch?.setContext(player.seated, !!availableSeat, climbable, !!usable);
     const prompt = usable ? (typeof usable.prompt === 'function' ? usable.prompt() : usable.prompt) : '';
     const usablePrompt = usable ? (touchMode ? prompt.replace(/^E · /, '') : rebindPrompt(prompt)) : null;
-    hud.setInteraction(driving ? null : usable?.urgent ? usablePrompt : player.seated ? (touchMode ? null : rebindPrompt(text.standHint)) : availableSeat ? (touchMode ? null : rebindPrompt(text.seatHint)) : usable && !climbable ? usablePrompt : null);
-    if (!driving && !saver.active && !show.active && !respawning) {
+    hud.setInteraction(driving() ? null : usable?.urgent ? usablePrompt : player.seated ? (touchMode ? null : rebindPrompt(text.standHint)) : availableSeat ? (touchMode ? null : rebindPrompt(text.seatHint)) : usable && !climbable ? usablePrompt : null);
+    if (!driving() && !saver.active && !show.active && !respawning) {
       if (pads.active) {
         if (availableSeat && !player.seated) tips.offer('sit', format(text.hints.sit, { key: controlName('sit') }));
         else if (usable && !climbable) tips.offer('use', format(text.hints.use, { key: controlName('use') }));
@@ -2362,7 +2418,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       if (s.active && s.state) regular.push(s);
     }
     let candidate = null;
-    if (listening && !document.hidden && !respawning && !driving) {
+    if (listening && !document.hidden && !respawning && !driving()) {
       announceInput.length = 0;
       for (let i = 0; i < regular.length; i++) {
         const service = regular[i];
@@ -2379,10 +2435,10 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       if (notice.event) {
         const message = notice.event.text;
         const caption = notice.event.caption ?? message;
-        const captionDuration = notice.event.recording ? RECORDED_ANNOUNCEMENTS[notice.event.recording].duration + Math.max(6, message.length / 12) : Math.max(6, message.length / 12);
+        const captionDuration = Math.max(6, message.length / 12);
         audio.announce(message, () => hud.say(caption, captionDuration), () => {
           hud.clearCaption(caption);
-        }, notice.event.signal, notice.event.recording,
+        }, notice.event.signal,
         notice.event.alightingWarning ? () => hud.clearCaption(caption) : undefined);
       } else audio.cancelAnnouncement();
     }
@@ -2418,7 +2474,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     if (services.some((s) => s.active && s.train.hits(player.feet)) || (expressState && expressTrain.hits(player.feet))) {
       respawn('Du blev påkörd. Håll dig borta från spåret.', true);
     }
-    const onTrack = !riding && !driving && player.feet.y < PLATFORM_Y - 0.3 && (here.area === 'track' || here.area === 'tunnel');
+    const onTrack = !riding && !driving() && player.feet.y < PLATFORM_Y - 0.3 && (here.area === 'track' || here.area === 'tunnel');
     if (onTrack) {
       hud.setWarning(world.canClimb(player.feet) ? (touchMode ? text.touch.trackWarning : rebindText(text.trackWarning)) : text.area.forbidden);
     } else {
@@ -2427,7 +2483,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
 
     // Status bar.
     const areaLabel = { platform: '', track: text.area.track, escalator: text.area.escalator, hall: text.area.hall, street: text.area.street, tunnel: text.area.tunnel, service: text.service.corridor, transfer: text.transfer.area };
-    if (driving) {
+    if (driving()) {
       const r = driver.readout();
       hud.setStatus(text.driver.title, r.next ? `${text.driver.next}: ${r.next}` : line.name);
       hud.setDriver(r);
@@ -2478,7 +2534,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         dominantSvc = s; dominantDriving = false;
       }
     }
-    if (driving) {
+    if (driving()) {
       const tr = driver.train;
       const v = driver.state.speed / 22;
       const l = tr === riding ? 0.3 + 0.55 * v : (0.08 + 0.9 * v) / (1 + Math.hypot(Math.max(0, Math.abs(player.feet.x - tr.position.x) - TRAIN_HALF_L), Math.abs(player.feet.z - tr.position.z), player.feet.y - PLATFORM_Y) / 14);
@@ -2517,7 +2573,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       const stop = s.timetable.stops[st.phase === 'moving' ? st.next : st.stop];
       windTrains.push({ x: st.x, speed: st.speed, dir: stop.track === 1 ? 1 : -1 });
     }
-    if (driving) windTrains.push({ x: driver.train.position.x, speed: driver.state.speed, dir: driver.heading });
+    if (driving()) windTrains.push({ x: driver.train.position.x, speed: driver.state.speed, dir: driver.heading });
     if (expressState) windTrains.push({ x: expressState.x, speed: expressState.speed, dir: expressState.dir });
     // The empty train: said once, as it bursts out of the tunnel.
     if (expressState && expressSeen !== expressState.slot && here.station === expressState.station && (here.area === 'platform' || here.area === 'track')
@@ -2582,78 +2638,20 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       platformServices.push({ index: s.index, train: s.train, timetable: s.timetable, clock: s.clock, state: st, active: s.active });
       movingTrains.push({ train: s.train, id: s.train.id, x: st.x, z: st.z, speed: st.speed, dir });
     }
-    if (driving) signalTrains.push({ x: driver.train.position.x, z: driver.train.position.z });
+    if (driving()) signalTrains.push({ x: driver.train.position.x, z: driver.train.position.z });
     if (silverTrain.isActive) signalTrains.push({ x: silverTrain.position.x, z: silverTrain.position.z });
     if (expressState) {
       signalTrains.push({ x: expressTrain.position.x, z: expressTrain.position.z });
       movingTrains.push({ train: expressTrain, id: expressTrain.id, x: expressState.x, z: expressState.z, speed: expressState.speed, dir: expressState.dir });
     }
-    critters.update(dt, here, world.stations, player.feet, critterTrains, hour > 6 && hour < 21.5 && serviceOpen(time), out);
-    lost.update(dt, player.feet, out, player.camera);
-    ghostWalker.update(dt, player.feet.x);
-    if (guard.active) {
-      if (saver.active || show.active) endGuardDuty();
-      else {
-        const post = world.nearestStation(player.feet.x).index;
-        guard.update(dt, player.feet, post, out);
-        hud.setGuard(guard.readout(player.feet, post, inStation(here)));
-      }
-    }
-    signals.update(dt, signalTrains, player.feet.x, shuntServices, out, player.feet);
-    trackWork.update(dt, time, player.feet, out);
-    const found = riding ? null : exploration.visit(here, player.feet.x);
-    if (found) hud.notice(text.explore.found, inLanguage(found), 3);
-    if (!player.seated) playerSeat = null;
-    carriageLife.update(dt, time, services, riding, busyness(time), playerSeat, player.feet, people, out);
-    rideLight.update(dt, riding, here.area === 'tunnel' || (!!here.label && here.area === 'track'), rideSpeed, { feet: player.feet, yaw: player.yaw, seated: player.seated, seatYaw: player.seatYaw, seatSide: player.seatSide });
-    if (!driving && (player.stepped > 0 || player.landed > 0)) {
-      const surface: Surface = riding ? 'rubber' : here.area === 'escalator' ? 'metal' : here.area === 'track' || here.area === 'tunnel' ? (player.feet.y < 0.5 ? 'gravel' : 'concrete')
-        : here.area === 'service' || here.label === text.kymlinge.name ? 'concrete' : here.label ? 'tile' : 'stone';
-      if (player.landed > 0) {
-        footsteps.land(player.landed, surface, out);
-        if (player.landed > 0.25) haptic(player.landed * 0.28, player.landed * 0.16, 55);
-      }
-      if (player.stepped > 0) footsteps.update(player.stepped, player.running, surface, out);
-    } else footsteps.rest();
-    coffee.update(dt, time, out);
-    const onPlatform = here.station !== null && !here.label && (here.area === 'platform' || here.area === 'track') ? world.stations[here.station] : null;
-    platformLife.update(dt, time, onPlatform, player.feet, platformServices, people, out, era.past);
-    const near = here.station !== null && (here.area === 'platform' || here.area === 'track' || here.area === 'hall' || here.area === 'escalator') ? world.stations[here.station] : null;
-    regulars.update(dt, time, near, player.feet, services, riding, people && !era.past, realOn);
-    festivities.update(dt, time, here, player.feet, services, rider ? { index: rider.index, train: rider.train } : null, occasion(time), people, out);
-    disruptions.update(dt);
-    warnings.update(dt);
-    for (const busker of buskers) busker.update(dt, time, player.camera.position, out);
-    for (const sax of saxophonists) sax.update(dt, time, player.camera.position, out);
-    for (const riders of beltRiders) riders.update(dt, time, player.feet, people, world.escalatorsRunning, busyness(time), era.past);
+    lifeCtx.here = here;
+    lifeCtx.hour = hour;
+    lifeCtx.rider = rider;
+    lifeCtx.rideSpeed = rideSpeed;
+    lifeCtx.out = out;
+    lifeRunner.step('life', lifeCtx, dt);
     lap('life');
-    // The rush hour crowd presses on the player next frame.
-    player.push.set(0, 0, 0);
-    player.pace = 1;
-    preacher.update(dt, time, here, player.feet, riding && riding !== driver.train ? riding : null, out);
-    player.pace = Math.min(player.pace, preacher.pace);
-    for (const rush of rushes) {
-      rush.update(dt, time, player.feet, player.yaw, out);
-      player.push.add(rush.push);
-      player.pace = Math.min(player.pace, rush.pace);
-    }
-    effects.update(time, player.feet, movingTrains, riding, weather.state.temperature, out);
-    ambience.update({
-      time, dt, listener: player.feet, location: here, trains: movingTrains, riding: movingTrains.find((m) => m.train === riding) ?? null,
-      people, busy: busyness(time), occasion: occasion(time), escalatorsRunning: world.escalatorsRunning, tourists: summerTimetable(time), past: era.past,
-    }, out);
-    hallLife.update(dt, time, here.area === 'hall' ? here.station : null, player.feet, player.camera, isCold(weather.state.temperature));
-    // Only the trains in sight carry inspectors anyone could meet (their figures ride in the train's group, hidden with it).
-    fareServices.length = 0;
-    let ridingFare: FareService | null = null;
-    for (let i = 0; i < services.length; i++) {
-      const s = services[i];
-      if (!s.state || (s.train !== riding && Math.abs(s.state.x - player.feet.x) >= INSPECTOR_REACH)) continue;
-      const fs: FareService = { index: s.index, train: s.train, time: s.clock, state: s.state, active: s.active, timetable: s.timetable };
-      fareServices.push(fs);
-      if (s.train === riding) ridingFare = fs;
-    }
-    fares.update(dt, time, player.feet, ridingFare, fareServices, out);
+    lifeRunner.step('effects', lifeCtx, dt);
     lap('effects');
     const me: GhostPose = { x: player.feet.x, y: player.feet.y, z: player.feet.z, yaw: player.yaw, ride: -1, lx: 0, lz: 0 };
     // Other players see you inside the train you ride: a timetable train by its index, which every client shares, and
@@ -2682,17 +2680,10 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       for (const s of world.stations) if (Math.abs(s.cx - player.feet.x) < CLOCK_REACH) s.setTime(clock);
       const onLine = lineHere();
       hud.setLine(net.lines[onLine].name, !!net.lines[onLine].overhead);
-      // Only the line the player is on has its announcements fetched.
-      if (onLine !== warmedLine) {
-        warmedLine = onLine;
-        audio.preload([...new Set(net.stations.filter((s) => s.lines.includes(onLine)).flatMap((s) => Object.values(STATION_RECORDINGS[s.name] ?? {})))]);
-      }
       hud.setClock(loopOffset ? `${formatClock(time)} · ${text.loop.badge}` : formatClock(time));
       const today = stockholm(time);
       const conditions = { busy: busyness(time), season: season(time), wet: weather.umbrellas(time) || warnings.wet, storm: warnings.wet, occasion: occasion(time), heat: summerHeat(today), tourists: summerTimetable(time), past: era.past };
-      crowd.setConditions(conditions);
-      stationWeights.forEach((w, i) => { escalatorBusy[i] = Math.min(1, conditions.busy * w); });
-      for (const rush of rushes) rush.setConditions(conditions);
+      lifeRunner.setConditions(conditions);
       // Posters, broken escalators, the newspaper's date and winter fog on the windows follow the day.
       for (const s of world.stations) {
         // SL's real reports of a broken escalator win over the made-up day's.
@@ -2709,7 +2700,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       const mapTrains: Array<{ x: number; z: number }> = [];
       for (const s of services) if (s.train.isActive) mapTrains.push({ x: s.train.position.x, z: s.train.position.z });
       if (silverTrain.isActive) mapTrains.push({ x: silverTrain.position.x, z: silverTrain.position.z });
-      if (driving) mapTrains.push({ x: driver.train.position.x, z: driver.train.position.z });
+      if (driving()) mapTrains.push({ x: driver.train.position.x, z: driver.train.position.z });
       hud.drawMap(mapTrains, player.feet, exploration.explored());
       if (++placeTimer % 5 === 0) rememberPlace();
       // After the last train: say so, once a night, when you reach a platform.
@@ -2742,275 +2733,34 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   }
 
   if (debug) {
-    // Optional camera pose, for screenshots: ?debug&x=..&y=..&z=..&yaw=..&pitch=..
-    // Time: `t` (seconds from a fixed weekday noon), `clock=HH:MM`, `weather=snow`, `silverpilen`.
-    const num = (k: string) => (params.has(k) ? Number(params.get(k)) : undefined);
-    const px = num('x');
-    const py = num('y');
-    const pz = num('z');
-    if (px !== undefined || py !== undefined || pz !== undefined) {
-      player.teleport(new Vector3(px ?? player.feet.x, py ?? player.feet.y, pz ?? player.feet.z), num('yaw'));
-    }
-    const pp = num('pitch');
-    if (pp !== undefined) player.pitch = pp;
-    Object.assign(window, {
-      __us: {
-        physics,
-        player,
-        world,
-        timetable,
-        timetables,
-        operations,
-        services,
-        real,
-        silver,
-        driver,
-        weather,
-        warnings,
-        ghosts,
-        fares,
-        renderer,
-        lost,
-        crowd,
-        get time() {
-          return time;
-        },
-        set time(t: number) {
-          time = t;
-        },
-        /** Sets the time as the game does after a pause: whoever rides a train stays aboard it. */
-        jump(t: number) {
-          jumpTime(t);
-        },
-        goto(i: number) {
-          const s = world.stations[i];
-          player.teleport(s.spawn, s.exitDir > 0 ? -Math.PI / 2 : Math.PI / 2);
-        },
-        /**
-         * Up on the street out of a station's hall `k` (the station by name or index), at the top of its stairs or out
-         * of its door, facing out; from a hall under the tracks in the open, on the square its side stairs come up on.
-         */
-        street(station: number | string, k = 0) {
-          const s = typeof station === 'number' ? world.stations[station] : world.stations.find((t) => t.name === station);
-          const hall = s?.halls[k];
-          const plan = s && net.stations[s.index].halls?.[k];
-          if (s && hall?.exit.across && plan?.down) {
-            // Out on the square beyond the top of the stairs, which come up in its middle.
-            const { square, across } = underHall(plan, k);
-            player.teleport(new Vector3(s.cx + (square.x0 + square.x1) / 2, -s.ground + 0.6, across > 0 ? square.z1 - 4 : square.z0 + 4), across > 0 ? Math.PI : 0);
-            return;
-          }
-          if (!hall?.exit.street) return;
-          const { exit } = hall;
-          player.teleport(new Vector3(exit.x + hall.dir * (exit.cut + (exit.cut ? 2 : 6)), exit.street!.y + 0.1, 0), hall.dir > 0 ? -Math.PI / 2 : Math.PI / 2);
-        },
-        kymlinge() {
-          player.teleport(world.kymlinge.spawn, -Math.PI / 2);
-        },
-        rush: rushes[0],
-        /** The City passage, facing the crowd toward the commuter trains. */
-        city() {
-          const p = world.stations.find((s) => s.passage)?.passage;
-          if (p) player.teleport(new Vector3((p.bounds.x0 + p.bounds.x1) / 2, p.bounds.y, p.bounds.z0 + 20), Math.PI);
-        },
-        /**
-         * Times `seconds` of frames run by hand: `renderMs` waits for the GPU after each render (a one-pixel read),
-         * `logicMs` is the rest. Also the last frame's draw calls and triangles, and what is in GPU memory.
-         */
-        perf(seconds = 3, rate = 30) {
-          const gl = renderer.getContext();
-          const pixel = new Uint8Array(4);
-          const render = renderer.render.bind(renderer);
-          let renderMs = 0;
-          renderer.render = (s, c) => {
-            const t = performance.now();
-            render(s, c);
-            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-            renderMs += performance.now() - t;
-          };
-          const t0 = performance.now();
-          try { this.step(seconds, rate); } finally { renderer.render = render; }
-          const frames = seconds * rate;
-          const total = performance.now() - t0;
-          const round = (v: number) => Math.round(v * 100) / 100;
-          return {
-            frameMs: round(total / frames), logicMs: round((total - renderMs) / frames), renderMs: round(renderMs / frames),
-            calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
-            geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length ?? 0,
-            where: world.locate(player.feet),
-          };
-        },
-        /**
-         * In the dev server: times every method of every class in the game's modules over `seconds` of frames run by
-         * hand, and lists the ones that take the most, in milliseconds per frame (a method's time includes what it
-         * calls) and calls per frame.
-         */
-        async hotspots(seconds = 3, rate = 15, top = 25) {
-          if (!import.meta.env.DEV) return null;
-          const modules = import.meta.glob('./**/*.ts');
-          const stats = new Map<string, [number, number]>();
-          const undo: Array<() => void> = [];
-          for (const [path, load] of Object.entries(modules)) {
-            const mod = (await load()) as Record<string, unknown>;
-            for (const [name, value] of Object.entries(mod)) {
-              if (typeof value !== 'function' || !value.prototype) continue;
-              const proto = value.prototype as Record<string, unknown>;
-              for (const key of Object.getOwnPropertyNames(proto)) {
-                const d = Object.getOwnPropertyDescriptor(proto, key);
-                if (key === 'constructor' || !d || typeof d.value !== 'function') continue;
-                const fn = d.value as (...args: unknown[]) => unknown;
-                const label = `${path.replace(/^\.\//, '').replace(/\.ts$/, '')}: ${name}.${key}`;
-                proto[key] = function (this: unknown, ...args: unknown[]) {
-                  const t = performance.now();
-                  try { return fn.apply(this, args); } finally {
-                    const e = stats.get(label) ?? [0, 0];
-                    e[0] += performance.now() - t;
-                    e[1]++;
-                    stats.set(label, e);
-                  }
-                };
-                undo.push(() => { proto[key] = fn; });
-              }
-            }
-          }
-          const frames = seconds * rate;
-          const t0 = performance.now();
-          try { this.step(seconds, rate); } finally { for (const u of undo) u(); }
-          const round = (v: number) => Math.round(v * 100) / 100;
-          return {
-            frameMs: round((performance.now() - t0) / frames),
-            top: [...stats].sort((x, y) => y[1][0] - x[1][0]).slice(0, top).map(([label, [ms, n]]) => ({ method: label, ms: round(ms / frames), calls: round(n / frames) })),
-          };
-        },
-        /** With `?spector` in the dev server: captures the next frame with SpectorJS and sums it up. */
-        async spector(commands = 6000) {
-          if (!import.meta.env.DEV || !params.has('spector')) return null;
-          const mod = (await import('spectorjs')) as unknown as { Spector?: new () => SpectorLike; default?: { Spector: new () => SpectorLike } };
-          const Spector = mod.Spector ?? mod.default!.Spector;
-          const w = window as unknown as { __spector?: SpectorLike };
-          const spector = (w.__spector ??= new Spector());
-          const capture = await new Promise<SpectorCapture>((resolve) => {
-            spector.onCapture.add(resolve);
-            spector.captureCanvas(renderer.domElement, commands, true);
-            this.step(2 / 30, 30);
-          });
-          return summarizeCapture(capture);
-        },
-        /** The slowest recent frames (over 40 ms), with how long each part of them took. */
-        slowFrames(clear = false) {
-          const out = [...slowLog];
-          if (clear) slowLog.length = 0;
-          return out;
-        },
-        /** Per-frame CPU+render work times in ms (independent of display vsync), for `scripts/fps.ts`. */
-        workFrames(clear = false) {
-          const out = [...workLog];
-          if (clear) workLog.length = 0;
-          return out;
-        },
-        /** Whether the 1975 train models have finished idle prebuilding and GPU warming. */
-        get retroReady() {
-          return retroWarmed;
-        },
-        /**
-         * Back to full resolution, as at the start, for timing a scene: the slow frames of a warm-up (building what
-         * lies near a station far off) lower it a notch, and it only comes back after a minute of quick frames.
-         */
-        resetResolution() {
-          resolution.reset();
-          resize();
-          return renderer.getPixelRatio();
-        },
-        /**
-         * Stands by a train of `stock` waiting at the platform here, to look at it: three quarters ahead of its `front`
-         * or its `rear` from the track bed outside, its `side` or `coupling` from the platform, in the `cab` end of the
-         * carriage facing the bulkhead, or looking down the middle `aisle`. Runs frames until one stands at this
-         * platform. Returns its service index, or null.
-         */
-        trainView(stock: 'c20' | 'c30' | 'x60' | 'x1' = 'x60', view: 'front' | 'rear' | 'side' | 'cab' | 'coupling' | 'aisle' = 'front') {
-          const here = player.feet.x;
-          for (let k = 0; k < 300; k++) {
-            const svc = services.find((v) => v.active && v.train.stock.id === stock && v.train.heading !== 0 && Math.abs(v.train.position.x - here) < TRAIN_HALF_L + 20
-              && v.state?.speed === 0 && v.state.phase !== 'closing');
-            if (svc) {
-              const t = svc.train.position;
-              const d = view === 'rear' ? -svc.train.heading : svc.train.heading;
-              const out = Math.sign(t.z) || 1;
-              const join = svc.train.stock.couplings[svc.train.stock.couplings.length - 1] ?? 0;
-              const [cx, cy, cz, tx] = view === 'side' ? [t.x + d * (TRAIN_HALF_L - 19), t.y + PLATFORM_Y + 0.05, t.z - out * 5, t.x + d * (TRAIN_HALF_L - 3)]
-                : view === 'coupling' ? [t.x + join - 2.5, t.y + PLATFORM_Y + 0.05, t.z - out * 4.8, t.x + join]
-                : view === 'aisle' ? [t.x - 10, t.y + PLATFORM_Y + 0.02, t.z + aisleCenter(svc.train.seating), t.x + 10]
-                : view === 'cab' ? [t.x + d * (TRAIN_HALF_L - 5.5), t.y + PLATFORM_Y + 0.02, t.z + aisleCenter(svc.train.seating), t.x + d * (TRAIN_HALF_L + 1)]
-                : [t.x + d * (TRAIN_HALF_L + 7), t.y + 0.25, t.z + out * 2.4, t.x + d * (TRAIN_HALF_L - 7)];
-              player.teleport(new Vector3(cx, cy, cz), Math.atan2(-(tx - cx), -(t.z - cz)));
-              player.pitch = 0.03;
-              return svc.index;
-            }
-            this.step(2, 15);
-          }
-          return null;
-        },
-        /** Seats the player on the next train pulling into a blue line station, as the first minute does. */
-        ride() {
-          staged = false;
-          stageArrival();
-          return riding?.id ?? null;
-        },
-        /** How long each part of the frame takes, in milliseconds per frame, over `seconds` of frames run by hand. */
-        laps(seconds = 2, rate = 15) {
-          laps.clear();
-          this.step(seconds, rate);
-          const frames = seconds * rate;
-          return Object.fromEntries([...laps].map(([k, v]) => [k, Math.round((v / frames) * 100) / 100]));
-        },
-        /** Stages scene `i` of a life on the blue line at once, starting one if none plays. */
-        lifeScene(i: number) {
-          if (!life) startLife();
-          if (!life) return null;
-          life.index = Math.max(0, Math.min(life.scenes.length - 1, i));
-          lifeStage();
-          life.cutting = false;
-          return life.scenes[life.index];
-        },
-        summonSilverpilen() {
-          silver.summon(time);
-        },
-        /** Where Silverpilen is this frame, from the timetable or among SL's trains, or null. */
-        silverNow: () => silverState,
-        /** The year the world is in: `__us.era.set('1975')`. */
-        era,
-        /** A made-up power cut, as `?stromavbrott` makes, starting `after` seconds from now. */
-        powerCut(after = 2, seconds = 150) {
-          forceCut(time + after, seconds);
-        },
-        clearPowerCut() {
-          clearForcedCut();
-        },
-        drive: () => startDriving(),
-        stopDriving: () => stopDriving(),
-        /** Runs the game for `seconds` at `rate` frames per second, right now, even in a hidden tab. */
-        step(seconds = 1, rate = 30) {
-          manualDt = 1 / rate;
-          try { for (let i = 0; i < seconds * rate; i++) frame(); } finally { manualDt = null; }
-          return this.info();
-        },
-        setWeather(kind: WeatherKind) {
-          weather.state = { kind, intensity: kind === 'rain' || kind === 'snow' || kind === 'sleet' ? 0.8 : 0, temperature: kind === 'snow' ? -4 : 8, source: 'debug' };
-        },
-        info() {
-          return { renderer: renderer.info.render, memory: renderer.info.memory, feet: player.feet.toArray(), riding: riding?.id ?? null, where: world.locate(player.feet), clock: formatClock(time), open: serviceOpen(time), silverpilen: silverState };
-        },
-        feel: {
-          hitstop,
-          impactFlash,
-          rushes,
-          setMotion(on: boolean) {
-            if (on !== motion) toggleMotion();
-          },
-          get motion() {
-            return motion;
-          },
-        },
+    const { attachDebugApi } = await import('./debugApi');
+    attachDebugApi({
+      params, net, physics, player, world, timetable, timetables, operations, services, real, silver, driver,
+      weather, warnings, ghosts, fares, renderer, lost, crowd, rushes, resolution, hitstop, impactFlash,
+      slowLog, workLog, laps,
+      getTime: () => time,
+      setTime: (t) => { time = t; },
+      getRiding: () => riding,
+      getSilverState: () => silverState,
+      getRetroWarmed: () => retroWarmed,
+      getMotion: () => motion,
+      toggleMotion,
+      jumpTime,
+      resize,
+      stageRide: () => { staged = false; stageArrival(); return riding?.id ?? null; },
+      lifeScene: (i) => {
+        if (!life) startLife();
+        if (!life) return null;
+        life.index = Math.max(0, Math.min(life.scenes.length - 1, i));
+        lifeStage();
+        life.cutting = false;
+        return life.scenes[life.index];
+      },
+      startDriving,
+      stopDriving,
+      stepFrames: (seconds, rate) => {
+        manualDt = 1 / rate;
+        try { for (let i = 0; i < seconds * rate; i++) frame(); } finally { manualDt = null; }
       },
     });
   }

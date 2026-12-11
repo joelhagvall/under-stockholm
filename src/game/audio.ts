@@ -1,4 +1,4 @@
-import { ALIGHTING_WARNING_PATH, ANNOUNCEMENT_SIGNAL_PATH, RECORDED_ANNOUNCEMENTS, RECORDINGS, SIGNAL_SPEECH_GAP, DOOR_WARNING_PATH, WARNING_PAUSE, type RecordedAnnouncement } from './announcementSignal';
+import { SIGNAL_SPEECH_GAP, WARNING_PAUSE } from './announcements';
 import sv from './i18n/sv.json';
 import { RIDE_LAYOUT } from './layout';
 import { hallReverb } from './saxSolo';
@@ -47,10 +47,8 @@ export interface JourneySound {
 }
 
 /**
- * Train motion sound is synthesized. Station announcements use original clips;
- * messages missing from the library use the browser's Swedish voice, as does
- * every call in a build without the recordings (`RECORDINGS`), where the chime
- * and the door warning are synthesized too.
+ * Train motion sound, chime and door warning are synthesized. Station
+ * announcements use the browser's Swedish voice.
  */
 export class Audio {
   private ctx: AudioContext | null = null;
@@ -85,13 +83,7 @@ export class Audio {
   private finishAnnouncement: (() => void) | null = null;
   private readonly announcementNodes = new Set<AudioBufferSourceNode>();
   private signalBuffer: AudioBuffer | null = null;
-  private signalLoad: Promise<AudioBuffer | null> | null = null;
-  private readonly recordedBuffers = new Map<RecordedAnnouncement, AudioBuffer>();
-  private readonly recordedLoads = new Map<RecordedAnnouncement, Promise<AudioBuffer | null>>();
-  private readonly clipLoads = new Map<string, Promise<AudioBuffer | null>>();
   private doorBuffer: AudioBuffer | null = null;
-  private warningBuffer: AudioBuffer | null = null;
-  private warningLoad: Promise<AudioBuffer | null> | null = null;
 
   start(): void {
     if (this.ctx) {
@@ -129,15 +121,8 @@ export class Audio {
     this.reverbSend.connect(reverbTone);
     this.voiceReverbSend.connect(reverbTone);
     reverbTone.connect(reverb).connect(this.master);
-    if (RECORDINGS) {
-      this.signalLoad = this.loadClip(ANNOUNCEMENT_SIGNAL_PATH).then((buffer) => (this.signalBuffer = buffer));
-      this.warningLoad = this.loadClip(ALIGHTING_WARNING_PATH).then((buffer) => (this.warningBuffer = buffer));
-      void this.loadClip(DOOR_WARNING_PATH).then((buffer) => { this.doorBuffer = buffer; });
-      for (const key of this.wanted) void this.loadRecording(key);
-    } else {
-      this.signalBuffer = synthChime(ctx);
-      this.doorBuffer = synthDoorWarning(ctx);
-    }
+    this.signalBuffer = synthChime(ctx);
+    this.doorBuffer = synthDoorWarning(ctx);
 
     const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = noise.getChannelData(0);
@@ -197,54 +182,6 @@ export class Audio {
       pickVoice();
       speechSynthesis.addEventListener('voiceschanged', pickVoice);
     }
-  }
-
-  private loadClip(path: string): Promise<AudioBuffer | null> {
-    const cached = this.clipLoads.get(path);
-    if (cached) return cached;
-    const ctx = this.ctx;
-    if (!ctx) return Promise.resolve(null);
-    const load = fetch(`${import.meta.env.BASE_URL}${path}`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`Announcement: HTTP ${response.status}`);
-        return ctx.decodeAudioData(await response.arrayBuffer());
-      })
-      .catch((error: unknown) => { console.warn('Announcement clip could not load', path, error); return null; });
-    this.clipLoads.set(path, load);
-    return load;
-  }
-
-  /** Recordings to warm, for the line the player is on: fetched once sound is on, never the entire library. */
-  private wanted: RecordedAnnouncement[] = [];
-
-  preload(keys: RecordedAnnouncement[]): void {
-    this.wanted = keys;
-    if (this.ctx) for (const key of keys) void this.loadRecording(key);
-  }
-
-  private loadRecording(key: RecordedAnnouncement): Promise<AudioBuffer | null> {
-    const cached = this.recordedLoads.get(key);
-    if (cached) return cached;
-    const ctx = this.ctx;
-    if (!ctx) return Promise.resolve(null);
-    const { parts } = RECORDED_ANNOUNCEMENTS[key];
-    const load = Promise.all(parts.map((part) => (typeof part === 'string' ? this.loadClip(part) : Promise.resolve(part)))).then((clips) => {
-      if (clips.some((clip) => !clip)) return null;
-      // Numbers are pauses, in seconds of silence.
-      const decoded = clips as Array<AudioBuffer | number>;
-      const lengthOf = (clip: AudioBuffer | number) => (typeof clip === 'number' ? Math.round(clip * ctx.sampleRate) : clip.length);
-      const buffer = ctx.createBuffer(1, decoded.reduce<number>((length, clip) => length + lengthOf(clip), 0), ctx.sampleRate);
-      const samples = buffer.getChannelData(0);
-      let offset = 0;
-      for (const clip of decoded) {
-        if (typeof clip !== 'number') samples.set(clip.getChannelData(0), offset);
-        offset += lengthOf(clip);
-      }
-      this.recordedBuffers.set(key, buffer);
-      return buffer;
-    });
-    this.recordedLoads.set(key, load);
-    return load;
   }
 
   get isMuted(): boolean {
@@ -402,7 +339,7 @@ export class Audio {
     source.start(ctx.currentTime + delay);
   }
 
-  /** The C20's door closing warning: the original clip, or a synthesized one in a build without the recordings. */
+  /** The C20's synthesized door closing warning. */
   chime(volume: number): void {
     if (!this.ctx || !this.doorBuffer || this.muted || volume <= 0.01) return;
     const source = this.ctx.createBufferSource();
@@ -441,7 +378,7 @@ export class Audio {
     this.finishAnnouncement = null;
   }
 
-  announce(text: string, onStart: () => void, onEnd: () => void, withSignal = false, recording?: RecordedAnnouncement, onWarning?: () => void): void {
+  announce(text: string, onStart: () => void, onEnd: () => void, withSignal = false, onWarning?: () => void): void {
     this.cancelAnnouncement();
     this.finishAnnouncement = onEnd;
     // Subtitles still work without an audio context or an installed Swedish voice.
@@ -456,46 +393,10 @@ export class Audio {
       this.finishAnnouncement = null;
       onEnd();
     };
-    const playClip = (buffer: AudioBuffer, offset: number, duration: number, speechDelay: number, started: () => void, ended: () => void) => {
-      if (!active() || !this.ctx) return;
-      const source = this.ctx.createBufferSource();
-      source.buffer = buffer;
-      const gain = this.ctx.createGain();
-      gain.gain.value = 0.85;
-      source.connect(gain).connect(this.voices);
-      this.announcementNodes.add(source);
-      source.onended = () => {
-        this.announcementNodes.delete(source);
-        source.disconnect();
-        gain.disconnect();
-        if (!active()) return;
-        if (this.announcementTimer !== null) clearTimeout(this.announcementTimer);
-        this.announcementTimer = null;
-        ended();
-      };
-      source.start(0, offset, duration);
-      if (speechDelay === 0) started();
-      else this.announcementTimer = setTimeout(() => {
-        this.announcementTimer = null;
-        if (active()) started();
-      }, speechDelay * 1000);
-    };
     const afterSpeech = () => {
       if (!active()) return;
       if (!onWarning) { finish(); return; }
-      // A breath between the station call and the warning, as on the real trains.
-      const warn = (buffer: AudioBuffer | null) => {
-        if (!active()) return;
-        if (!buffer) { finish(); return; }
-        this.announcementTimer = setTimeout(() => {
-          this.announcementTimer = null;
-          if (active()) playClip(buffer, 0, buffer.duration, 0, onWarning, finish);
-        }, WARNING_PAUSE * 1000);
-      };
-      if (this.warningBuffer) warn(this.warningBuffer);
-      else if (this.warningLoad) void this.warningLoad.then(warn);
-      else this.announcementTimer = setTimeout(() => {
-        // No recording of the warning: the browser's voice says it.
+      this.announcementTimer = setTimeout(() => {
         this.announcementTimer = null;
         if (!active()) return;
         if (!this.voice || !('speechSynthesis' in window)) { onWarning(); finish(); return; }
@@ -509,46 +410,28 @@ export class Audio {
         speechSynthesis.speak(u);
       }, WARNING_PAUSE * 1000);
     };
-    const begin = (buffer: AudioBuffer | null) => {
-      // Loading must not resurrect an announcement after the listener has moved away.
+    const buffer = withSignal ? this.signalBuffer : null;
+    if (buffer) this.playSignal(buffer);
+    const delay = buffer ? buffer.duration + SIGNAL_SPEECH_GAP : 0;
+    this.announcementTimer = setTimeout(() => {
+      this.announcementTimer = null;
       if (generation !== this.announcementGeneration || this.muted) return;
-      if (buffer) this.playSignal(buffer);
-      const delay = buffer ? buffer.duration + SIGNAL_SPEECH_GAP : 0;
-      this.announcementTimer = setTimeout(() => {
-        this.announcementTimer = null;
-        if (generation !== this.announcementGeneration || this.muted) return;
-        if (!this.voice || !('speechSynthesis' in window)) { onStart(); if (onWarning) afterSpeech(); return; }
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'sv-SE';
-        u.voice = this.voice;
-        u.rate = 1;
-        u.pitch = 1;
-        u.volume = this.volumes.master * this.volumes.announcements;
-        u.onstart = () => { if (generation === this.announcementGeneration) onStart(); };
-        u.onend = afterSpeech;
-        u.onerror = () => { if (generation === this.announcementGeneration) onStart(); };
-        speechSynthesis.speak(u);
-      }, delay * 1000);
-    };
-    const synthesized = () => {
-      if (!withSignal) begin(null);
-      else if (this.signalBuffer) begin(this.signalBuffer);
-      else if (this.signalLoad) void this.signalLoad.then(begin);
-      else begin(null);
-    };
-    if (!recording) { synthesized(); return; }
-    const playRecording = (buffer: AudioBuffer | null) => {
-      if (generation !== this.announcementGeneration || this.muted || !this.ctx) return;
-      if (!buffer) { synthesized(); return; }
-      playClip(buffer, 0, buffer.duration, RECORDED_ANNOUNCEMENTS[recording].speechDelay, onStart, afterSpeech);
-    };
-    const buffer = this.recordedBuffers.get(recording);
-    if (buffer) playRecording(buffer);
-    else void this.loadRecording(recording).then(playRecording);
+      if (!this.voice || !('speechSynthesis' in window)) { onStart(); if (onWarning) afterSpeech(); return; }
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'sv-SE';
+      u.voice = this.voice;
+      u.rate = 1;
+      u.pitch = 1;
+      u.volume = this.volumes.master * this.volumes.announcements;
+      u.onstart = () => { if (generation === this.announcementGeneration) onStart(); };
+      u.onend = afterSpeech;
+      u.onerror = () => { if (generation === this.announcementGeneration) onStart(); };
+      speechSynthesis.speak(u);
+    }, delay * 1000);
   }
 }
 
-/** The two-note chime before an announcement, for a build without the recordings: a soft high and a lower note. */
+/** The two-note chime before an announcement: a soft high and a lower note. */
 export function synthChime(ctx: BaseAudioContext): AudioBuffer {
   const rate = ctx.sampleRate;
   const buffer = ctx.createBuffer(1, Math.ceil(rate * 1.6), rate);

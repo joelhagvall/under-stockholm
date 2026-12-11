@@ -128,7 +128,7 @@
             "gamePlatform": ["Web browser", "Desktop", "Mobile", "Tablet"],
             "applicationCategory": "GameApplication",
             "operatingSystem": "Any, with a modern web browser (Windows, macOS, Linux, iOS, Android)",
-            "browserRequirements": "Requires WebGL and WebAssembly in a modern web browser",
+            "browserRequirements": "Requires WebGL in a modern web browser",
             "playMode": ["SinglePlayer", "MultiPlayer"],
             "isAccessibleForFree": true,
             "offers": {
@@ -140,7 +140,7 @@
             },
             "license": "https://opensource.org/licenses/MIT",
             "codeRepository": "https://github.com/joelhagvall/under-stockholm",
-            "programmingLanguage": ["TypeScript", "WebGL", "WebAssembly"],
+            "programmingLanguage": ["TypeScript", "WebGL"],
             "sameAs": ["https://github.com/joelhagvall/under-stockholm"],
             "keywords": "Stockholm metro game, Stockholm commuter rail, pendeltåg simulator, Stockholm subway simulator, free 3D browser game, SL live trains, T-Centralen, Stockholm City, Kymlinge ghost station, Silverpilen, C20, C30, X60, blue line, red line, green line",
             "featureList": [
@@ -247,8 +247,7 @@
         </div>
         <p class="menu-board is-pending" id="departures" translate="no" lang="sv"><span class="menu-board-row"><span>10</span> <span>Hjulsta</span> <span></span></span> <span class="menu-board-row"><span>11</span> <span>Akalla</span> <span></span></span></p>
         <p class="menu-lead" id="main-content" tabindex="-1">Walk the platforms, ride the escalators and take the metro through hand-painted caves in the rock, or ride the commuter trains across the county.</p>
-        <!-- game -->
-        <div class="menu-actions" data-soon="The game opens soon. Until then, follow the trains on the line below.">
+        <div class="menu-actions">
           <button type="button" class="menu-start" id="start">Go down to the metro</button>
           <button type="button" class="menu-continue" id="continue" hidden>Continue where you were<small></small></button>
         </div>
@@ -257,7 +256,6 @@
           <li><button type="button" id="network"><span>See the whole network</span><small>Every train under the city right now</small></button></li>
           <li><a id="life" href="?liv"><span>A life on the blue line</span><small>1975 to 2050 in three minutes</small></a></li>
         </ul>
-        <!-- /game -->
         <p class="menu-status" id="status" role="status" aria-live="polite" data-loading="Loading the metro…" data-error="The game could not start. Reload the page or try another browser." data-webgl="Your browser could not start 3D graphics (WebGL). Turn on hardware acceleration in its settings and restart it, or try another browser." data-blocked="One of the game's files was stopped on the way: the network, a proxy or security software sent something else instead. Try another network, such as your phone's, or turn off the filter for this site." data-old="Your browser is too old for the game. Update it, or try another, newer browser."></p>
         <img class="menu-shot" src="../og.jpg" width="1200" height="630" loading="lazy" decoding="async" alt="The platform at T-Centralen in the game, blue vines painted on the rock and a train with its doors open." />
         <section class="line-now" id="line-now" data-line="blue" aria-labelledby="line-now-heading">

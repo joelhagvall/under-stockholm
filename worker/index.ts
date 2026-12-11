@@ -117,7 +117,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    // ASSETS owns the build's CSP, including any configured external relay and legacy WASM support.
+    // ASSETS owns the build's CSP, including any configured external relay.
     if (!RELAY.test(url.pathname) && !url.pathname.startsWith('/feeds/')) {
       const response = await env.ASSETS.fetch(request);
       if (!url.hostname.endsWith('.workers.dev')) return response;

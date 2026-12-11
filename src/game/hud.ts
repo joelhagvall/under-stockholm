@@ -193,16 +193,21 @@ export class Hud {
         <section class="pause-modes" aria-labelledby="pause-modes-title">
           <h3 id="pause-modes-title" data-t="modes"></h3>
           <div class="pause-mode-list">
-            <button type="button" class="pause-option pause-trip" aria-expanded="false" aria-controls="pause-trip"><span class="pause-mode-title" data-t="trip.button"></span><span class="pause-mode-hint" data-t="modeHints.trip"></span></button>
             <button type="button" class="pause-option pause-driver" data-key="drive"><span class="pause-mode-title"></span><span class="pause-mode-hint" data-t="modeHints.driver"></span></button>
-            <button type="button" class="pause-option pause-guard"><span class="pause-mode-title"></span><span class="pause-mode-hint" data-t="modeHints.guard"></span></button>
-            <button type="button" class="pause-option pause-show"><span class="pause-mode-title" data-t="show.button"></span><span class="pause-mode-hint" data-t="modeHints.show"></span></button>
-            <button type="button" class="pause-option pause-life"><span class="pause-mode-title" data-t="life"></span><span class="pause-mode-hint" data-t="modeHints.life"></span></button>
             <button type="button" class="pause-option pause-network"><span class="pause-mode-title" data-t="network"></span><span class="pause-mode-hint" data-t="modeHints.network"></span></button>
+            <button type="button" class="pause-option pause-show"><span class="pause-mode-title" data-t="show.button"></span><span class="pause-mode-hint" data-t="modeHints.show"></span></button>
             <button type="button" class="pause-option pause-era" aria-pressed="false"><span class="pause-mode-head"><span class="pause-mode-title" data-t="era.toggle"></span> <strong></strong></span><span class="pause-mode-hint" data-t="modeHints.era"></span></button>
-            <button type="button" class="pause-option pause-saver" data-key="screensaver"><span class="pause-mode-title" data-t="saver.start"></span><span class="pause-mode-hint" data-t="modeHints.saver"></span></button>
-            <button type="button" class="pause-option pause-photo" data-key="photo"><span class="pause-mode-title" data-t="photo.button"></span><span class="pause-mode-hint" data-t="modeHints.photo"></span></button>
           </div>
+          <details class="pause-more-modes">
+            <summary data-t="moreModes"></summary>
+            <div class="pause-mode-list">
+              <button type="button" class="pause-option pause-trip" aria-expanded="false" aria-controls="pause-trip"><span class="pause-mode-title" data-t="trip.button"></span><span class="pause-mode-hint" data-t="modeHints.trip"></span></button>
+              <button type="button" class="pause-option pause-guard"><span class="pause-mode-title"></span><span class="pause-mode-hint" data-t="modeHints.guard"></span></button>
+              <button type="button" class="pause-option pause-life"><span class="pause-mode-title" data-t="life"></span><span class="pause-mode-hint" data-t="modeHints.life"></span></button>
+              <button type="button" class="pause-option pause-saver" data-key="screensaver"><span class="pause-mode-title" data-t="saver.start"></span><span class="pause-mode-hint" data-t="modeHints.saver"></span></button>
+              <button type="button" class="pause-option pause-photo" data-key="photo"><span class="pause-mode-title" data-t="photo.button"></span><span class="pause-mode-hint" data-t="modeHints.photo"></span></button>
+            </div>
+          </details>
         </section>
         <p class="pause-links">
           <button type="button" class="pause-support pause-unstuck" data-t="unstuck.button"></button>
@@ -353,6 +358,7 @@ export class Hud {
   setGuardButton(on: boolean): void {
     this.guarding = on;
     this.guardButton.querySelector('.pause-mode-title')!.textContent = on ? text.guard.exit : text.guard.start;
+    if (on) this.pause.querySelector<HTMLDetailsElement>('.pause-more-modes')!.open = true;
   }
 
   /** The security guard's card: the case the radio has given you and where it is. */
@@ -680,11 +686,11 @@ export class Hud {
     return this.pauseCard;
   }
 
-  /** Focusable controls inside the currently visible pause panel, excluding hidden subtrees. */
+  /** Focusable controls inside the currently visible pause panel, excluding hidden or collapsed subtrees. */
   private menuFocusables(): HTMLElement[] {
     const panel = this.activePanel();
-    return [...panel.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]')]
-      .filter((el) => !el.hidden && !el.closest('[hidden]'));
+    return [...panel.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], summary')]
+      .filter((el) => !el.hidden && !el.closest('[hidden]') && (el.tagName === 'SUMMARY' || !el.closest('details:not([open])')));
   }
 
   /** Moves keyboard/gamepad focus to the next or previous control in the open pause panel. */

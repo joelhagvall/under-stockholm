@@ -13,9 +13,10 @@ test('only the configured relay origins are added, without paths, credentials or
   expect(() => securityHeaders({ relay: 'data:text/plain,hello' })).toThrow('VITE_GHOSTS_URL');
 });
 
-test('game builds allow Safari 15 WASM, while report pages keep evaluation blocked', () => {
-  const game = securityHeaders({ wasm: true, site: 'http://localhost:4173/' });
-  expect(directive(game, 'script-src')).toContain("'unsafe-eval'");
+test('CSP blocks eval and inline scripts on all responses', () => {
+  const game = securityHeaders({ site: 'http://localhost:4173/' });
+  expect(directive(game, 'script-src')).toEqual(["'self'"]);
+  expect(directive(game, 'script-src')).not.toContain("'unsafe-eval'");
   expect(directive(game, 'script-src')).not.toContain("'unsafe-inline'");
   expect(directive(game, 'connect-src')).toContain('ws://localhost:4173');
   expect(directive(securityHeaders(), 'script-src')).toEqual(["'self'"]);

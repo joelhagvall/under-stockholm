@@ -4,12 +4,11 @@
 // address past its share is refused by the hub, which says so, and then by the Worker alone; sockets and their messages
 // count; an IPv6 /48 is one block; and the players' budget, the notes' and reports' and the feeds' cannot spend each other.
 // Every scenario uses addresses of its own, as the counts are kept per address for the whole run.
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const root = join(import.meta.dir, '..');
-const hasGame = readdirSync(join(root, 'dist', 'assets')).some((name) => name.endsWith('.wasm'));
 const probe = Bun.serve({ port: 0, fetch: () => new Response() });
 const port = probe.port!;
 probe.stop(true);
@@ -76,7 +75,7 @@ try {
     expect(`${path} prevents MIME sniffing`, r.headers.get('x-content-type-options'), 'nosniff');
     const csp = r.headers.get('content-security-policy') ?? '';
     expect(`${path} blocks inline scripts`, /script-src[^;]*'unsafe-inline'/.test(csp), false);
-    expect(`${path} has the appropriate WASM exception`, csp.includes("'unsafe-eval'"), hasGame && (path === '/' || path === '/en/'));
+    expect(`${path} blocks eval / unsafe-eval`, csp.includes("'unsafe-eval'") || csp.includes("'wasm-unsafe-eval'"), false);
     expect(`${path} sets robots indexing policy`, r.headers.get('x-robots-tag'), path === '/' || path === '/en/' ? null : 'noindex, nofollow');
     await r.arrayBuffer();
   }

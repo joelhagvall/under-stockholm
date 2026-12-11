@@ -590,6 +590,7 @@
   "life": "A life on the blue line",
   "network": "See the whole network",
   "modes": "Something else",
+  "moreModes": "More modes",
   "modeHints": {
     "trip": "Puts you on the right train",
     "driver": "Practice train on its own track",

@@ -9,7 +9,7 @@ import { resetRelayBackoff } from '../../src/game/relay';
 for (const key of Object.keys(process.env)) if (key.startsWith('TRAFIKLAB_')) delete process.env[key];
 
 // Vite's build constants (vite.config.ts), as in development.
-Object.assign(globalThis, { __GAME__: true, __RECORDINGS__: true, __BUILD__: 'test-build' });
+Object.assign(globalThis, { __BUILD__: 'test-build' });
 
 // Prevent global module state (forced power cuts, UI language, relay backoff) from leaking across tests.
 afterEach(() => {

@@ -1,9 +1,12 @@
 import text from './i18n/sv.json';
-import { ARRIVAL_PAUSE, RECORDED_ANNOUNCEMENTS, STATION_RECORDINGS, WARNING_PAUSE, type RecordedAnnouncement } from './announcementSignal';
 import type { Network } from './line';
 import { PLATFORM_HALF_L, TRAIN_HALF_L } from './layout';
 import type { Timetable, TrainState } from './timetable';
 import type { Disruption } from './disruptions';
+
+export const SIGNAL_SPEECH_GAP = 0.1;
+export const WARNING_PAUSE = 0.7;
+export const ARRIVAL_PAUSE = 1.2;
 
 export interface AnnouncementService {
   id: number;
@@ -23,7 +26,6 @@ export interface Announcement {
   /** Optional shorter on-screen text, independent of the spoken message. */
   caption?: string;
   signal: boolean;
-  recording?: RecordedAnnouncement;
   /** A stopped train may continue an active notice, but boarding must not start it. */
   startAllowed?: boolean;
   alightingWarning?: boolean;
@@ -68,22 +70,18 @@ export function announcementAt(net: Network, services: AnnouncementService[], li
     const terminal = stop.kind === 'station' && stop.terminal;
     const key = `aboard:${id}:${cycle}:${target}`;
     const def = net.stations[stop.station];
-    // T-Centralen's recorded approach already names the transfers, so its arrival is the name alone.
+    // T-Centralen's approach names the transfers, so its arrival is the name alone.
     const transferOnApproach = stop.kind === 'station' && def.name === 'T-Centralen';
-    const clips = STATION_RECORDINGS[def.name];
-    const nextRecording = terminal ? clips?.terminalNext ?? clips?.next : clips?.next;
     // Finish next + warning before switching to a separate arrival notice.
-    const arrivalDelay = Math.max(0, (nextRecording ? RECORDED_ANNOUNCEMENTS[nextRecording].duration : 4) + WARNING_PAUSE + WARNING_DURATION + ARRIVAL_PAUSE - NEXT_STOP_PLATFORM_LEAD);
+    const arrivalDelay = Math.max(0, 4 + WARNING_PAUSE + WARNING_DURATION + ARRIVAL_PAUSE - NEXT_STOP_PLATFORM_LEAD);
     const nextNotice = (startAllowed: boolean): Announcement => ({
       key: `${key}:next`, signal: true, startAllowed, alightingWarning: true,
-      recording: nextRecording,
       caption: [format(text.announcements.next, { station: def.name }), terminal ? text.announcements.leaveTrain : ''].filter(Boolean).join(' '),
       text: [format(text.announcements.next, { station: def.name }), transferOnApproach ? def.transfer : '', terminal ? text.announcements.leaveTrain : ''].filter(Boolean).join(' '),
     });
     const arrivalNotice = (startAllowed: boolean): Announcement => ({
       key: `${key}:arrival`, signal: false, startAllowed,
       caption: [def.name + '.', terminal ? text.announcements.leaveTrain : ''].filter(Boolean).join(' '),
-      recording: terminal ? clips?.terminalArrival ?? clips?.arrival : clips?.arrival,
       text: [def.name + '.', transferOnApproach ? '' : def.transfer, terminal ? text.announcements.leaveTrain : ''].filter(Boolean).join(' '),
     });
     const atPlatform = (pose: TrainState) => Math.abs(pose.x - timetable.stationX[stop.station]) <= PLATFORM_HALF_L + TRAIN_HALF_L;

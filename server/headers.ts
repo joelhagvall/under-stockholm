@@ -1,5 +1,5 @@
 /** Browser policy shared by the static build, the production preview and Worker responses. */
-export function securityHeaders(options: { site?: string; relay?: string; wasm?: boolean } = {}): Record<string, string> {
+export function securityHeaders(options: { site?: string; relay?: string } = {}): Record<string, string> {
   const connections = new Set(["'self'", 'data:']);
   // Explicit socket origins also work in older Safari, whose 'self' does not cover WebSockets.
   if (options.site) {
@@ -20,8 +20,7 @@ export function securityHeaders(options: { site?: string; relay?: string; wasm?:
     'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
     'Content-Security-Policy': [
       "default-src 'self'",
-      // Safari 15 needs unsafe-eval for WASM. Inline scripts remain blocked; report pages need neither exception.
-      `script-src 'self'${options.wasm ? " 'wasm-unsafe-eval' 'unsafe-eval'" : ''}`,
+      "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "media-src 'self' data: blob:",

@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Glob } from 'bun';
-import { deployFlags } from '../scripts/tested';
 
 const ROOT = resolve(import.meta.dir, '..');
 
@@ -63,11 +62,12 @@ test('repository uses Bun only: no npm, yarn or pnpm lockfiles or invocations', 
   }
 });
 
-test('recorded Utrop announcements stay local and default deploys build with RECORDINGS=0', () => {
+test('recorded Utrop announcements stay local and are always stripped from production builds', () => {
   const audio = trackedFiles().filter((f) => f.startsWith('public/audio/'));
   const leaked = audio.filter((f) => !f.startsWith('public/audio/sfx/') && f !== 'public/audio/catalog.json' && f !== 'public/audio/README.md');
   expect(leaked, 'Utrop announcement clips must never be committed or shipped publicly').toEqual([]);
-  expect(deployFlags(false, false)).toEqual({ LANDING_ONLY: '0', RECORDINGS: '0' });
+  const vite = readFileSync(join(ROOT, 'vite.config.ts'), 'utf8');
+  expect(vite).toContain('stripUnapprovedAudio');
 });
 
 test('public/ and src/ stay free of unapproved asset files', () => {

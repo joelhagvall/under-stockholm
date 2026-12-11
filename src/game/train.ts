@@ -1,4 +1,3 @@
-import type RAPIER from '@dimforge/rapier3d';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -23,7 +22,7 @@ import { DOOR_PASSABLE } from './feel';
 import { C30_LAMP, c30LightRing, CAB_X, FLOOR, frontOf, hasDisplays, L, NOSE, seatBays, seatStyle, stockOf, trainModel, W, wallSegments, WIN_LO, DEST_CANVAS, X1_CARD, X1_LAMP, X1_NUMBER, X1_STRIPES, type Front, type SeatStyle, type TrainVariant } from './trainModel';
 import { aimLamps, headlightBeam } from './headlights';
 import { X60_DEST, X60_LAMP, X60_NUMBER } from './x60Front';
-import type { Physics } from './physics';
+import type { Physics, StaticCollider } from './physics';
 
 // Double-sided: the hand-built nose quads do not share one winding order.
 const exteriorMaterial = new MeshLambertMaterial({ vertexColors: true, map: detailTexture(), side: DoubleSide });
@@ -250,7 +249,7 @@ function displayGeometry(stock: Stock): BufferGeometry {
 }
 
 interface DoorCollider {
-  collider: RAPIER.Collider;
+  collider: StaticCollider;
   side: -1 | 1;
 }
 
@@ -263,13 +262,10 @@ export class Train {
   }
   /** Changes in the time machine, where the commuter trains are X1s on their own layout (see `setLook`). */
   private layout: Stock;
-  /**
-   * Colliders are parentless and moved by hand. Attaching them to a kinematic
-   * body makes Rapier's character controller stall on the train floor.
-   */
-  private readonly colliders: Array<{ collider: RAPIER.Collider; x: number; y: number; z: number }> = [];
+  /** Colliders are parentless and moved by hand while the player rides on `Player.carry`. */
+  private readonly colliders: Array<{ collider: StaticCollider; x: number; y: number; z: number }> = [];
   /** The seats' colliders, among `colliders`: they change with the stock (see `setLook`). */
-  private seatColliders: RAPIER.Collider[] = [];
+  private seatColliders: StaticCollider[] = [];
   readonly position = new Vector3();
   readonly previous = new Vector3();
   private readonly deltaVec = new Vector3();
@@ -311,7 +307,7 @@ export class Train {
 
   /**
    * @param boardable false for trains you can only watch: their doors open but their doorways stay blocked
-   * @param startNear false for network trains far from the player: their Rapier colliders are created lazily on first approach
+   * @param startNear false for network trains far from the player: their colliders are created lazily on first approach
    */
   constructor(private readonly physics: Physics, readonly id: number, readonly variant: TrainVariant = 'c20', private readonly boardable = true, startNear = true) {
     this.near = startNear;
@@ -450,9 +446,9 @@ export class Train {
     this.addSeatColliders();
   }
 
-  private addCollider(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): RAPIER.Collider {
+  private addCollider(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): StaticCollider {
     const local = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2 };
-    const collider = this.physics.world.createCollider(this.physics.R.ColliderDesc.cuboid((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2).setTranslation(local.x, local.y, local.z));
+    const collider = this.physics.box({ x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 });
     this.colliders.push({ collider, ...local });
     return collider;
   }
@@ -460,7 +456,7 @@ export class Train {
   /** Colliders for the seats of the current stock, in place of any from before. */
   private addSeatColliders(): void {
     for (const collider of this.seatColliders) {
-      this.physics.world.removeCollider(collider, false);
+      this.physics.remove(collider);
       this.colliders.splice(this.colliders.findIndex((c) => c.collider === collider), 1);
     }
     this.seatColliders = seatBays(this.seating).map(({ a, b, side, z }) => this.addCollider(a, b, FLOOR, FLOOR + 0.46, Math.min(side * z, side * W), Math.max(side * z, side * W)));
@@ -526,7 +522,7 @@ export class Train {
    * colliders and signs are made again as they would be on first approach.
    */
   private relayout(layout: Stock, front: Front): void {
-    for (const { collider } of this.colliders) this.physics.world.removeCollider(collider, false);
+    for (const { collider } of this.colliders) this.physics.remove(collider);
     this.colliders.length = 0;
     this.doorColliders.length = 0;
     this.seatColliders = [];
@@ -574,7 +570,7 @@ export class Train {
     if (inView && this.doorOpen < 0) this.setDoors(0, this.doorSide);
   }
 
-  /** Far from the player a train's colliders rest: there is nothing out there to hit, and Rapier need not move them. */
+  /** Far from the player a train's colliders rest: there is nothing out there to hit or move. */
   setNear(near: boolean): void {
     if (near === this.near) return;
     this.near = near;

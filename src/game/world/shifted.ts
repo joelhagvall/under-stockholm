@@ -30,7 +30,5 @@ export function foldedPhysics(physics: Physics, takes: (v: { x: number; y: numbe
     tiltedBox: (center: V, half: V, angle: number) => (takes(center) ? physics.tiltedBox({ ...center, y: center.y - drop, z: -center.z }, half, angle) : physics.tiltedBox(center, half, angle)),
     turnedBox: (center: V, half: V, angle: number) => (takes(center) ? physics.turnedBox({ ...center, y: center.y - drop, z: -center.z }, half, -angle) : physics.turnedBox(center, half, angle)),
     remove: (c: Parameters<Physics['remove']>[0]) => physics.remove(c),
-    get world() { return physics.world; },
-    get R() { return physics.R; },
   } as unknown as Physics;
 }

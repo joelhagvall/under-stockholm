@@ -1,4 +1,3 @@
-import type RAPIER from '@dimforge/rapier3d';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { RIDE_LAYOUT } from './layout';
 import { JumpTiming, landingImpact, stepHorizontalVelocity } from './feel';
@@ -19,7 +18,7 @@ const LOOK = 0.0022;
 /** A mouse move larger than this, in pixels, out of a much smaller one, is taken for the browser's glitch. */
 const MOUSE_LEAP = 250;
 
-/** First-person walker on a Rapier kinematic character controller. */
+/** First-person walker on a capsule character controller. */
 export class Player {
   readonly camera: PerspectiveCamera;
   readonly feet = new Vector3();
@@ -36,8 +35,7 @@ export class Player {
   private padForward = 0;
   private padSide = 0;
   private padRunning = false;
-  private readonly collider: RAPIER.Collider;
-  private readonly controller: RAPIER.KinematicCharacterController;
+  private readonly physics: Physics;
   private bob = 0;
   seated = false;
   /** The way the seat faces, while seated: the view turns freely from it. */
@@ -108,14 +106,7 @@ export class Player {
     // Nothing past the fog's far end (175 m) is visible, so the camera stops just beyond it.
     this.camera = new PerspectiveCamera(72, 1, 0.05, 185);
     this.camera.rotation.order = 'YXZ';
-    const R = physics.R;
-    this.collider = physics.world.createCollider(R.ColliderDesc.capsule(HALF_HEIGHT, RADIUS));
-    this.controller = physics.world.createCharacterController(0.02);
-    this.controller.enableAutostep(0.36, 0.15, false);
-    this.controller.enableSnapToGround(0.35);
-    this.controller.setMaxSlopeClimbAngle((42 * Math.PI) / 180);
-    this.controller.setMinSlopeSlideAngle((50 * Math.PI) / 180);
-    this.controller.setSlideEnabled(true);
+    this.physics = physics;
     this.teleport(spawn, yaw);
 
     window.addEventListener('keydown', (e) => {
@@ -189,14 +180,12 @@ export class Player {
     this.landDip = 0;
     this.landed = 0;
     this.intent.set(0, 0, 0);
-    this.collider.setTranslation({ x: feet.x, y: feet.y + CENTER, z: feet.z });
   }
 
   /** Moves the player rigidly with a train or other carrier, without collision. */
   carry(delta: Vector3): void {
     if (delta.lengthSq() === 0) return;
     this.feet.add(delta);
-    this.collider.setTranslation({ x: this.feet.x, y: this.feet.y + CENTER, z: this.feet.z });
   }
 
   /** Whether the key bound to an action is held (the right Shift runs too). */
@@ -242,17 +231,20 @@ export class Player {
       this.vy = this.grounded ? 0 : this.vy - GRAVITY * dt;
     }
     const desired = { x: move.x * dt, y: this.vy * dt, z: move.z * dt };
-    this.controller.computeColliderMovement(this.collider, desired);
-    const m = this.controller.computedMovement();
-    this.grounded = this.vy <= 0 && this.controller.computedGrounded();
+    const m = this.physics.moveCapsule(
+      { x: this.feet.x, y: this.feet.y + CENTER, z: this.feet.z },
+      HALF_HEIGHT,
+      RADIUS,
+      desired,
+      { offset: 0.02, autostepHeight: 0.36, autostepMinWidth: 0.15, snapToGround: 0.35, maxSlopeClimbAngle: (42 * Math.PI) / 180, wasGrounded: this.grounded },
+    );
+    this.grounded = this.vy <= 0 && m.grounded;
     this.landed = !wasGrounded && this.grounded ? landingImpact(vyBefore) : 0;
     if (this.landed > 0) this.landDip = Math.max(this.landDip, this.landed * 0.11);
     if (this.grounded) this.vy = 0;
     // Bumping into a ceiling ends the jump.
     if (this.vy > 0 && m.y < desired.y * 0.5) this.vy = 0;
-    // The feet are kept in double precision: far from the world origin Rapier's 32-bit position would round a slow step away.
     this.feet.set(this.feet.x + m.x, this.feet.y + m.y, this.feet.z + m.z);
-    this.collider.setTranslation({ x: this.feet.x, y: this.feet.y + CENTER, z: this.feet.z });
     this.stepped = walking && this.grounded ? Math.hypot(m.x, m.z) : 0;
     this.running = this.isRunning;
 

@@ -238,7 +238,8 @@ export class Section {
       const cache = this.outdoor ? openArt : artMaterials;
       let mat = own ? undefined : cache.get(tex);
       if (!mat) {
-        mat = torchify(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, map: tex, dithering: true }));
+        // A texture marked `cutout` (a wire fence) is see-through where it is not drawn.
+        mat = torchify(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, map: tex, dithering: true, alphaTest: tex.userData.cutout ? 0.5 : 0 }));
         if (this.outdoor) mat.color.setScalar(daylight);
         if (!own) cache.set(tex, mat);
         // Kept in the cache while it lives, so night and daylight reach it; let go with its texture when the section is freed.

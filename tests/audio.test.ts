@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { RECORDED_ANNOUNCEMENTS, SIGNAL_SPEECH_GAP, WARNING_PAUSE } from '../src/game/announcementSignal';
+import { SIGNAL_SPEECH_GAP, WARNING_PAUSE } from '../src/game/announcements';
 import { Audio, dopplerFactor, radialClosingSpeed, reverbWetFor, synthChime, synthDoorWarning } from '../src/game/audio';
 import { activeVoices, claimVoice, MAX_VOICES } from '../src/game/sfx';
 import { DOOR_SLIDE, DOOR_WARNING } from '../src/game/timetable';
@@ -15,6 +15,8 @@ afterEach(() => {
     else Reflect.deleteProperty(globalThis, key);
   }
 });
+
+const signalDuration = 0.8;
 
 function fixture() {
   let queued: (() => void) | undefined;
@@ -32,17 +34,9 @@ function fixture() {
   const param = { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} };
   const node = () => ({ frequency: param, gain: param, connect() { return this; }, start() {}, stop() {}, disconnect() {} });
   let impacts = 0;
-  const recordedBuffer = { duration: 2.9 };
-  const warningBuffer = { duration: 4.35 };
-  const warningPlays: number[][] = [];
-  const warningSources: Array<{ stop(): void; onended?: () => void }> = [];
-  let warningStops = 0;
-  const recordingPlays: number[][] = [];
-  const recordingSources: Array<{ stop(): void; onended?: () => void }> = [];
-  let recordingStops = 0;
   const audio = new Audio();
-  Object.assign(audio, { ctx: { currentTime: 0, createOscillator: node, createGain: node, createBufferSource: () => ({ ...node(), buffer: null, onended: undefined as (() => void) | undefined, start(...args: number[]) { if (this.buffer === signalBuffer) signals++; else if (this.buffer === recordedBuffer) { recordingPlays.push(args); recordingSources.push(this); } else if (this.buffer === warningBuffer) { warningPlays.push(args); warningSources.push(this); } else impacts++; }, stop() { if (this.buffer === recordedBuffer) recordingStops++; else if (this.buffer === warningBuffer) warningStops++; } }), createBiquadFilter: node }, impactNoise: {}, signalBuffer, recordedBuffers: new Map(Object.keys(RECORDED_ANNOUNCEMENTS).map(key => [key, recordedBuffer])), warningBuffer, master: node(), voice: { lang: 'sv-SE' } });
-  return { audio, utterances, recordingPlays, recordingSources, warningPlays, warningSources, get warningStops() { return warningStops; }, get recordingStops() { return recordingStops; }, get signals() { return signals; }, get queuedDelay() { return queuedDelay; }, get impacts() { return impacts; }, flush: () => queued?.(), get queued() { return queued; }, get cancels() { return cancels; } };
+  Object.assign(audio, { ctx: { currentTime: 0, createOscillator: node, createGain: node, createBufferSource: () => ({ ...node(), buffer: null, onended: undefined as (() => void) | undefined, start() { if (this.buffer === signalBuffer) signals++; else impacts++; }, stop() {} }), createBiquadFilter: node }, impactNoise: {}, signalBuffer, master: node(), voice: { lang: 'sv-SE' } });
+  return { audio, utterances, get signals() { return signals; }, get queuedDelay() { return queuedDelay; }, get impacts() { return impacts; }, flush: () => queued?.(), get queued() { return queued; }, get cancels() { return cancels; } };
 }
 
 test('new announcements replace delayed speech and subtitles wait for voice start', () => {
@@ -85,9 +79,7 @@ test('mute and context cancellation stop speech even with no pending queue', () 
   expect(ended).toBe(2);
 });
 
-const signalDuration = 0.8;
-
-test('the reference signal still plays without a Swedish voice, then subtitles appear', () => {
+test('the chime still plays without a Swedish voice, then subtitles appear', () => {
   const f = fixture();
   Object.assign(f.audio, { voice: null });
   let captions = 0;
@@ -99,7 +91,6 @@ test('the reference signal still plays without a Swedish voice, then subtitles a
   expect(captions).toBe(1);
   expect(f.utterances).toHaveLength(0);
 });
-
 
 test('wheel joints follow distance and reset when switching trains without a burst', () => {
   const f = fixture();
@@ -125,8 +116,7 @@ test('a stationary train never emits impact sounds, whether the listener is aboa
   expect(f.impacts).toBe(0);
 });
 
-
-test('the recorded signal respects mute', () => {
+test('the chime respects mute', () => {
   const f = fixture();
   f.audio.toggleMute();
   let captions = 0;
@@ -136,156 +126,31 @@ test('the recorded signal respects mute', () => {
   expect(captions).toBe(1);
 });
 
-
-test('a late audio download cannot resurrect a canceled announcement', async () => {
+test('arrival and transfer speech never play or wait for the chime', () => {
   const f = fixture();
-  let resolve!: (buffer: { duration: number }) => void;
-  const load = new Promise<{ duration: number }>((done) => { resolve = done; });
-  Object.assign(f.audio, { signalBuffer: null, signalLoad: load });
-  f.audio.announce('Nästa: T-Centralen.', () => {}, () => {}, true);
-  f.audio.cancelAnnouncement();
-  resolve({ duration: signalDuration });
-  await load;
+  f.audio.announce('T-Centralen. Byte till röda och gröna linjen.', () => {}, () => {}, false);
   expect(f.signals).toBe(0);
-  expect(f.queued).toBeUndefined();
-});
-
-
-test('arrival and transfer speech never play or wait for the signal', () => {
-  for (const loading of [false, true]) {
-    const f = fixture();
-    if (loading) Object.assign(f.audio, { signalBuffer: null, signalLoad: new Promise(() => {}) });
-    f.audio.announce('T-Centralen. Byte till röda och gröna linjen.', () => {}, () => {}, false);
-    expect(f.signals).toBe(0);
-    expect(f.queuedDelay).toBe(0);
-    f.flush();
-    expect(f.utterances.map((u) => u.text)).toEqual(['T-Centralen. Byte till röda och gröna linjen.']);
-  }
-});
-
-
-test('T-Centralen plays next and transfer continuously before appending the shared warning', () => {
-  const f = fixture();
-  let captions = 0;
-  let ended = 0;
-  f.audio.announce('Nästa: T-Centralen. Byte till röda och gröna linjerna samt pendeltåg.', () => captions++, () => ended++, true, 'tCentralenApproach', () => captions++);
-  expect(f.recordingPlays).toEqual([[0, 0, 2.9]]);
-  expect(f.signals).toBe(0);
-  expect(captions).toBe(0);
+  expect(f.queuedDelay).toBe(0);
   f.flush();
-  expect(captions).toBe(1);
-  expect(f.warningPlays).toHaveLength(0);
-  f.recordingSources[0].onended?.();
-  expect(f.utterances).toHaveLength(0);
-  // A pause before the warning.
-  expect(f.warningPlays).toHaveLength(0);
+  expect(f.utterances.map((u) => u.text)).toEqual(['T-Centralen. Byte till röda och gröna linjen.']);
+});
+
+test('next-station speech appends the alighting warning after a pause', () => {
+  const f = fixture();
+  let warned = 0;
+  let ended = 0;
+  f.audio.announce('Nästa: Rådhuset.', () => {}, () => ended++, false, () => warned++);
+  f.flush();
+  expect(f.utterances).toHaveLength(1);
+  f.utterances[0].onend?.call(f.utterances[0], {} as SpeechSynthesisEvent);
   expect(f.queuedDelay).toBe(WARNING_PAUSE * 1000);
   f.flush();
-  expect(f.warningPlays).toEqual([[0, 0, 4.35]]);
-  expect(captions).toBe(2);
-  expect(ended).toBe(0);
-  f.warningSources[0].onended?.();
-  expect(ended).toBe(1);
-  expect(f.utterances).toHaveLength(0);
-});
-
-test('mute stops recorded speech and prevents delayed captions', () => {
-  const f = fixture();
-  let captions = 0;
-  f.audio.announce('Nästa: T-Centralen.', () => captions++, () => {}, true, 'tCentralenApproach');
-  const delayedCaption = f.queued!;
-  f.audio.toggleMute();
-  delayedCaption();
-  expect(f.recordingStops).toBe(1);
-  expect(captions).toBe(0);
-  f.audio.announce('T-Centralen.', () => captions++, () => {}, false, 'tCentralenApproach');
-  expect(f.recordingPlays).toHaveLength(1);
-  expect(captions).toBe(1);
-});
-
-test('a late full-recording download cannot play after cancellation', async () => {
-  const f = fixture();
-  let resolve!: (buffer: { duration: number }) => void;
-  const load = new Promise<{ duration: number }>((done) => { resolve = done; });
-  Object.assign(f.audio, { recordedBuffers: new Map(), recordedLoads: new Map([['tCentralenApproach', load]]) });
-  f.audio.announce('Nästa: T-Centralen.', () => {}, () => {}, true, 'tCentralenApproach');
-  f.audio.cancelAnnouncement();
-  resolve({ duration: 2.9 });
-  await load;
-  expect(f.recordingPlays).toHaveLength(0);
-  expect(f.impacts).toBe(0);
-  expect(f.queued).toBeUndefined();
-});
-
-
-test('other stations append the recorded warning after next-station speech finishes', () => {
-  const f = fixture();
-  let warned = 0;
-  let ended = 0;
-  f.audio.announce('Nästa: Rådhuset.', () => {}, () => ended++, false, undefined, () => warned++);
-  f.flush();
-  expect(f.warningPlays).toHaveLength(0);
-  f.utterances[0].onend?.call(f.utterances[0], {} as SpeechSynthesisEvent);
-  f.flush();
-  expect(f.warningPlays).toEqual([[0, 0, 4.35]]);
+  expect(f.utterances).toHaveLength(2);
+  f.utterances[1].onstart?.call(f.utterances[1], {} as SpeechSynthesisEvent);
   expect(warned).toBe(1);
   expect(ended).toBe(0);
-  expect(f.signals).toBe(0);
-  f.warningSources[0].onended?.();
+  f.utterances[1].onend?.call(f.utterances[1], {} as SpeechSynthesisEvent);
   expect(ended).toBe(1);
-});
-
-test('T-Centralen appends the shared warning exactly once after its transfer recording', () => {
-  const f = fixture();
-  let warned = 0;
-  f.audio.announce('T-Centralen.', () => {}, () => {}, false, 'tCentralenApproach', () => warned++);
-  expect(f.recordingPlays).toEqual([[0, 0, 2.9]]);
-  expect(f.warningPlays).toHaveLength(0);
-  f.recordingSources[0].onended?.();
-  f.flush();
-  expect(f.warningPlays).toEqual([[0, 0, 4.35]]);
-  expect(warned).toBe(1);
-  expect(f.utterances).toHaveLength(0);
-  f.audio.toggleMute();
-  expect(f.warningStops).toBe(1);
-});
-
-test('leaving a station cancels a pending warning download', async () => {
-  const f = fixture();
-  let resolve!: (buffer: { duration: number }) => void;
-  const load = new Promise<{ duration: number }>((done) => { resolve = done; });
-  Object.assign(f.audio, { warningBuffer: null, warningLoad: load });
-  f.audio.announce('Rådhuset.', () => {}, () => {}, false, undefined, () => {});
-  f.flush();
-  f.utterances[0].onend?.call(f.utterances[0], {} as SpeechSynthesisEvent);
-  f.audio.cancelAnnouncement();
-  resolve({ duration: 4.4 });
-  await load;
-  expect(f.warningPlays).toHaveLength(0);
-  expect(f.impacts).toBe(0);
-});
-
-test('every station approach plays its original sequence without browser speech, then the warning', () => {
-  for (const key of Object.keys(RECORDED_ANNOUNCEMENTS).filter((key) => key.endsWith('Approach')) as Array<keyof typeof RECORDED_ANNOUNCEMENTS>) {
-    const f = fixture();
-    Object.assign(f.audio, { voice: null });
-    f.audio.announce('Station', () => {}, () => {}, true, key, () => {});
-    expect(f.recordingPlays).toHaveLength(1);
-    expect(f.signals).toBe(0);
-    f.recordingSources[0].onended?.();
-    f.flush();
-    expect(f.utterances).toHaveLength(0);
-    expect(f.warningPlays).toHaveLength(1);
-  }
-});
-
-test('an arrival ends on the recorded station name, with no signal and no browser voice after it', () => {
-  const f = fixture();
-  f.audio.announce('Västra skogen', () => {}, () => {}, false, 'vastraskogenArrival');
-  expect(f.signals).toBe(0);
-  f.recordingSources[0].onended?.();
-  expect(f.utterances).toHaveLength(0);
-  expect(f.warningPlays).toHaveLength(0);
 });
 
 test('pausing suspends ambient audio and cancels delayed announcements', () => {
@@ -311,7 +176,7 @@ test('door buzz plays only across the short warning and closing movement', () =>
   expect(starts).toEqual([[0, 0, 2.9]]);
 });
 
-test('without the recordings, the chime and the door warning are synthesized, audible and never clipping', () => {
+test('the chime and the door warning are synthesized, audible and never clipping', () => {
   const ctx = {
     sampleRate: 48000,
     createBuffer: (_channels: number, length: number, sampleRate: number) => {
@@ -325,7 +190,6 @@ test('without the recordings, the chime and the door warning are synthesized, au
     const peak = data.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
     expect(peak).toBeGreaterThan(0.1);
     expect(peak).toBeLessThanOrEqual(1);
-    // The chime fades out by itself; the door warning sounds until the doors are shut (`chime` ramps it off).
     if (fades) expect(data.subarray(data.length - 4800).reduce((m, v) => Math.max(m, Math.abs(v)), 0)).toBeLessThan(peak);
   }
 });
@@ -367,7 +231,6 @@ test('transient SFX voice limiter caps concurrent voices and releases cleanly wi
   expect(releases).toHaveLength(MAX_VOICES);
   expect(activeVoices(fakeCtx)).toBe(MAX_VOICES);
   expect(claimVoice(fakeCtx)).toBeNull();
-  // Double-releasing the same voice is idempotent and cannot underflow.
   releases[0]();
   releases[0]();
   expect(activeVoices(fakeCtx)).toBe(MAX_VOICES - 1);

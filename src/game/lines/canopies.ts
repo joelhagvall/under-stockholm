@@ -46,7 +46,9 @@ export const OPEN_ROOFS: Record<string, CanopyDef> = {
   Thorildsplan: { roof: 'flat', cover: [0, 0.25], under: 0xb3b7b9, eaves: 0x2a5fa8, posts: 0x5a6068, floor: 0x8a8a86, cutting: { kind: 'concrete', height: 4 } },
 
   // The green line, south.
-  Gullmarsplan: { deck: 0x55585a, floor: 0x8c8c88 },
+  // Black-clad columns with red heads. Tvärbanan's stop beside the metro under the same deck, on its west half; east
+  // of it line 30's trams go under the bus terminal toward Globen and Solna station, west round the curve to Sickla.
+  Gullmarsplan: { deck: 0x55585a, cladding: 0x1c1c1e, eaves: 0xc8302a, floor: 0x8c8c88, tram: { side: 1, platform: [-60, 6], portal: 14, name: 'Gullmarsplan', line: '30', towards: ['Sickla', 'Solna station'] } },
   // The arena, 110 m across and 85 m high, a little nearer than OpenStreetMap has it so it shows through the haze.
   Globen: { roof: 'flat', cover: [0, 0.85], under: 0x9aa0a4, eaves: 0x1f4f9a, posts: 0x1f4f9a, lanterns: 0x1f4f9a, floor: 0x8e8e8a, globe: [9, -125, 52, 28], cutting: { kind: 'rock', side: 1, height: 3.5 } },
   'Enskede gård': { roof: 'butterfly', cover: [0, 0.8], under: 0xe8e6df, top: 0x3a3a3a, eaves: 0x2b2d2f, posts: 0x2b2d2f, floor: 0x8a8a86 },

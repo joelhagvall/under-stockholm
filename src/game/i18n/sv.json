@@ -852,6 +852,7 @@
   "life": "Ett liv på blå linjen",
   "network": "Se hela nätet",
   "modes": "Gör något annat",
+  "moreModes": "Fler lägen",
   "modeHints": {
     "trip": "Sätter dig på rätt tåg",
     "driver": "Övningståg på eget spår",

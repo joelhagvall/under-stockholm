@@ -4,7 +4,7 @@ import { escalatorHeight, escalatorRun, escalatorSlope, escalatorStepAlong, onEs
 import { ESC_ANGLE, ESC_DESIGN as E, ESC_LANDING, ESC_RISE, ESC_SPEED, PLATFORM_Y } from '../src/game/layout';
 
 const ESC_RUN = escalatorRun(ESC_RISE);
-import { Physics, loadRapier } from '../src/game/physics';
+import { Physics } from '../src/game/physics';
 import { Section } from '../src/game/world/section';
 import { buildEscalators, escalatorSteps } from '../src/game/world/escalator';
 import { World } from '../src/game/world/world';
@@ -65,35 +65,33 @@ describe('escalator transport', () => {
     }
   });
 
-  test('a standing Rapier passenger crosses both landing joins without sticking or falling, shallow or deep', async () => {
-    const R = await loadRapier();
+  test('a standing passenger crosses both landing joins without sticking or falling, shallow or deep', () => {
     for (const rise of [7, ESC_RISE, 33]) for (const dir of [-1, 1] as const) for (const lane of [-1, 1]) {
       const run = escalatorRun(rise);
-      const physics = new Physics(R);
+      const physics = new Physics();
       const section = new Section('escalator-test', [1, 1, 1]);
       const escalator = buildEscalators(section, physics, 0, dir, rise);
       const world = { stations: [{ escalator, escalators: [escalator], platforms: [0] }] } as unknown as World;
       const start = lane > 0 ? 0.2 : run - 0.2;
       const feet = new Vector3(dir * start, escalatorHeight(start, rise) + 0.03, lane * E.laneCenter);
-      const capsule = physics.world.createCollider(R.ColliderDesc.capsule(0.55, 0.3).setTranslation(feet.x, feet.y + 0.85, feet.z));
-      const controller = physics.world.createCharacterController(0.02);
-      controller.enableSnapToGround(0.35);
-      controller.setMaxSlopeClimbAngle(42 * Math.PI / 180);
-      controller.setMinSlopeSlideAngle(50 * Math.PI / 180);
       const dt = 1 / 60;
+      let grounded = true;
       for (let frame = 0; frame < Math.ceil((run - 0.5) / speed / dt); frame++) {
         const velocity = World.prototype.escalatorVelocity.call(world, feet, new Vector3());
         feet.addScaledVector(velocity, dt);
-        capsule.setTranslation({ x: feet.x, y: feet.y + 0.85, z: feet.z });
         physics.step(dt);
-        controller.computeColliderMovement(capsule, { x: 0, y: -2 * dt, z: 0 });
-        const m = controller.computedMovement();
+        const m = physics.moveCapsule(
+          { x: feet.x, y: feet.y + 0.85, z: feet.z },
+          0.55,
+          0.3,
+          { x: 0, y: -2 * dt, z: 0 },
+          { offset: 0.02, snapToGround: 0.35, maxSlopeClimbAngle: (42 * Math.PI) / 180, wasGrounded: grounded },
+        );
         feet.add(new Vector3(m.x, m.y, m.z));
-        capsule.setTranslation({ x: feet.x, y: feet.y + 0.85, z: feet.z });
+        grounded = m.grounded;
         expect(Math.abs(feet.y - escalatorHeight(feet.x * dir, rise))).toBeLessThan(0.12);
       }
       expect(feet.x * dir).toBeCloseTo(lane > 0 ? run - 0.3 : 0.3, 0);
-      physics.world.free();
     }
   });
 });

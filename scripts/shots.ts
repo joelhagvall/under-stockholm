@@ -10,6 +10,9 @@
 //   bun run shots Globen,Kista     these stations
 //   bun run shots --url http://localhost:5181/
 //   bun run shots commuter --sheets  only draw the sheets and galleries again from the pictures already taken
+//   bun run shots Gullmarsplan --view -30,0.3,17,1.6,0.05   also a picture from here: from the station's middle along
+//                                  and across, feet over the rails, `player.yaw` and pitch (`;` between several views),
+//                                  and a sixth number to set the clock to that second of its hour first (a tram in)
 //
 // The pictures are there to be looked at, by a person or by an agent reading the sheets.
 
@@ -32,7 +35,10 @@ const THUMBS = join(OUT, 'thumbs');
 const WIDTH = 1100;
 const HEIGHT = 620;
 const SHEETS_ONLY = process.argv.includes('--sheets');
-const wanted = process.argv.slice(2).find((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--url') ?? '';
+const wanted = process.argv.slice(2).find((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--url' && all[i - 1] !== '--view') ?? '';
+/** More viewpoints per station (`--view`): dx, y, dz from its middle, yaw and pitch. */
+const VIEWS = arg('view', '').split(';').filter(Boolean).map((v) => v.split(',').map(Number));
+if (VIEWS.some((v) => v.length < 5 || v.length > 6 || v.some((n) => !Number.isFinite(n)))) throw new Error('--view takes dx,y,dz,yaw,pitch[,second of the hour] (and ; between views)');
 
 interface Station { index: number; name: string; line: string; lineName: string; routes: string[]; open: boolean }
 
@@ -92,6 +98,18 @@ async function shoot(page: Page, s: Station): Promise<void> {
   await page.evaluate(`(() => { __us.player.yaw += 1.2; __us.player.pitch = 0.15; ${hideTrains}; })()`);
   await new Promise((r) => setTimeout(r, 600));
   await page.screenshot({ path: join(NOW, fileOf(s, 'b')) });
+  for (const [k, [dx, y, dz, yaw, pitch, second]] of VIEWS.entries()) {
+    if (second !== undefined) await page.evaluate(`__us.time = Math.floor(__us.time / 3600) * 3600 + ${second}`);
+    const put = `(() => { const s = __us.world.stations[${s.index}]; __us.player.teleport(__us.player.feet.clone().set(s.cx + ${dx}, ${y}, ${dz}), ${yaw}); __us.player.pitch = ${pitch}; ${hideTrains}; })()`;
+    await page.evaluate(put);
+    await new Promise((r) => setTimeout(r, 1500));
+    // Again just before the picture, two frames on: where nothing can be stood on (beyond the fences), it falls.
+    await page.evaluate(put);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    const path = join(NOW, fileOf(s, 'a').replace(/-a\.png$/, `-v${k + 1}.png`));
+    await page.screenshot({ path });
+    console.log(path);
+  }
 }
 
 // The run before becomes the one to compare with; a run of a few stations keeps the rest of the last one.

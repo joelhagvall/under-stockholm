@@ -46,7 +46,7 @@ const hasType = (node: JsonLdNode, wanted: string) =>
 const extractIds = (html: string) => [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
 
 test('robots.txt welcomes crawlers and protects operational relay paths', () => {
-  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD, landingOnly: false });
+  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD });
   const robots = files['robots.txt'].body();
   expect(robots).toContain('User-agent: *');
   expect(robots).toContain('Allow: /');
@@ -58,7 +58,7 @@ test('robots.txt welcomes crawlers and protects operational relay paths', () => 
 });
 
 test('sitemap.xml covers all fourteen localized pages with lastmod, hreflang and images', () => {
-  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD, landingOnly: false });
+  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD });
   const xml = files['sitemap.xml'].body();
   expect(xml).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
   expect(xml).toContain('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"');
@@ -86,7 +86,7 @@ test('sitemap.xml covers all fourteen localized pages with lastmod, hreflang and
 });
 
 test('llms.txt and llms-full.txt follow llmstxt.org and cover all 153 stations + Kymlinge', () => {
-  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD, landingOnly: false });
+  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD });
   const summary = files['llms.txt'].body();
   const full = files['llms-full.txt'].body();
   const catalog = stationCatalog();
@@ -157,7 +157,7 @@ test('llms.txt and llms-full.txt follow llmstxt.org and cover all 153 stations +
 });
 
 test('Markdown mirrors exist for all fourteen pages and contain zero em-dashes', () => {
-  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD, landingOnly: false });
+  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD });
   const catalog = stationCatalog();
   for (const key of [
     'index.md',
@@ -190,8 +190,7 @@ test('Markdown mirrors exist for all fourteen pages and contain zero em-dashes',
 });
 
 test('static station directory pages have valid SEO metadata, unique ids, all-line jump nav and full 154-item schema', () => {
-  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD, landingOnly: false });
-  const landingOnlyFiles = seoFiles({ base: () => BASE, lastMod: LAST_MOD, landingOnly: true });
+  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD });
   const catalog = stationCatalog();
 
   for (const [lang, fileKey, selfUrl, altUrl, mdUrl] of [
@@ -214,7 +213,6 @@ test('static station directory pages have valid SEO metadata, unique ids, all-li
     expect(html).not.toContain('%SITE_URL%');
     expect(html).not.toContain('%LAST_MOD%');
     expect(html).toContain('?station=');
-    expect(landingOnlyFiles[fileKey].body()).not.toContain('?station=');
     expect(html).toContain(altUrl.endsWith('en/stations/') ? '../en/stations/' : '../../stationer/');
     for (const line of catalog.lines) {
       expect(html, `${fileKey} jump nav includes #line-${line.id}`).toContain(`href="#line-${line.id}"`);
@@ -244,8 +242,7 @@ test('static station directory pages have valid SEO metadata, unique ids, all-li
 });
 
 test('static guide pages (Kymlinge, 3D network, driver mode, art walk, commuter trains) have valid SEO metadata, unique ids, exact FAQ sync and valid station play links', () => {
-  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD, landingOnly: false });
-  const landingOnlyFiles = seoFiles({ base: () => BASE, lastMod: LAST_MOD, landingOnly: true });
+  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD });
   const validStations = new Set(stationCatalog().uniqueStations.map((s) => s.name));
 
   const cases = [
@@ -278,8 +275,6 @@ test('static guide pages (Kymlinge, 3D network, driver mode, art walk, commuter 
       const stationName = decodeURIComponent(match[1]);
       expect(validStations.has(stationName), `${c.fileKey} ?station=${stationName} exists in NETWORK`).toBe(true);
     }
-    expect(landingOnlyFiles[c.fileKey].body()).not.toContain('class="cta"');
-    expect(landingOnlyFiles[c.fileKey].body()).not.toContain('?station=');
     expect(html).not.toContain('\u2014');
 
     const title = html.match(/<title>([^<]+)<\/title>/)![1];
@@ -394,7 +389,7 @@ test('landing pages have complete Knowledge Graph, Wikidata links, synced counts
 });
 
 test('English web app manifest is valid and localized', () => {
-  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD, landingOnly: false });
+  const files = seoFiles({ base: () => BASE, lastMod: LAST_MOD });
   const manifest = JSON.parse(files['en/manifest.webmanifest'].body()) as { lang: string; name: string; icons: unknown[] };
   expect(manifest.lang).toBe('en');
   expect(manifest.name).toBe('Under Stockholm');

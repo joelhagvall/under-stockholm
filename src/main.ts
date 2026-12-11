@@ -1,6 +1,6 @@
 import { usesTouchControls } from './device';
 import { saveLang, type Lang } from './lang';
-import { comingBack, notWasm, reloadForNewer, reopening, savedPlace, staleBuild, tooOld } from './place';
+import { comingBack, reloadForNewer, reopening, savedPlace, staleBuild, tooOld } from './place';
 
 document.documentElement.classList.toggle('touch-device', usesTouchControls());
 // Following the link to the other language is a choice, and the game's menus keep to it.
@@ -40,15 +40,15 @@ function game(): void {
   const buttons = [start, tour, resume, network];
   const statusEl = document.getElementById('status') as HTMLParagraphElement;
   // The page carries its own copy of these, in its language.
-  const { loading, error, webgl, blocked, old } = statusEl.dataset;
+  const { loading, error, webgl, old } = statusEl.dataset;
   // A machine without WebGL (most often with hardware acceleration off) is told what to do about it, and so is one
-  // whose network handed back something else for the physics binary, and one too old to read the game's code.
-  const failed = (err: unknown) => (/WebGL/.test(String(err)) ? webgl : notWasm(err) ? blocked : tooOld(err) ? old : error) ?? '';
+  // too old to read the game's code.
+  const failed = (err: unknown) => (/WebGL/.test(String(err)) ? webgl : tooOld(err) ? old : error) ?? '';
   const menu = document.getElementById('menu') as HTMLElement;
   const game = document.getElementById('game') as HTMLDivElement;
   const invalidPrefetches = new Set<string>();
 
-  // The game (three.js + Rapier) is imported only once the player asks for it;
+  // The game (three.js) is imported only once the player asks for it;
   // fetching its files ahead never executes them on the landing page.
   // The tour opens the same game in showcase mode, which plays on its own until you take over.
   const launch = async (showcase: boolean, again = false, station?: string, life = false, to?: string) => {
@@ -63,15 +63,11 @@ function game(): void {
       // before importing it: the normal recovery reload cannot evict an immutable response from the HTTP cache.
       for (const file of invalidPrefetches) await fetch(file, { cache: 'reload' }).then((r) => r.arrayBuffer());
       invalidPrefetches.clear();
-      // Start physics alongside the game download instead of waiting for the large game chunk.
-      const physicsReady = import('./game/physics').then(({ loadRapier }) => loadRapier());
-      // Attach the rejection handler immediately; startGame still receives the original promise.
-      void physicsReady.catch(() => {});
       const { startGame } = await import('./game/boot');
       menu.hidden = true;
       game.hidden = false;
       document.body.classList.add('is-playing');
-      await startGame(game, { showcase, physicsReady, resume: again, station, life, since, trip: station && to ? { from: station, to } : undefined });
+      await startGame(game, { showcase, resume: again, station, life, since, trip: station && to ? { from: station, to } : undefined });
     } catch (err) {
       console.error(err);
       // A page left open across a deploy: the new build opens the game instead.
@@ -96,9 +92,8 @@ function game(): void {
     for (const file of files) {
       const url = new URL(file, import.meta.url);
       void fetch(url, { priority: 'low' } as RequestInit).then(async (r) => {
-        const bytes = new Uint8Array(await r.arrayBuffer());
-        if (!r.ok || /text\/html/i.test(r.headers.get('content-type') ?? '') ||
-          (file.endsWith('.wasm') && (bytes[0] !== 0 || bytes[1] !== 97 || bytes[2] !== 115 || bytes[3] !== 109))) invalidPrefetches.add(url.href);
+        await r.arrayBuffer();
+        if (!r.ok || /text\/html/i.test(r.headers.get('content-type') ?? '')) invalidPrefetches.add(url.href);
       }).catch(() => {});
     }
   };
@@ -170,6 +165,6 @@ function game(): void {
     if (new URLSearchParams(location.search).has(name) || reopen?.view === name) void openView(name);
   }
 }
-if (__GAME__) game();
+game();
 
 export {};
