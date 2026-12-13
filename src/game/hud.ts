@@ -10,6 +10,7 @@ import { keyName, settings, type Action } from './settings';
 import { stepMenuIndex } from './gamepad';
 import { FadeQueue, type FlashKind } from './feel';
 import { composeNote, GAP, PHRASES, STATIONS, THINGS } from './notePhrases';
+import { walkwayPartners } from './routes';
 import { planTrip, tripSummary } from './trip';
 
 /** Writes `message` into `el`, a leading key (`E · Sätt upp en lapp`) drawn as a key cap. */
@@ -103,6 +104,7 @@ export class Hud {
   private noticeTimer = 0;
   private lastClock = '';
   private lineName = text.line;
+  private lineMode: 'metro' | 'rail' | 'tram' = 'metro';
   private readonly title: HTMLParagraphElement;
   private readonly sub: HTMLParagraphElement;
   private readonly caption: HTMLParagraphElement;
@@ -114,7 +116,7 @@ export class Hud {
   private readonly help: HTMLDivElement;
   private readonly map: HTMLCanvasElement;
   private readonly mapCtx: CanvasRenderingContext2D;
-  private spots: Array<{ x: number; y: number; label: 'above' | 'below' }> | null = null;
+  private spots: Array<{ x: number; y: number; label: 'above' | 'below' | 'none' }> | null = null;
   private links: Array<{ a: number; b: number; line: number; shift: number }> | null = null;
   private captionTimer = 0;
   private lastTitle = '';
@@ -516,7 +518,7 @@ export class Hud {
 
   /** The way between the two stations picked, as it will be ridden. */
   private planPreview(): void {
-    const plan = planTrip(this.net, this.tripFrom.value, this.tripTo.value);
+    const plan = planTrip(this.net, this.tripFrom.value, this.tripTo.value, { past: this.past });
     const line = this.tripPanel.querySelector('.trip-plan')!;
     line.textContent = plan ? tripSummary(this.net, plan) : this.tripFrom.value === this.tripTo.value ? text.trip.same : text.trip.none;
     this.tripPanel.querySelector<HTMLButtonElement>('.trip-go')!.disabled = !plan;
@@ -812,13 +814,16 @@ export class Hud {
     return this.fadeQueue.run(during);
   }
 
-  /** Names the line the player is on, in the status bar, under the metro's T or the commuter trains' J. */
-  setLine(name: string, commuter = false): void {
+  /** Names the line the player is on, in the status bar, under the metro's T, commuter J, or tram pictogram. */
+  setLine(name: string, mode: 'metro' | 'rail' | 'tram' = 'metro'): void {
     const upper = name.toUpperCase();
-    if (upper === this.lineName) return;
+    if (upper === this.lineName && mode === this.lineMode) return;
     this.lineName = upper;
+    this.lineMode = mode;
     this.lastClock = '';
-    this.lineLabel.parentElement?.classList.toggle('is-commuter', commuter);
+    const box = this.lineLabel.parentElement;
+    box?.classList.toggle('is-commuter', mode === 'rail');
+    box?.classList.toggle('is-tram', mode === 'tram');
   }
 
   /**
@@ -925,9 +930,12 @@ export class Hud {
       const len = Math.hypot(dx, dy) || 1;
       const ox = (-dy / len) * shift;
       const oy = (dx / len) * shift;
-      ctx.strokeStyle = net.lines[line].color;
-      ctx.globalAlpha = seen ? 1 : 0.65;
-      ctx.setLineDash(seen ? [] : [6, 5]);
+      const isTram = net.lines[line].mode === 'tram';
+      const closed1975 = isTram && this.past;
+      ctx.lineWidth = isTram ? 5 : 7;
+      ctx.strokeStyle = closed1975 ? '#9ea5ad' : net.lines[line].color;
+      ctx.globalAlpha = closed1975 ? 0.45 : seen ? 1 : 0.65;
+      ctx.setLineDash(closed1975 ? [4, 6] : seen ? [] : [6, 5]);
       ctx.beginPath();
       ctx.moveTo(spots[a].x + ox, spots[a].y + oy);
       ctx.lineTo(spots[b].x + ox, spots[b].y + oy);
@@ -935,6 +943,21 @@ export class Hud {
     }
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
+
+    // Short dark walkway connector bars between interchange station dots (e.g. metro/commuter <-> Tvärbanan).
+    ctx.strokeStyle = '#3a424c';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < net.stations.length; i++) {
+      if (!seenSpot(spots[i])) continue;
+      for (const p of walkwayPartners(net.stations, i)) {
+        if (p.to <= i || !seenSpot(spots[p.to])) continue;
+        if (Math.hypot(spots[p.to].x - spots[i].x, spots[p.to].y - spots[i].y) > 48) continue;
+        ctx.beginPath();
+        ctx.moveTo(spots[i].x, spots[i].y);
+        ctx.lineTo(spots[p.to].x, spots[p.to].y);
+        ctx.stroke();
+      }
+    }
 
     ctx.font = '600 14px system-ui, sans-serif';
     ctx.lineWidth = 3;
@@ -947,6 +970,7 @@ export class Hud {
       ctx.beginPath();
       ctx.arc(x, y, 5, 0, Math.PI * 2);
       ctx.fill();
+      if (label === 'none') return;
       ctx.fillStyle = seen ? '#15283b' : '#8d97a2';
       ctx.save();
       ctx.translate(x, y + (label === 'above' ? -9 : 9));

@@ -60,13 +60,17 @@ function local(end: WalkwayEnd, p: Vector3): { u: number; v: number } {
 
 /**
  * Builds a walkway's corridor at one end: floor, ceiling, walls and lamps,
- * closed where the other station's door would be. The walls are tiled, or
- * `blue`: rock painted deep blue, as in T-Centralen's Blå gången.
+ * closed where the other station's door would be. The walls are tiled, `blue`
+ * (rock painted deep blue, as in T-Centralen's Blå gången), or `'tram'`
+ * (2000s light-grey metal panels, charcoal dado and an orange Tvärbanan guide stripe).
  * @param sign what the first leg leads to, hung facing the way in
  */
-export function buildWalkway(s: Section, physics: Physics, end: WalkwayEnd, sign: string, blue = false): void {
-  const tiles = blue ? s.lit : s.artLayer(tileTexture());
+export function buildWalkway(s: Section, physics: Physics, end: WalkwayEnd, sign: string, style: boolean | 'tiled' | 'blue' | 'tram' = false): void {
+  const blue = style === true || style === 'blue';
+  const tram = style === 'tram';
+  const tiles = blue || tram ? s.lit : s.artLayer(tileTexture());
   const rock = (p: Vector3) => mix(rgb(0x0f2f78), rgb(0x2c5cc0), fbm3(p.x * 0.35, p.y * 0.5, p.z * 0.35, 4, 71));
+  const tramWall = (p: Vector3) => (p.y - end.door.y < 1.1 ? rgb(0x2f333b) : rgb(0xdfe2e0));
   /** A box given in the corridor's frame: u, v and height ranges. */
   const box = (b: typeof s.lit, u0: number, u1: number, v0: number, v1: number, y0: number, y1: number, paint: Parameters<typeof s.lit.box>[2], collide = true) => {
     const a = walkwayPoint(end, u0, v0, y0);
@@ -87,8 +91,8 @@ export function buildWalkway(s: Section, physics: Physics, end: WalkwayEnd, sign
     box(s.lit, u0, u1, v0, v1, -0.5, 0, floor);
     box(s.lit, u0 === 0 ? end.wall ?? 0 : u0, u1, v0, v1, HT, HT + 0.4, blue ? rock : rgb(0xe9e6de));
   }
-  // Walls, tiled on the inside (or painted rock).
-  const white = blue ? rock : rgb(0xffffff);
+  // Walls, tiled on the inside (or painted rock, or Tvärbanan panels).
+  const white = blue ? rock : tram ? tramWall : rgb(0xffffff);
   box(tiles, start, L + 2 * H, -H - T, -H, 0, HT, white);
   box(tiles, start, L, H, H + T, 0, HT, white);
   box(tiles, L + 2 * H, L + 2 * H + T, -H, R - H, 0, HT, white);
@@ -97,9 +101,12 @@ export function buildWalkway(s: Section, physics: Physics, end: WalkwayEnd, sign
   box(tiles, L + 2 * H, 2 * L + 2 * H, R - H - T, R - H, 0, HT, white);
   // Closed where the other station's hall would be.
   box(tiles, 2 * L + 2 * H, 2 * L + 2 * H + T, R - H, R + H, 0, HT, white);
-  // A blue band at hand height, as in the blue line's passages.
-  if (!blue) for (const [u0, u1, v0, v1] of [[start, L + 2 * H, -H, -H + 0.02], [start, L, H - 0.02, H], [L + 2 * H - 0.02, L + 2 * H, -H, R - H], [L, L + 0.02, H, R + H], [L, 2 * L + 2 * H, R + H - 0.02, R + H], [L + 2 * H, 2 * L + 2 * H, R - H, R - H + 0.02]]) {
-    box(s.lit, u0, u1, v0, v1, 1.25, 1.45, rgb(0x1f5aa6), false);
+  // A blue band at hand height in metro passages, or Tvärbanan's orange guide stripe at eye height.
+  if (!blue) {
+    const [by0, by1, bandColor] = tram ? [1.48, 1.60, rgb(0xe08100)] : [1.25, 1.45, rgb(0x1f5aa6)];
+    for (const [u0, u1, v0, v1] of [[start, L + 2 * H, -H, -H + 0.02], [start, L, H - 0.02, H], [L + 2 * H - 0.02, L + 2 * H, -H, R - H], [L, L + 0.02, H, R + H], [L, 2 * L + 2 * H, R + H - 0.02, R + H], [L + 2 * H, 2 * L + 2 * H, R - H, R - H + 0.02]]) {
+      box(s.lit, u0, u1, v0, v1, by0, by1, bandColor, false);
+    }
   }
   // Lamps down the middle of every stretch.
   const lamp = (u: number, v: number) => {

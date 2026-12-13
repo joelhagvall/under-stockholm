@@ -3,12 +3,13 @@ import { MeshBuilder, type Paint } from '../gfx/builder';
 import { cached, canvas, finish } from '../gfx/textures';
 import { mix, rgb, type RGB } from '../gfx/color';
 import { fbm3, noise3 } from '../gfx/noise';
+import { createCanvasSign, fitText, FONT, redraw, type CanvasSign } from '../gfx/signs';
 import { CANOPY } from '../layout';
 import type { Physics } from '../physics';
 import { OPEN, type Clearing } from './outdoor';
 import { PAINT } from './parts';
 import type { Section } from './section';
-import { place, textSign } from './signage';
+import { place } from './signage';
 
 /**
  * A light rail stop beside an open-air station, under the same concrete deck: Tvärbanan's at Gullmarsplan, after
@@ -47,9 +48,9 @@ export const TRAM = {
   arc: 1.35,
   tunnel: 40,
   /** The tram: length, width, and the height of its roof. */
-  length: 30,
+  length: 30.8,
   width: 2.65,
-  height: 3.35,
+  height: 3.6,
 };
 
 const far = () => TRAM.near + 2 * TRAM.edge + 2 * TRAM.islandHalf;
@@ -68,15 +69,22 @@ const SLABS = (p: Vector3): RGB => {
   const seam = Math.abs(((p.x / 0.6) % 1 + 1) % 1 - 0.5) > 0.47 || Math.abs(((p.z / 0.6) % 1 + 1) % 1 - 0.5) > 0.47;
   return seam ? rgb(0x6e6e6a) : mix(rgb(0x8e8e8a), rgb(0xa4a49e), noise3(p.x * 2, 0, p.z * 2, 642));
 };
-/** SL's blue all over the trams, their dark glass, the black round their lamps, the bellows, the roof's grey-blue. */
+/** SL's blue all over the trams, their dark glass, the black round their lamps, bellows, white door fields and roof. */
 const BLUE = rgb(0x2a7ccc);
 const GLASS = rgb(0x1e262e);
 const PANEL = rgb(0x16181a);
-/** The windscreen, paler than the side windows with the sky in it. */
-const SCREEN = rgb(0x52626e);
+/** The windscreen, paler than the side windows with the sky in it, and the A35's turquoise sun-visor strip. */
+const SCREEN = rgb(0x3f4d57);
+const VISOR = rgb(0x1fa79b);
 const WHITE = rgb(0xf2f4f6);
-const BELLOWS = rgb(0xb6bec6);
-const ROOF = rgb(0x5c7f9e);
+const DOOR_FIELD_A35 = rgb(0xe4e7ea);
+const DOOR_FIELD_A32 = rgb(0xeceef0);
+const BELLOWS_A35 = rgb(0x1c1d20);
+const BELLOWS_A32 = rgb(0xc3c4c1);
+const ROOF = rgb(0x2a7ccc);
+const ROOF_POD = rgb(0x8b9298);
+const EMERGENCY_RED = rgb(0xc42428);
+const A32_RED = rgb(0xbe1b2e);
 
 /**
  * The stop beside a station from `xa` to `xb` along x, its middle at `cx`, under a deck whose underside is `deck`:
@@ -193,8 +201,8 @@ export function buildTramStop(s: Section, physics: Physics, t: TramStopDef, cx: 
   const [fa, fb] = dir > 0 ? [xa, portal] : [portal, xb];
   s.artLayer(chainLink()).gridQuad(new Vector3(fa, -0.3, zf), new Vector3(fb, -0.3, zf), new Vector3(fb, OPEN.fenceH + 0.1, zf), new Vector3(fa, OPEN.fenceH + 0.1, zf), rgb(0xb4bab6), 4);
 
-  // The stop's name boards, hanging over the island (the trams come and go: `trams.ts`).
-  const board = textSign(t.name, 1024, 160, '#1c3f7a', '#ffffff');
+  // The stop's name boards, hanging over the island: SL Tvärbanan charcoal (#2f333b) with orange top strip (#e08100).
+  const board = tramNameBoard(t.name);
   for (const dx of [0.25, 0.75]) {
     const x = p0 + dx * (p1 - p0);
     s.lit.box({ x: x - 0.02, y: CANOPY.deckY - 1.6, z: Z(zi) - 0.02 }, { x: x + 0.02, y: CANOPY.deckY, z: Z(zi) + 0.02 }, PAINT.fixture);
@@ -202,79 +210,121 @@ export function buildTramStop(s: Section, physics: Physics, t: TramStopDef, cx: 
   }
 }
 
+/** SL Tvärbanan stop name board: charcoal (#2f333b) with a top orange band (#e08100, 8% height) and crisp white text. */
+export function tramNameBoard(name: string): CanvasSign {
+  const sign = createCanvasSign(1024, 160);
+  redraw(sign, (ctx, w, h) => {
+    ctx.fillStyle = '#2f333b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#e08100';
+    ctx.fillRect(0, 0, w, Math.round(h * 0.08));
+    ctx.fillStyle = '#ffffff';
+    fitText(ctx, name, w - 80, 600, 86, FONT);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name, w / 2, h / 2 + 6);
+  });
+  return sign;
+}
+
 /** The two kinds of tram on Tvärbanan: CAF's A35 (most of them) and Bombardier's older A32, both now all in SL blue. */
 export type TramKind = 'a35' | 'a32';
 
 /**
- * A tram of Tvärbanan, its middle at the origin on the rails, heading along +x, after photos of them in SL's blue
- * livery: five sections on three bogies, 30 m long, blue all over with tall dark windows, pale bellows between the
- * sections and boxes of equipment on the roof; headlamps ahead and red lamps behind, the destination over the glass.
- * The A35 (CAF Urbos) has an upright front, a black panel round its lamps with SL's white disc, glazed doors and two
- * white lines along its sides; the A32 (Flexity Swift) a raked windscreen over a black band, a red strip under it,
- * SL's disc on the blue below and blue doors with tall oval windows. Lit as the trains are (`trams.ts` moves it).
+ * A tram of Tvärbanan, its middle at the origin on the rails, heading along +x, after photos of SL's fleet:
+ * - A35 (CAF Urbos AXL): 30.8 m, 3 equal sections (~10.27 m) with 2 black bellows, 3 double glazed doors per side
+ *   framed by white door fields up to the roof, two white side lines (0.68 m and 0.99 m), turquoise sun-visor film
+ *   behind the top of the upright windscreen, smiling black lamp panel with white SL roundel, and grey roof equipment pods.
+ * - A32 (Bombardier Flexity Swift, 2023-24 repaint): 29.7 m, two long outer sections and a short middle section with
+ *   2 light-grey pleated bellows, 3 double doors per side with wide white door fields down to the sill, raked windscreen
+ *   under a protruding black display visor, black side mirrors on arms, red trim strip (#be1b2e) and SL roundel on the blue nose.
  */
 export function tramGeometry(kind: TramKind): BufferGeometry {
   const b = new MeshBuilder();
-  const { length, width, height } = TRAM;
+  const a35 = kind === 'a35';
+  const length = a35 ? TRAM.length : 29.7;
+  const { width, height } = TRAM;
   const w = width / 2;
   const floor = 0.35;
   const half = length / 2;
-  const a35 = kind === 'a35';
-  const sill = a35 ? 1.0 : 1.1, head = a35 ? 2.6 : 2.5;
+  const sill = 1.12;
+  const head = 2.57;
   const bothSides = (x0: number, x1: number, y0: number, y1: number, out: number, paint: Paint) => {
     for (const side of [-1, 1]) b.box({ x: x0, y: y0, z: Math.min(side * w, side * (w + out)) }, { x: x1, y: y1, z: Math.max(side * w, side * (w + out)) }, paint, ['ny', 'py'], 1);
   };
-  // Five sections with bellows between them: pale on the A35, dark on the A32.
-  const sections = [0, 0.22, 0.4, 0.6, 0.78, 1].map((f) => -half + f * length);
-  // A double door on each side in each section but the short middle one, in the end ones toward the middle.
-  const doorAt = (k: number, a: number, c: number) => (k === 0 ? a + 0.62 * (c - a) : k === 4 ? a + 0.38 * (c - a) : k === 2 ? null : (a + c) / 2);
-  for (let k = 0; k + 1 < sections.length; k++) {
-    const [a, c] = [sections[k] + (k > 0 ? 0.25 : 0), sections[k + 1] - (k < 4 ? 0.25 : 0)];
+  // Three sections with two bellows: A35 equal thirds (~10.27 m) with black bellows; A32 long-short-long with light-grey bellows.
+  const sections = a35
+    ? [
+      { a: -half, c: -5.38, doors: [-10.0] },
+      { a: -4.88, c: 4.88, doors: [0] },
+      { a: 5.38, c: half, doors: [10.0] },
+    ]
+    : [
+      { a: -half, c: -1.9, doors: [-7.5] },
+      { a: -1.4, c: 1.4, doors: [] as number[] },
+      { a: 1.9, c: half, doors: [3.6, 7.5] },
+    ];
+  for (let k = 0; k < sections.length; k++) {
+    const { a, c, doors } = sections[k];
     b.box({ x: a, y: floor, z: -w }, { x: c, y: sill, z: w }, BLUE, [], 2);
     b.box({ x: a, y: sill, z: -w + 0.02 }, { x: c, y: head, z: w - 0.02 }, (_p, n) => (Math.abs(n.z) > 0.5 ? GLASS : BLUE), [], 2);
-    b.box({ x: a, y: head, z: -w }, { x: c, y: height - 0.15, z: w }, BLUE, [], 2);
-    b.box({ x: a + 0.25, y: height - 0.15, z: -w + 0.2 }, { x: c - 0.25, y: height, z: w - 0.2 }, ROOF, ['ny'], 2);
-    // On the roof, the boxes of equipment over the end sections (the middle section carries the pantograph).
-    if (k === 0 || k === 4) b.box({ x: a + 0.9, y: height, z: -0.95 }, { x: c - 0.9, y: height + 0.36, z: 0.95 }, ROOF, ['ny'], 2);
-    if (k < 4) b.box({ x: c, y: floor + 0.1, z: -w + 0.1 }, { x: c + 0.5, y: height - 0.1, z: w - 0.1 }, a35 ? BELLOWS : rgb(0x1e2022), ['ny', 'py'], 1);
-    const door = doorAt(k, a, c);
-    const [d0, d1] = door === null ? [c, c] : [door - 0.68, door + 0.68];
-    // Blue posts between the windows, clear of the door.
-    for (let px = a + 1.5; px < c - 0.5; px += 1.75) if (px < d0 - 0.2 || px > d1 + 0.2) bothSides(px - 0.07, px + 0.07, sill, head, 0.01, BLUE);
-    // The A35's two white lines along its side, broken by the door.
-    if (a35) for (const y of [0.62, 0.76]) for (const [u, v] of [[a, d0], [d1, c]]) if (v - u > 0.1) bothSides(u, v, y, y + 0.045, 0.012, WHITE);
-    if (door === null) continue;
+    b.box({ x: a, y: head, z: -w }, { x: c, y: height - 0.25, z: w }, BLUE, [], 2);
+    b.box({ x: a + 0.2, y: height - 0.25, z: -w + 0.18 }, { x: c - 0.2, y: height, z: w - 0.18 }, ROOF, ['ny'], 2);
+    // Grey roof equipment pods over the outer sections (middle section carries the pantograph).
+    if (k === 0 || k === 2) b.box({ x: a + 1.2, y: height, z: -0.92 }, { x: c - 1.2, y: height + 0.34, z: 0.92 }, ROOF_POD, ['ny'], 2);
+    if (k < 2) {
+      const nextA = sections[k + 1].a;
+      b.box({ x: c, y: floor + 0.08, z: -w + 0.08 }, { x: nextA, y: height - 0.12, z: w - 0.08 }, a35 ? BELLOWS_A35 : BELLOWS_A32, ['ny', 'py'], 1);
+    }
+    const doorHalf = a35 ? 0.68 : 0.72;
+    const clearOfDoors = (px: number, pad = 0.25) => doors.every((d) => px < d - doorHalf - pad || px > d + doorHalf + pad);
+    // Narrow blue pillars between paired side windows.
+    for (let px = a + 1.6; px < c - 0.8; px += 2.0) if (clearOfDoors(px)) bothSides(px - 0.065, px + 0.065, sill, head, 0.01, BLUE);
+    // Side lines: A35 has two white lines at y = 0.68 and 0.99; A32 has one thin white line low along the skirt.
+    const cuts = [a, ...doors.flatMap((d) => [d - doorHalf - 0.15, d + doorHalf + 0.15]), c];
     if (a35) {
-      // Glazed leaves in a blue frame, with a dark seam down the middle.
-      bothSides(d0, d1, floor + 0.05, head - 0.05, 0.012, BLUE);
-      for (const [u, v] of [[d0 + 0.1, door - 0.04], [door + 0.04, d1 - 0.1]]) bothSides(u, v, 0.55, head - 0.2, 0.02, GLASS);
+      for (const y of [0.68, 0.99]) for (let i = 0; i + 1 < cuts.length; i += 2) if (cuts[i + 1] - cuts[i] > 0.12) bothSides(cuts[i], cuts[i + 1], y, y + 0.06, 0.012, WHITE);
     } else {
-      // Blue leaves, each with a tall oval window (as a narrow dark pane), the seam between them.
-      bothSides(d0, d1, floor + 0.05, head - 0.05, 0.012, BLUE);
-      for (const m of [door - 0.34, door + 0.34]) bothSides(m - 0.16, m + 0.16, 0.9, 2.2, 0.02, GLASS);
-      bothSides(door - 0.015, door + 0.015, floor + 0.05, head - 0.05, 0.02, GLASS);
+      for (let i = 0; i + 1 < cuts.length; i += 2) if (cuts[i + 1] - cuts[i] > 0.12) bothSides(cuts[i], cuts[i + 1], 0.42, 0.46, 0.012, WHITE);
+    }
+    for (const door of doors) {
+      const [d0, d1] = [door - doorHalf, door + doorHalf];
+      if (a35) {
+        // White door field (1.7 m wide) over the cantrail to the roof, plus thin white frame along the door sides.
+        bothSides(door - 0.85, door + 0.85, head, height - 0.25, 0.012, DOOR_FIELD_A35);
+        bothSides(d0 - 0.08, d0, floor + 0.04, head, 0.012, DOOR_FIELD_A35);
+        bothSides(d1, d1 + 0.08, floor + 0.04, head, 0.012, DOOR_FIELD_A35);
+        // Full-glazed black leaves with narrow seam.
+        bothSides(d0, d1, floor + 0.05, head - 0.04, 0.014, PANEL);
+        for (const [u, v] of [[d0 + 0.08, door - 0.04], [door + 0.04, d1 - 0.08]]) bothSides(u, v, 0.55, head - 0.16, 0.02, GLASS);
+        // Red emergency release box right of each door at the upper white line.
+        bothSides(d1 + 0.1, d1 + 0.22, 0.96, 1.06, 0.016, EMERGENCY_RED);
+      } else {
+        // Repainted A32: wide white door field (~2 m) from sill to roof, dark window panes in upper half, white lower leaves.
+        bothSides(door - 1.0, door + 1.0, floor + 0.02, height - 0.25, 0.013, DOOR_FIELD_A32);
+        for (const [u, v] of [[d0 + 0.06, door - 0.03], [door + 0.03, d1 - 0.06]]) bothSides(u, v, 1.18, head - 0.14, 0.02, GLASS);
+        bothSides(door - 0.015, door + 0.015, floor + 0.04, head - 0.04, 0.02, PANEL);
+      }
     }
   }
   // The pantograph over the middle section, up to the wire.
-  const mid = (sections[2] + sections[3]) / 2;
   const PANTO = rgb(0x3a3e42);
-  b.box({ x: mid - 0.8, y: height, z: -0.5 }, { x: mid + 0.8, y: height + 0.3, z: 0.5 }, ROOF, ['ny'], 1);
-  b.box({ x: mid - 0.8, y: height + 0.3, z: -0.04 }, { x: mid + 0.8, y: height + 0.36, z: 0.04 }, PANTO);
-  b.box({ x: mid - 0.04, y: height + 0.36, z: -0.04 }, { x: mid + 0.04, y: TRAM.contactY - 0.06, z: 0.04 }, PANTO, ['ny']);
-  b.box({ x: mid - 0.3, y: TRAM.contactY - 0.06, z: -0.7 }, { x: mid + 0.3, y: TRAM.contactY, z: 0.7 }, PANTO);
+  b.box({ x: -0.8, y: height, z: -0.5 }, { x: 0.8, y: height + 0.24, z: 0.5 }, ROOF_POD, ['ny'], 1);
+  b.box({ x: -0.8, y: height + 0.24, z: -0.04 }, { x: 0.8, y: height + 0.3, z: 0.04 }, PANTO);
+  b.box({ x: -0.04, y: height + 0.3, z: -0.04 }, { x: 0.04, y: TRAM.contactY - 0.06, z: 0.04 }, PANTO, ['ny']);
+  b.box({ x: -0.3, y: TRAM.contactY - 0.06, z: -0.7 }, { x: 0.3, y: TRAM.contactY, z: 0.7 }, PANTO);
   for (const end of [-1, 1]) front(b, end as 1 | -1, half, w, floor, height, kind);
   // Bogies down to the rails.
-  for (const f of [0.11, 0.5, 0.89]) {
-    const bx = -half + f * length;
+  for (const bx of a35 ? [-10.8, 0, 10.8] : [-10.5, 0, 10.5]) {
     b.box({ x: bx - 1.2, y: 0.12, z: -0.95 }, { x: bx + 1.2, y: floor, z: 0.95 }, rgb(0x2a2c2e), ['ny']);
   }
   return b.build();
 }
 
 /** Each kind's cab, out from the body's end: its nose, and where the windscreen meets the roof (the A35's near upright). */
-const CAB: Record<TramKind, { nose: number; back: number }> = { a35: { nose: 0.45, back: 0.12 }, a32: { nose: 0.6, back: 0.02 } };
-/** The destination display in the black band over the windscreen, whose top is `below` under the roof: up from it, and its half width. */
-const DISPLAY = { below: 0.75, y0: 0.06, y1: 0.29, halfW: 0.85 };
+const CAB: Record<TramKind, { nose: number; back: number }> = { a35: { nose: 0.42, back: 0.16 }, a32: { nose: 0.62, back: 0.02 } };
+/** The destination display over the windscreen, whose bottom is `y0` above the rails. */
+const DISPLAY = { y0: 2.96, y1: 3.24, halfW: 0.75 };
 
 /**
  * The destination displays of a tram of `kind`, as textured quads just out from the black band at both ends, each
@@ -283,9 +333,10 @@ const DISPLAY = { below: 0.75, y0: 0.06, y1: 0.29, halfW: 0.85 };
 export function tramDisplayGeometry(kind: TramKind): BufferGeometry {
   const position: number[] = [];
   const uv: number[] = [];
-  const [y0, y1] = [TRAM.height - DISPLAY.below + DISPLAY.y0, TRAM.height - DISPLAY.below + DISPLAY.y1];
+  const length = kind === 'a35' ? TRAM.length : 29.7;
+  const [y0, y1] = [DISPLAY.y0, DISPLAY.y1];
   for (const end of [-1, 1]) {
-    const x = end * (TRAM.length / 2 + CAB[kind].back + 0.025);
+    const x = end * (length / 2 + CAB[kind].back + (kind === 'a32' ? 0.18 : 0.03));
     // Seen from ahead of this end, its left is toward +z at +x and -z at -x.
     const [zl, zr] = [end * DISPLAY.halfW, -end * DISPLAY.halfW];
     const quad = [[zl, y0, 0, 0], [zr, y0, 1, 0], [zr, y1, 1, 1], [zl, y0, 0, 0], [zr, y1, 1, 1], [zl, y1, 0, 1]];
@@ -299,9 +350,11 @@ export function tramDisplayGeometry(kind: TramKind): BufferGeometry {
 }
 
 /**
- * The front at `end` (+1 ahead, -1 behind) of a tram whose body ends at `half`: a blue nose and skirt, the black panel
- * or band round the lamps, the windscreen leaning back from the nose to the cab's roof (upright on the A35), the
- * black band of the destination display over it (its text in `tramDisplayGeometry`) and SL's white disc. Faces on both sides, as it is seen either way round.
+ * The front at `end` (+1 ahead, -1 behind) of a tram whose body ends at `half`:
+ * - A35: upright tall windscreen with turquoise sun-visor strip (2.5..2.85 m), curved black lamp panel (0.75..1.35 m),
+ *   round marker lamps either side of the display and top centre at 3.5 m, white SL roundel at y = 1.0 m.
+ * - A32: raked windscreen under a protruding black display cap, large black side mirrors on arms, black lamp band with
+ *   red strip (#be1b2e) below it, white SL roundel low on the blue nose.
  */
 function front(b: MeshBuilder, end: 1 | -1, half: number, w: number, floor: number, height: number, kind: TramKind): void {
   const a35 = kind === 'a35';
@@ -312,41 +365,60 @@ function front(b: MeshBuilder, end: 1 | -1, half: number, w: number, floor: numb
     const [xa, xb] = X(x0, x1);
     b.box({ x: xa, y: y0, z: z0 }, { x: xb, y: y1, z: z1 }, paint, [], 1);
   };
-  const [panel0, panel1] = a35 ? [0.6, 1.25] : [0.9, 1.25];
-  // The skirt and bumper in blue, the black panel round the lamps above it, and the A32's red trim proud of the nose.
-  at(fx, nose, floor - 0.1, panel0, -w + 0.12, w - 0.12, BLUE);
-  at(fx, nose - end * 0.03, panel0, panel1, -w + 0.15, w - 0.15, PANEL);
-  if (!a35) at(nose, nose + end * 0.015, panel0 - 0.06, panel0 - 0.02, -w + 0.22, w - 0.22, rgb(0xc02a2a));
-  // The windscreen, from the top of the panel at the nose back to where the cab's roof begins.
-  const top = height - DISPLAY.below;
+  const [panel0, panel1] = a35 ? [0.75, 1.35] : [0.95, 1.32];
+  // Blue skirt/bumper, black lamp panel above it, and A32's crisp red trim proud of the nose.
+  at(fx, nose, floor - 0.12, panel0, -w + 0.1, w - 0.1, BLUE);
+  at(fx, nose - end * 0.03, panel0, panel1, -w + 0.14, w - 0.14, PANEL);
+  if (!a35) at(nose, nose + end * 0.02, panel0 - 0.07, panel0 - 0.02, -w + 0.2, w - 0.2, A32_RED);
+  // Windscreen, from panel top back to destination header.
+  const top = DISPLAY.y0;
   const back = fx + end * CAB[kind].back;
   const lean = nose - end * 0.05;
   const zw = w - 0.15;
   const g = (x: number, y: number, z: number) => new Vector3(x, y, z);
-  const [p, q, r, s] = [g(lean, panel1, -zw), g(lean, panel1, zw), g(back, top, zw), g(back, top, -zw)];
-  b.quad(p, q, r, s, SCREEN);
-  b.quad(s, r, q, p, SCREEN);
-  // Its sides: glass in the A35's wrap-round, blue on the A32, closed cleanly back to the body.
+  if (a35) {
+    // Lower clear windscreen + upper turquoise sun-visor film (2.5..2.85 m).
+    const vy0 = 2.52;
+    const vx0 = lean + (back - lean) * ((vy0 - panel1) / (top - panel1));
+    const [p, q, r, s] = [g(lean, panel1, -zw), g(lean, panel1, zw), g(vx0, vy0, zw), g(vx0, vy0, -zw)];
+    b.quad(p, q, r, s, SCREEN); b.quad(s, r, q, p, SCREEN);
+    const [vp, vq, vr, vs] = [g(vx0, vy0, -zw), g(vx0, vy0, zw), g(back, top, zw), g(back, top, -zw)];
+    b.quad(vp, vq, vr, vs, VISOR); b.quad(vs, vr, vq, vp, VISOR);
+  } else {
+    const [p, q, r, s] = [g(lean, panel1, -zw), g(lean, panel1, zw), g(back, top, zw), g(back, top, -zw)];
+    b.quad(p, q, r, s, SCREEN); b.quad(s, r, q, p, SCREEN);
+  }
+  // Cab side windows: large triangular wrap-round glass on A35, blue pillar on A32.
   for (const side of [-1, 1]) {
     const [u, v, t, uTop] = [g(fx, panel1, side * zw), g(lean, panel1, side * zw), g(back, top, side * zw), g(fx, top, side * zw)];
     b.quad(u, v, t, uTop, a35 ? SCREEN : BLUE);
     b.quad(uTop, t, v, u, a35 ? SCREEN : BLUE);
   }
-  // Over it, the destination in a black band, then blue up to the roof.
-  at(fx, back + end * 0.02, top, top + 0.35, -w + 0.15, w - 0.15, PANEL);
-  // Either side of the display on the A35, a small round marker lamp (`tramDisplayGeometry` lays the display on the band).
-  if (a35) for (const side of [-1, 1]) at(back + end * 0.02, back + end * 0.035, top + 0.12, top + 0.23, side * 1.05 - 0.055, side * 1.05 + 0.055, rgb(0xf4f2ea));
-  at(fx, back, top + 0.35, height - 0.15, -w + 0.12, w - 0.12, BLUE);
-  // Lamps: white ahead, red behind, at the panel's outer corners; SL's disc in the middle.
-  const face = nose - end * 0.03;
-  const lampY = a35 ? 0.92 : 1.05;
-  for (const side of [-1, 1]) {
-    at(face, face + end * 0.02, lampY - 0.09, lampY + 0.09, side * 0.95 - 0.12, side * 0.95 + 0.12, end > 0 ? rgb(0xfff6e0) : rgb(0xc02020));
-    at(face, face + end * 0.02, lampY - 0.06, lampY + 0.06, side * 0.62 - 0.07, side * 0.62 + 0.07, end > 0 ? rgb(0xf4f0e4) : rgb(0x801818));
+  // Destination housing: flush black band on A35, protruding black cap box on A32.
+  const capOut = a35 ? 0.02 : 0.17;
+  at(fx, back + end * capOut, top, DISPLAY.y1 + 0.08, -w + 0.14, w - 0.14, PANEL);
+  // A35 marker lamps beside display (±0.93 m) and top centre forehead lamp (y = 3.5 m).
+  if (a35) {
+    for (const side of [-1, 1]) at(back + end * 0.02, back + end * 0.04, 3.01, 3.19, side * 0.93 - 0.09, side * 0.93 + 0.09, rgb(0xd4d8dc));
+    at(back, back + end * 0.03, 3.4, 3.58, -0.1, 0.1, end > 0 ? rgb(0xfff6e0) : rgb(0x602020));
+  } else {
+    // A32 signature black side mirrors on arms.
+    for (const side of [-1, 1]) {
+      at(fx - end * 0.05, fx + end * 0.25, 2.22, 2.28, side * w, side * (w + 0.24), PANEL);
+      at(fx + end * 0.22, fx + end * 0.34, 1.98, 2.34, side * (w + 0.2), side * (w + 0.28), PANEL);
+    }
   }
-  const discY = a35 ? 0.92 : 0.6;
+  at(fx, back, DISPLAY.y1 + 0.08, height - 0.22, -w + 0.12, w - 0.12, BLUE);
+  // Headlamps (white ahead, red behind) and SL's white roundel.
+  const face = nose - end * 0.03;
+  const lampY = a35 ? 1.05 : 1.13;
+  for (const side of [-1, 1]) {
+    at(face, face + end * 0.025, lampY - 0.08, lampY + 0.08, side * 0.92 - 0.09, side * 0.92 + 0.09, end > 0 ? rgb(0xfff6e0) : rgb(0xc02020));
+    at(face, face + end * 0.025, lampY - 0.06, lampY + 0.06, side * 0.65 - 0.06, side * 0.65 + 0.06, end > 0 ? rgb(0xf4f0e4) : rgb(0x901818));
+  }
+  const discY = a35 ? 1.0 : 0.64;
   const discX = a35 ? face : nose;
-  at(discX, discX + end * 0.02, discY - 0.14, discY + 0.14, -0.14, 0.14, WHITE);
+  at(discX, discX + end * 0.02, discY - 0.17, discY + 0.17, -0.17, 0.17, WHITE);
 }
 
 /** Faces up whichever way round `a`, `b`, `c`, `d` (x, z) run. */

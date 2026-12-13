@@ -20,6 +20,7 @@
  * The files are data from OSM, so they are ODbL too: see their `license`.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { GEO } from '../src/network/geo';
 import { colourOf, heightOf, LICENSE, osmKinds, overpass, packed, pause, ringArea, roofOf, simplify, stationFrame, stationQuery, stations as allStations, type Pt, type Station } from './osm-lib';
 
 const OUT = 'src/game/world/osm';
@@ -40,8 +41,7 @@ const SIMPLIFY = 0.6;
  */
 type Building = [number, number | null, number, ...number[]];
 
-async function fetchStation(s: Station): Promise<Building[]> {
-  const els = await overpass(`${stationQuery(s)}(way[building](around.s:${RADIUS});way[railway=${osmKinds(s.line).track}](around.s:${RADIUS}););out geom tags;`, osmKinds(s.line).track === 'rail' ? `${s.line}-${s.site}` : String(s.site));
+function extractBuildings(els: Awaited<ReturnType<typeof overpass>>, s: Station): Building[] {
   const { toGame, heading } = stationFrame(els, s);
   const out: Array<{ id: number; b: Building }> = [];
   for (const w of els) {
@@ -52,7 +52,7 @@ async function fetchStation(s: Station): Promise<Building[]> {
     if (t.building === 'roof' || (t.building === 'train_station' && osmKinds(s.line).track !== 'rail') || t.location === 'underground' || t.layer?.startsWith('-')) continue;
     let ring: Pt[] = w.geometry.slice(0, -1).map((p) => toGame(p.lat, p.lon));
     const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
-    const cx = xs.reduce((s, v) => s + v, 0) / xs.length;
+    const cx = xs.reduce((sum, v) => sum + v, 0) / xs.length;
     if (Math.abs(cx) > HALF_X || Math.max(...zs.map(Math.abs)) > MAX_Z) continue;
     // Clear of the tracks: nothing in or across the band down the middle.
     if (Math.min(...zs) < CLEAR_Z && Math.max(...zs) > -CLEAR_Z) continue;
@@ -63,6 +63,28 @@ async function fetchStation(s: Station): Promise<Building[]> {
   out.sort((p, q) => p.id - q.id);
   console.log(`${s.name}: ${out.length} buildings, tracks at ${heading.toFixed(0)}° from east`);
   return out.map((o) => o.b);
+}
+
+async function fetchStation(s: Station): Promise<Building[]> {
+  const kinds = osmKinds(s.line);
+  const trackFilter = kinds.track === 'light_rail' ? 'railway~"^(light_rail|tram)$"' : `railway=${kinds.track}`;
+  const key = kinds.track === 'rail' || kinds.track === 'light_rail' ? `${s.line}-${s.site}` : String(s.site);
+  const query = kinds.track === 'light_rail'
+    ? `${stationQuery(s)}(way[building](around:${RADIUS},${GEO[s.name][0]},${GEO[s.name][1]});way[${trackFilter}](around:${RADIUS},${GEO[s.name][0]},${GEO[s.name][1]}););out geom tags;`
+    : `${stationQuery(s)}(way[building](around.s:${RADIUS});way[${trackFilter}](around.s:${RADIUS}););out geom tags;`;
+  const els = await overpass(query, key);
+  return extractBuildings(els, s);
+}
+
+async function fetchTramCorridor(list: Station[]): Promise<Awaited<ReturnType<typeof overpass>>> {
+  const parts: string[] = [];
+  for (const s of list) {
+    const [lat, lon] = GEO[s.name];
+    parts.push(`way[building](around:${RADIUS},${lat},${lon});`);
+    parts.push(`way[railway~"^(light_rail|tram)$"](around:${RADIUS},${lat},${lon});`);
+    parts.push(`node[railway~"^(stop|tram_stop|station|halt)$"](around:400,${lat},${lon});`);
+  }
+  return overpass(`(${parts.join('')});out geom tags;`, 'tram-all');
 }
 
 const lineArg = process.argv.indexOf('--line');
@@ -87,16 +109,17 @@ const fileOf = (line: string) => {
   return files.get(line)!;
 };
 const failed: string[] = [];
+const batchTram = onlyLine === 'tram' && names.length > 1 ? await fetchTramCorridor(names.map((n) => stations.get(n)!)) : null;
 for (const [k, name] of names.entries()) {
   const s = stations.get(name);
   if (!s) throw new Error(`${name} is not an open station outside the city`);
   try {
-    fileOf(s.line)[s.name] = await fetchStation(s);
+    fileOf(s.line)[s.name] = batchTram ? extractBuildings(batchTram, s) : await fetchStation(s);
   } catch (err) {
     console.error(`${name}: ${(err as Error).message.slice(0, 300)}`);
     failed.push(name);
   }
-  if (k < names.length - 1) await pause();
+  if (!batchTram && k < names.length - 1) await pause();
 }
 mkdirSync(OUT, { recursive: true });
 for (const [line, data] of files) {

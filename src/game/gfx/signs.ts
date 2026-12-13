@@ -20,11 +20,34 @@ export interface CanvasSign {
 
 let signsOff = false;
 let drySign: CanvasSign | null = null;
+const cachedSigns = new Map<string, CanvasSign>();
 
 /** While off, signs reuse a single 1 px blank and never allocate canvases: for dry world passes (see `Section`). */
 export function withoutSigns<T>(build: () => T): T {
   signsOff = true;
   try { return build(); } finally { signsOff = false; }
+}
+
+/**
+ * Returns a shared `CanvasSign` cached by `key`, marked `userData.shared = true` so unloading a station never disposes
+ * its shared texture. Never caches during `withoutSigns()` so dry passes can never poison live renders with a 1x1 px sign.
+ */
+export function cachedCanvasSign(
+  key: string,
+  pxW: number,
+  pxH: number,
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  init?: (sign: CanvasSign) => void,
+): CanvasSign {
+  if (signsOff) return createCanvasSign(pxW, pxH);
+  let sign = cachedSigns.get(key);
+  if (!sign) {
+    sign = createCanvasSign(pxW, pxH, draw);
+    sign.material.userData.shared = true;
+    init?.(sign);
+    cachedSigns.set(key, sign);
+  }
+  return sign;
 }
 
 export function createCanvasSign(pxW: number, pxH: number, draw?: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): CanvasSign {

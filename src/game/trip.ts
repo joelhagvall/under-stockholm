@@ -38,10 +38,11 @@ const SPEED = 15;
 const named = (net: Network, name: string) => net.stations.flatMap((s, i) => (s.name === name ? [i] : []));
 
 /** The way from one station to another by name, the fewest changes first, or null if there is none (or both are one). */
-export function planTrip(net: Network, from: string, to: string): Trip | null {
+export function planTrip(net: Network, from: string, to: string, options: { past?: boolean } = {}): Trip | null {
   if (from === to) return null;
-  const sources = named(net, from);
-  const targets = new Set(named(net, to));
+  const skipLine = (lineIdx: number) => !!options.past && net.lines[lineIdx]?.mode === 'tram';
+  const sources = named(net, from).filter((i) => !skipLine(net.stations[i].line));
+  const targets = new Set(named(net, to).filter((i) => !skipLine(net.stations[i].line)));
   if (!sources.length || !targets.size) return null;
   const n = net.stations.length;
   const cost = new Array<number>(n).fill(Infinity);
@@ -61,6 +62,7 @@ export function planTrip(net: Network, from: string, to: string): Trip | null {
       back[v] = { prev: u, ride };
     };
     net.layout.routes.forEach((route, r) => {
+      if (skipLine(route.line)) return;
       const k = route.stations.indexOf(u);
       if (k < 0) return;
       route.stations.forEach((v, j) => {
@@ -72,7 +74,10 @@ export function planTrip(net: Network, from: string, to: string): Trip | null {
       });
     });
     // A walk into another station's name never ends the trip: the guide could not tell you had arrived.
-    for (const { to, named } of walkwayPartners(net.stations, u)) if (!(named && targets.has(to))) relax(to, cost[u] + WALK, null);
+    for (const { to, named } of walkwayPartners(net.stations, u)) {
+      if (skipLine(net.stations[to].line)) continue;
+      if (!(named && targets.has(to))) relax(to, cost[u] + WALK, null);
+    }
   }
   // The station reached first, walked back to where it started.
   let at = [...targets].reduce((a, b) => (cost[b] < cost[a] ? b : a));

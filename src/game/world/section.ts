@@ -10,6 +10,7 @@ import {
   MeshBasicMaterial,
   Points,
   PointsMaterial,
+  RepeatWrapping,
   Texture,
   Vector3,
 } from 'three';
@@ -119,9 +120,9 @@ export class Section {
    * than only by its lamps, and not dimmed with the stations at night
    */
   constructor(readonly name: string, readonly ambient: RGB, readonly dry = false, readonly outdoor = false) {
-    this.lit = new MeshBuilder(dry);
-    this.floor = new MeshBuilder(dry);
-    this.tactile = new MeshBuilder(dry);
+    this.lit = new MeshBuilder(dry, 2.5);
+    this.floor = new MeshBuilder(dry, 2.4);
+    this.tactile = new MeshBuilder(dry, 0.4);
     this.unlit = new MeshBuilder(dry);
   }
 
@@ -182,7 +183,8 @@ export class Section {
     } else texture = art;
     let b = this.art.get(texture);
     if (!b) {
-      b = new MeshBuilder(this.dry);
+      const uvPeriod = texture.wrapS === RepeatWrapping && texture.repeat.x > 0 ? 1 / texture.repeat.x : 0;
+      b = new MeshBuilder(this.dry, uvPeriod);
       b.fold = this.fold;
       this.art.set(texture, b);
     }

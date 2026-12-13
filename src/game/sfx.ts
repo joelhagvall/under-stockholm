@@ -241,3 +241,18 @@ export function tone(out: AudioOut, dest: AudioNode, frequency: number, volume: 
     osc.disconnect(); g.disconnect(); release();
   }
 }
+
+/** Synthesized Stockholm tram warning bell (two crisp metallic strikes, 0.18 s apart). */
+export function tramBell(out: AudioOut, volume = 0.18, dest: AudioNode = out.bus): void {
+  for (const delay of [0, 0.18]) {
+    tone(out, dest, 1950, volume * 0.55, 0.35, { type: 'sine', delay, attack: 0.002 });
+    tone(out, dest, 3100, volume * 0.30, 0.28, { type: 'sine', delay, attack: 0.002 });
+    tone(out, dest, 4700, volume * 0.14, 0.20, { type: 'sine', delay, attack: 0.002 });
+    noiseBurst(out, dest, { type: 'bandpass', frequency: 3600, q: 4, volume: volume * 0.22, attack: 0.001, decay: 0.025, delay });
+  }
+}
+
+/** Short stop-requested chime inside a tram (single 1320 Hz ding). */
+export function tramStopChime(out: AudioOut, volume = 0.08): void {
+  tone(out, out.cabin, 1320, volume, 0.25, { type: 'sine', attack: 0.004 });
+}

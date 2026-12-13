@@ -20,8 +20,8 @@ test('every note the parts can make is one the relay takes, and fits on a paper'
       expect(note.length).toBeLessThanOrEqual(48);
     }
   }
-  // The metro's 100 and the commuter trains' 53 more (Farsta strand is both).
-  expect(STATIONS.length).toBe(153);
+  // The metro's 100, commuter trains' 54 and Tvärbanan's 28 stops (174 unique station names).
+  expect(STATIONS.length).toBe(174);
   expect(new Set(THINGS).size).toBe(THINGS.length);
 });
 

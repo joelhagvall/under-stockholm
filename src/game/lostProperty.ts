@@ -226,14 +226,16 @@ export class LostProperty {
         });
       }
       // The staffed booth by the gates, where the top-up is (`fares.ts`).
-      const line = s.gates;
-      const booth = new Vector3(line.unpaidX - Math.sign(line.paidX - line.unpaidX) * 1.5, line.y + 1, 8.3);
-      this.booths.push({
-        pos: booth, radius: 1.3,
-        get prompt() { return text.lost.handInPrompt.replace('{count}', String(owner.found.bag.length)); },
-        enabled: () => this.found.bag.length > 0,
-        act: () => this.handIn(),
-      });
+      if (s.halls.length) {
+        const line = s.gates;
+        const booth = new Vector3(line.unpaidX - Math.sign(line.paidX - line.unpaidX) * 1.5, line.y + 1, 8.3);
+        this.booths.push({
+          pos: booth, radius: 1.3,
+          get prompt() { return text.lost.handInPrompt.replace('{count}', String(owner.found.bag.length)); },
+          enabled: () => this.found.bag.length > 0,
+          act: () => this.handIn(),
+        });
+      }
     }
   }
 
@@ -427,7 +429,12 @@ export class LostProperty {
       const s = this.stations[plan.station];
       const r = (k: number) => hash01(plan.seed, k);
       let at: Vector3;
-      if (plan.place === 'bench') {
+      const platZ = s.platforms[Math.floor(r(3) * s.platforms.length)] ?? 0;
+      if (!s.halls.length) {
+        // Tram stops have no ticket hall: lay lost items along the platform deck.
+        const dx = (r(1) - 0.5) * 44;
+        at = new Vector3(s.cx + dx, PLATFORM_Y + 0.005, platZ + (r(2) - 0.5) * 1.4);
+      } else if (plan.place === 'bench') {
         const benches = benchXs(s.cx);
         at = new Vector3(benches[Math.floor(r(1) * benches.length)] + (r(2) - 0.5) * 1.6, PLATFORM_Y + 0.5, (r(3) < 0.5 ? -1 : 1) * 0.3);
       } else if (plan.place === 'floor') {

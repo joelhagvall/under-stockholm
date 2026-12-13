@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { C20, C30, CAB_DEPTH, CABIN_DESIGN, DOOR_HALF_W, PLATFORM_HALF_L, SEAT_LAYOUT, TRAIN_HALF_L, TRAIN_JOINT_HALF_W, TRAIN_NOSE, X1, X60, type Stock } from '../src/game/layout';
+import { A32, A35, A35_SINGLE, C20, C30, CAB_DEPTH, CABIN_DESIGN, DOOR_HALF_W, PLATFORM_HALF_L, SEAT_LAYOUT, TRAM_GAUGE, TRAIN_HALF_L, TRAIN_JOINT_HALF_W, TRAIN_NOSE, X1, X60, type Stock } from '../src/game/layout';
 import { MeshBuilder } from '../src/game/gfx/builder';
 import { rgb } from '../src/game/gfx/color';
-import { aisleCenter, bodyPanels, cabinSeatLayout, clearAislePoint, DEST_CANVAS, flexAreas, frontOf, hasDisplays, seatBays, seatStyle, stockOf, unitAisle, wallSegments, X1_CARD, X1_FACE, X1_LAMP, X1_NUMBER, X1_SCREEN, X1_STRIPES, type SeatStyle } from '../src/game/trainModel';
+import { aisleCenter, bodyPanels, cabinSeatLayout, clearAislePoint, DEST_CANVAS, flexAreas, frontOf, hasDisplays, jointHalfW, seatBays, seatStyle, stockOf, unitAisle, wallSegments, X1_CARD, X1_FACE, X1_LAMP, X1_NUMBER, X1_SCREEN, X1_STRIPES, type SeatStyle } from '../src/game/trainModel';
 import { X60_BAND, X60_DEST, X60_LAMP, X60_NOSE_START, x60CabFrom, x60CabSide, x60FrontX, x60Inside, x60Nose } from '../src/game/x60Front';
 
-const STOCKS: Array<[SeatStyle, Stock]> = [['c20', C20], ['c30', C30], ['x1', X1]];
+const STOCKS: Array<[SeatStyle, Stock]> = [['c20', C20], ['c30', C30], ['x1', X1], ['a35', A35], ['a35s', A35_SINGLE], ['a32', A32]];
 
 for (const [style, stock] of STOCKS) {
   describe(`${stock.id} boarding clearances`, () => {
@@ -49,12 +49,13 @@ for (const [style, stock] of STOCKS) {
     });
 
     test('every section has usable seating and every doorway stops beside the platform', () => {
-      expect(new Set(stock.doors).size).toBe({ c20: 21, c30: 24, x60: 12, x1: 18 }[stock.id]);
+      expect(new Set(stock.doors).size).toBe({ c20: 21, c30: 24, x60: 12, x1: 18, a35: 6, a35s: 3, a32: 6 }[stock.id]);
       for (const section of stock.sections) {
         expect(seatBays(style).some(({ a, b }) => a >= section.center - section.halfLength && b <= section.center + section.halfLength && b > a)).toBe(true);
       }
-      for (const door of stock.doors) expect(Math.abs(door) + DOOR_HALF_W).toBeLessThan(PLATFORM_HALF_L);
-      expect(TRAIN_HALF_L + 0.8).toBeLessThan(PLATFORM_HALF_L);
+      const platformHalf = stock.railY > 0 ? TRAM_GAUGE.halfL : PLATFORM_HALF_L;
+      for (const door of stock.doors) expect(Math.abs(door) + DOOR_HALF_W).toBeLessThan(platformHalf);
+      expect(stock.halfLength + 0.8).toBeLessThan(platformHalf);
     });
 
     test('there is no way through where units are coupled, only along a unit', () => {
@@ -80,7 +81,8 @@ for (const [style, stock] of STOCKS) {
       expect(panel.b).toBeGreaterThan(panel.a);
       if (i) expect(panel.a).toBeGreaterThanOrEqual(panels[i - 1].b);
       for (const joint of [...stock.articulations, ...stock.couplings]) {
-        const overlap = Math.min(panel.b, joint + TRAIN_JOINT_HALF_W) - Math.max(panel.a, joint - TRAIN_JOINT_HALF_W);
+        const hw = jointHalfW(stock, joint);
+        const overlap = Math.min(panel.b, joint + hw) - Math.max(panel.a, joint - hw);
         expect(overlap).toBeLessThanOrEqual(0.000001);
       }
       for (const door of stock.doors) {
@@ -90,12 +92,13 @@ for (const [style, stock] of STOCKS) {
   });
 
   // The X1 has the old stock's groups of four all along, not today's side seats and flex areas.
+  const isTram = stock.railY > 0;
   if (stock.id !== 'x1') describe(`the ${stock.id} seating`, () => {
     const seats = cabinSeatLayout(style);
     /** Stretches of floor between two doors of one section. */
     const between = stock.sections.flatMap((section) => section.doors.slice(1).map((d, i) => [section.doors[i], d] as const));
 
-    test('between two doors a row of side seats on one wall and groups of four on the other, the walls taking turns', () => {
+    if (!isTram) test('between two doors a row of side seats on one wall and groups of four on the other, the walls taking turns', () => {
       for (const s of seats) {
         if (s.kind === 'side') {
           expect(s.fx).toBe(0);
@@ -122,7 +125,7 @@ for (const [style, stock] of STOCKS) {
       expect(rowWalls.size).toBe(2);
     });
 
-    test('every row of side seats has one yellow priority seat, the one by a door', () => {
+    if (!isTram) test('every row of side seats has one yellow priority seat, the one by a door', () => {
       const rows = new Map<string, typeof seats>();
       for (const s of seats.filter((s) => s.kind === 'side')) {
         const bay = seatBays(style).find((b) => s.x > b.a && s.x < b.b && Math.sign(s.z) === b.side)!;
@@ -139,12 +142,14 @@ for (const [style, stock] of STOCKS) {
     });
 
     test('every gangway has a flex area beside it, and by every cab a row of seats along each wall', () => {
-      for (const joint of stock.articulations) {
-        expect(flexAreas(style).some(({ a, b }) => Math.min(Math.abs(a - joint), Math.abs(b - joint)) < 0.6)).toBe(true);
+      if (stock.id !== 'a32') {
+        for (const joint of stock.articulations) {
+          expect(flexAreas(style).some(({ a, b }) => Math.min(Math.abs(a - joint), Math.abs(b - joint)) < 0.6)).toBe(true);
+        }
       }
       for (const { a, b } of flexAreas(style)) expect(b - a).toBeGreaterThanOrEqual(SEAT_LAYOUT.flexMin);
       // The cabs at the train's ends and both sides of every coupling.
-      const cabs = [-(TRAIN_HALF_L - CAB_DEPTH), TRAIN_HALF_L - CAB_DEPTH, ...stock.couplings.flatMap((c) => [c - CAB_DEPTH, c + CAB_DEPTH])];
+      const cabs = [-(stock.halfLength - CAB_DEPTH), stock.halfLength - CAB_DEPTH, ...stock.couplings.flatMap((c) => [c - CAB_DEPTH, c + CAB_DEPTH])];
       for (const cab of cabs) {
         const byCab = seats.filter((s) => Math.abs(s.x - cab) < 3);
         for (const wall of [-1, 1]) expect(byCab.filter((s) => Math.sign(s.z) === wall).length).toBeGreaterThanOrEqual(2);

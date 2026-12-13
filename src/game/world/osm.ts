@@ -165,7 +165,17 @@ export function nearBuilding(patches: readonly OsmPatch[], x: number, z: number,
  */
 /** @param clear ground where no house may stand: a ticket hall's stairs come up there (see `openGround`) */
 /** @param ground how far below its usual level the ground lies along x (under a viaduct), the houses standing on it */
-export function buildOsm(s: Section, facade: MeshBuilder, patch: OsmPatch, x0: number, x1: number, reach: number, clear: ReadonlyArray<{ x0: number; x1: number; z0: number; z1: number }> = [], ground: (x: number) => number = () => 0): void {
+export function buildOsm(
+  s: Section,
+  facade: MeshBuilder,
+  patch: OsmPatch,
+  x0: number,
+  x1: number,
+  reach: number,
+  clear: ReadonlyArray<{ x0: number; x1: number; z0: number; z1: number }> = [],
+  ground: (x: number) => number = () => 0,
+  palette?: readonly number[],
+): void {
   if (s.dry) return;
   // The ground runs on halfway to the next station (500 m off at the least), so two neighbours' grounds meet.
   const ga = Math.max(x0, patch.x0 - 20);
@@ -196,7 +206,7 @@ export function buildOsm(s: Section, facade: MeshBuilder, patch: OsmPatch, x0: n
     if (clear.some((c) => bd.max[0] > c.x0 && bd.min[0] < c.x1 && bd.max[1] > c.z0 && bd.min[1] < c.z1)) return;
     const { ring } = bd;
     const pick = (list: number[], salt: number) => list[Math.floor(hash01(k * 13 + Math.round(patch.x0), salt) * list.length)];
-    const colour = rgb(bd.colour ?? pick(bd.pitched ? HOUSE_FACADES : patch.street?.urban ? CITY_FACADES : FACADES, 71));
+    const colour = rgb(palette ? pick([...palette], 71) : (bd.colour ?? pick(bd.pitched ? HOUSE_FACADES : patch.street?.urban ? CITY_FACADES : FACADES, 71)));
     const roof = bd.pitched && ring.length === 8 ? pitchedRoof(ring, bd.height) : null;
     const h = roof ? roof.eaves : bd.height;
     // Standing on lower ground the whole house moves down, its storeys where they were on its walls.

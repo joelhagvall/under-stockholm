@@ -77,10 +77,12 @@ test('sitemap.xml covers all fourteen localized pages with lastmod, hreflang and
     `${BASE}en/art-walk/`,
     `${BASE}pendeltag/`,
     `${BASE}en/commuter-trains/`,
+    `${BASE}tvarbanan/`,
+    `${BASE}en/tvarbanan/`,
   ]) {
     expect(xml).toContain(`<loc>${loc}</loc>`);
   }
-  expect([...xml.matchAll(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/g)].length).toBe(14);
+  expect([...xml.matchAll(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/g)].length).toBe(16);
   expect([...xml.matchAll(/<image:loc>https:\/\/understockholm\.com\/og(?:-sv|-en)?\.jpg<\/image:loc>/g)].length).toBeGreaterThanOrEqual(16);
   expect(xml).not.toContain('\u2014');
 });
@@ -107,6 +109,8 @@ test('llms.txt and llms-full.txt follow llmstxt.org and cover all 153 stations +
     `${BASE}en/art-walk/`,
     `${BASE}pendeltag/`,
     `${BASE}en/commuter-trains/`,
+    `${BASE}tvarbanan/`,
+    `${BASE}en/tvarbanan/`,
     `${BASE}index.md`,
     `${BASE}en/index.md`,
     `${BASE}stationer/index.md`,
@@ -121,6 +125,8 @@ test('llms.txt and llms-full.txt follow llmstxt.org and cover all 153 stations +
     `${BASE}en/art-walk/index.md`,
     `${BASE}pendeltag/index.md`,
     `${BASE}en/commuter-trains/index.md`,
+    `${BASE}tvarbanan/index.md`,
+    `${BASE}en/tvarbanan/index.md`,
   ]) {
     expect(summary, `llms.txt links ${url}`).toContain(url);
   }
@@ -130,13 +136,13 @@ test('llms.txt and llms-full.txt follow llmstxt.org and cover all 153 stations +
   expect(full).toContain(`Routes: ${catalog.routeCount}`);
   expect(summary).not.toContain('\u2014');
   expect(full).not.toContain('\u2014');
-  // The metro's 100 and the commuter trains' 53 more (Farsta strand is both).
-  expect(catalog.uniqueStations.length).toBe(153);
+  // The metro's 100, the commuter trains' 54 and Tvärbanan's 28 stops (174 unique station names).
+  expect(catalog.uniqueStations.length).toBe(174);
   // The copy that cannot read the catalog (the FAQ mirrored in the landing pages, the directory's captions) names the
-  // metro's and the commuter trains' counts outright: they must stay the network's.
-  expect([catalog.metroCount, catalog.railCount]).toEqual([100, 54]);
-  // Blue, red, green and the commuter trains; 7 metro routes and 40, 41, 43 and 48.
-  expect([catalog.shownLines, catalog.routeCount]).toEqual([4, 11]);
+  // metro's, commuter trains' and Tvärbanan's counts outright: they must stay the network's.
+  expect([catalog.metroCount, catalog.railCount, catalog.tramCount]).toEqual([100, 54, 28]);
+  // Blue, red, green, commuter trains and Tvärbanan; 7 metro routes, 4 commuter routes and 30 & 31.
+  expect([catalog.shownLines, catalog.routeCount]).toEqual([5, 13]);
   for (const lang of ['sv', 'en'] as const) {
     const answer = FAQ[lang].map((f) => f.a).join(' ');
     expect(answer).toContain(`${catalog.metroCount} `);
@@ -174,6 +180,8 @@ test('Markdown mirrors exist for all fourteen pages and contain zero em-dashes',
     'en/art-walk/index.md',
     'pendeltag/index.md',
     'en/commuter-trains/index.md',
+    'tvarbanan/index.md',
+    'en/tvarbanan/index.md',
   ]) {
     const md = files[key].body();
     expect(md.startsWith('# '), key).toBe(true);

@@ -6,7 +6,7 @@ import { era } from './era';
 import type { Fares } from './fares';
 import type { Hitstop, ImpactFlash } from './feel';
 import type { Ghosts } from './ghosts';
-import { PLATFORM_Y, TRAIN_HALF_L } from './layout';
+import { PLATFORM_Y } from './layout';
 import type { Network } from './line';
 import type { LostProperty } from './lostProperty';
 import type { Operations } from './operations';
@@ -258,20 +258,23 @@ export function attachDebugApi(ctx: DebugApiContext): void {
       ctx.resize();
       return renderer.getPixelRatio();
     },
-    trainView(stock: 'c20' | 'c30' | 'x60' | 'x1' = 'x60', view: 'front' | 'rear' | 'side' | 'cab' | 'coupling' | 'aisle' = 'front') {
+    trainView(stock: 'c20' | 'c30' | 'x60' | 'x1' | 'a35' | 'a35s' | 'a32' = 'x60', view: 'front' | 'rear' | 'side' | 'cab' | 'coupling' | 'aisle' = 'front') {
       const here = player.feet.x;
       for (let k = 0; k < 300; k++) {
-        const svc = services.find((v) => v.active && v.train.stock.id === stock && v.train.heading !== 0 && Math.abs(v.train.position.x - here) < TRAIN_HALF_L + 20 && v.state?.speed === 0 && v.state.phase !== 'closing');
+        const svc = services.find((v) => v.active && v.train.stock.id === stock && v.train.heading !== 0 && Math.abs(v.train.position.x - here) < v.train.stock.halfLength + 20 && v.state?.speed === 0 && v.state.phase !== 'closing');
         if (svc) {
           const t = svc.train.position;
+          const halfL = svc.train.stock.halfLength;
           const d = view === 'rear' ? -svc.train.heading : svc.train.heading;
-          const out = Math.sign(t.z) || 1;
+          const side = svc.train.openSide;
           const join = svc.train.stock.couplings[svc.train.stock.couplings.length - 1] ?? 0;
-          const [cx, cy, cz, tx] = view === 'side' ? [t.x + d * (TRAIN_HALF_L - 19), t.y + PLATFORM_Y + 0.05, t.z - out * 5, t.x + d * (TRAIN_HALF_L - 3)]
-            : view === 'coupling' ? [t.x + join - 2.5, t.y + PLATFORM_Y + 0.05, t.z - out * 4.8, t.x + join]
-            : view === 'aisle' ? [t.x - 10, t.y + PLATFORM_Y + 0.02, t.z + aisleCenter(svc.train.seating), t.x + 10]
-            : view === 'cab' ? [t.x + d * (TRAIN_HALF_L - 5.5), t.y + PLATFORM_Y + 0.02, t.z + aisleCenter(svc.train.seating), t.x + d * (TRAIN_HALF_L + 1)]
-            : [t.x + d * (TRAIN_HALF_L + 7), t.y + 0.25, t.z + out * 2.4, t.x + d * (TRAIN_HALF_L - 7)];
+          const aisleX = Math.min(10, halfL - 5);
+          const sideX = Math.max(4, halfL - 12);
+          const [cx, cy, cz, tx] = view === 'side' ? [t.x + d * sideX, t.y + PLATFORM_Y + 0.05, t.z + side * 4.5, t.x + d * (halfL - 2)]
+            : view === 'coupling' ? [t.x + join - 2.5, t.y + PLATFORM_Y + 0.05, t.z + side * 4.5, t.x + join]
+            : view === 'aisle' ? [t.x - aisleX, t.y + PLATFORM_Y + 0.02, t.z + aisleCenter(svc.train.seating), t.x + aisleX]
+            : view === 'cab' ? [t.x + d * (halfL - 5.5), t.y + PLATFORM_Y + 0.02, t.z + aisleCenter(svc.train.seating), t.x + d * (halfL + 1)]
+            : [t.x + d * (halfL + 6.5), t.y + svc.train.stock.railY + 0.35, t.z + side * 2.4, t.x + d * (halfL - 6)];
           player.teleport(new Vector3(cx, cy, cz), Math.atan2(-(tx - cx), -(t.z - cz)));
           player.pitch = 0.03;
           return svc.index;

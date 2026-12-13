@@ -77,12 +77,12 @@ function carSide(): CanvasTexture {
   return t;
 }
 /** Every line's glow, keyed so a line without one does not typecheck. */
-const GLOW: Record<LandingLine['id'], string> = { blue: '#4696ff', red: '#ff465f', green: '#3cd778', commuter: '#ff6ab8', gnesta: '#ff6ab8' };
+const GLOW: Record<LandingLine['id'], string> = { blue: '#4696ff', red: '#ff465f', green: '#3cd778', commuter: '#ff6ab8', gnesta: '#ff6ab8', tram: '#ff9a2e' };
 /** A day in a minute. */
 const DAY_RATE = 1440;
 const PENTATONIC = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3];
 /** Each line's note under its departures' pentatonic steps, in line order: the commuter trains below the metro's. */
-const LINE_BASE: Record<LandingLine['id'], number> = { blue: 220, red: 293.66, green: 329.63, commuter: 164.81, gnesta: 196 };
+const LINE_BASE: Record<LandingLine['id'], number> = { blue: 220, red: 293.66, green: 329.63, commuter: 164.81, gnesta: 196, tram: 440 };
 
 export interface NetworkOptions {
   /** Go down to a station: start the game there, on a trip to `to` if one was picked. */
@@ -411,13 +411,36 @@ export async function mountNetwork(root: HTMLElement, options: NetworkOptions): 
     (trainPoints.material as PointsMaterial).size = 2.5 * size;
     (fireflies.material as PointsMaterial).size = 2.2 * size;
     for (const child of [...tubes.children]) { (child as Mesh).geometry.dispose(); tubes.remove(child); }
+    const tramLift = (aName: string, bName: string, f: number): number => {
+      const k = `${aName}|${bName}`;
+      const bell = Math.sin(f * Math.PI);
+      if (k === 'Mårtensdal|Gullmarsplan') return 8 * bell;
+      if (k === 'Årstaberg|Årstadal') return -15 * bell;
+      if (k === 'Gröndal|Stora Essingen') return 12 * bell;
+      if (k === 'Stora Essingen|Alviks strand') return 14 * bell;
+      if (k === 'Alvik|Johannesfred') return f < 0.65 ? -15 * Math.sin((f / 0.65) * Math.PI) : 6 * Math.sin(((f - 0.65) / 0.35) * Math.PI);
+      if (k === 'Norra Ulvsunda|Bromma Blocks') return 8 * bell;
+      return 0;
+    };
     LINES.forEach((line, li) => line.routes.forEach((_, r) => {
       // The tubes along the trains' own way, dipping under what lies between stations.
       const route = routes[li][r];
+      const seq = ROUTE_STATIONS[li][r];
       const pts: Vector3[] = [];
-      for (let k = 0; k <= (route.length - 1) * 6; k++) pts.push(toScene(trainPoint(route, k / 6, 0.5, relief)));
+      for (let k = 0; k <= (route.length - 1) * 6; k++) {
+        const s = k / 6;
+        const p = trainPoint(route, s, 0.5, relief);
+        if (line.id === 'tram' && morph < 0.99) {
+          const seg = Math.min(seq.length - 2, Math.floor(s));
+          const f = s - seg;
+          const lift = tramLift(line.stations[seq[seg]].name, line.stations[seq[seg + 1]].name, f);
+          if (lift !== 0) p.y += lift * (1 - morph);
+        }
+        pts.push(toScene(p));
+      }
       const curve = new CatmullRomCurve3(pts, false, 'centripetal');
-      tubes.add(new Mesh(new TubeGeometry(curve, pts.length * 2, 0.32 * size, 6, false), tubeMats[li]));
+      const radius = (line.id === 'tram' ? 0.19 : 0.32) * size;
+      tubes.add(new Mesh(new TubeGeometry(curve, pts.length * 2, radius, 6, false), tubeMats[li]));
     }));
     if (linkMesh) { linkMesh.geometry.dispose(); tubes.remove(linkMesh); }
     const [a, b] = linkEnds();

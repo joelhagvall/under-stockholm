@@ -47,6 +47,10 @@ export interface RouteShape {
   stacked?: boolean[];
   /** Top speed between stations, in m/s: the commuter trains run faster than the metro's `LINE_SPEED`. */
   speed?: number;
+  /** Right-hand running (Tvärbanan): track 1 (+x) runs on +z, track 2 (-x) runs on -z. */
+  rightHand?: boolean;
+  /** Magnitude |z| of the track centerline at world x (defaults to `TRACK_Z`, splays for tram island stops). */
+  absZ?: (x: number) => number;
 }
 
 export type Track = 1 | 2;
@@ -148,9 +152,13 @@ export class Timetable {
   private readonly segments: Array<{ from: number; offset: number; lane: number }>;
   /** Along the route, where track 1 runs on the lower level of a two-level station: from, to. */
   private readonly lower: Array<[number, number]>;
+  private readonly rightHand: boolean;
+  private readonly absZ: ((x: number) => number) | null;
 
   /** @param stationX world x of every station, by global index */
   constructor(readonly stationX: number[], shape: RouteShape = {}) {
+    this.rightHand = !!shape.rightHand;
+    this.absZ = shape.absZ ?? null;
     const route = shape.stations ?? stationX.map((_, i) => i);
     this.route = route;
     const along = shape.along ?? route.map((i) => stationX[i] - stationX[route[0]]);
@@ -240,19 +248,32 @@ export class Timetable {
     const L = this.runLength;
     const C = this.shuntLength;
     const w = mod(u, this.loopLength);
+    const sign1 = this.rightHand ? 1 : -1;
+    const zAt = (x: number, lane: number) => (this.absZ ? this.absZ(x) : TRACK_Z + lane);
     if (w < L) {
       const a = this.xEast + w;
       const s = this.segment(a);
+      const x = a + s.offset;
       // Round a two-level station track 1 runs under track 2, crossing over at a portal either side.
-      if (this.lower.some(([p, q]) => a > p && a < q)) return { x: a + s.offset, z: TRACK_Z + s.lane, y: -STACK.drop };
-      return { x: a + s.offset, z: -TRACK_Z - s.lane, y: 0 };
+      if (this.lower.some(([p, q]) => a > p && a < q)) return { x, z: TRACK_Z + s.lane, y: -STACK.drop };
+      return { x, z: sign1 * zAt(x, s.lane), y: 0 };
     }
-    if (w < L + C) return { x: this.shift(this.xWest), z: -TRACK_Z + (w - L), y: 0 };
+    if (w < L + C) {
+      const x = this.shift(this.xWest);
+      const half = zAt(x, 0);
+      const f = (w - L) / C;
+      return { x, z: sign1 * half * (1 - 2 * f), y: 0 };
+    }
     if (w < 2 * L + C) {
-      const s = this.segment(this.xWest - (w - L - C));
-      return { x: this.xWest - (w - L - C) + s.offset, z: TRACK_Z + s.lane, y: 0 };
+      const a = this.xWest - (w - L - C);
+      const s = this.segment(a);
+      const x = a + s.offset;
+      return { x, z: -sign1 * zAt(x, s.lane), y: 0 };
     }
-    return { x: this.shift(this.xEast), z: TRACK_Z - (w - 2 * L - C), y: 0 };
+    const x = this.shift(this.xEast);
+    const half = zAt(x, 0);
+    const f = (w - 2 * L - C) / C;
+    return { x, z: -sign1 * half * (1 - 2 * f), y: 0 };
   }
 
   /** Does this route stop at a station? */

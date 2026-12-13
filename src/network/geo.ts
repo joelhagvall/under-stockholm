@@ -164,12 +164,41 @@ export const GEO: Record<string, readonly [number, number, number]> = {
   'Mölnbo': [59.0475, 17.4183, 0],
   'Järna': [59.0930, 17.5677, 0],
   'Södertälje syd': [59.1610, 17.6445, -20],
+  // Tvärbanan (light rail routes 30 and 31). Shared-name interchange stops keep their own ground level in `SHARED_DEPTH`.
+  'Sickla': [59.3069, 18.1208, 0],
+  'Sickla udde': [59.3063, 18.1085, 0],
+  'Sickla kaj': [59.3026, 18.1034, 0],
+  'Luma': [59.3042, 18.0958, 0],
+  'Mårtensdal': [59.3027, 18.0880, 0],
+  'Linde': [59.2933, 18.0640, 0],
+  'Valla torg': [59.2951, 18.0485, 0],
+  'Årstafältet': [59.2964, 18.0395, 0],
+  'Årstadal': [59.3059, 18.0256, 4],
+  'Trekanten': [59.3143, 18.0179, 0],
+  'Gröndal': [59.3159, 18.0113, 0],
+  'Stora Essingen': [59.3248, 17.9931, -12],
+  'Alviks strand': [59.3290, 17.9823, -4],
+  'Johannesfred': [59.3428, 17.9697, -3],
+  'Norra Ulvsunda': [59.3503, 17.9623, 0],
+  'Karlsbodavägen': [59.3559, 17.9613, 0],
+  'Bällsta bro': [59.3608, 17.9635, 0],
+  'Solna Business Park': [59.3597, 17.9791, 0],
+  'Solna station': [59.3639, 18.0085, 0],
+  'Bromma Blocks': [59.3539, 17.9570, -6],
+  'Bromma flygplats': [59.3570, 17.9468, 0],
 };
 
-/** Where a line's platforms lie deeper than the first line's at a shared station, in meters (the red and green lines pass over the blue at T-Centralen). */
+/** Where a line's platforms lie at a different depth than the first line's at a shared station, in meters (absolute depth). */
 export const SHARED_DEPTH: Record<string, Record<string, number>> = {
   'T-Centralen': { red: 15, green: 10 },
   'Fridhemsplan': { green: 20 },
+  'Gullmarsplan': { tram: 0 },
+  'Globen': { tram: 0 },
+  'Årstaberg': { tram: 0 },
+  'Liljeholmen': { tram: 0 },
+  'Alvik': { tram: 0 },
+  'Sundbybergs centrum': { tram: 0 },
+  'Solna centrum': { tram: 0 },
 };
 
 /**

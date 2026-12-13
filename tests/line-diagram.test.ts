@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { routeStations } from '../src/game/routes';
 import { lineDiagram, mergedDiagram } from '../src/game/lineDiagram';
 import { COMMUTER_LINE, GNESTA_LINE } from '../src/game/lines/commuter';
+import { TRAM_LINE } from '../src/game/lines/tvarbanan';
 
 const line = COMMUTER_LINE;
 const d = lineDiagram(line, line.routes.map((_, r) => routeStations(line, r)));
@@ -43,4 +44,16 @@ test('route 48 merges onto the commuter diagram at Södertälje hamn without col
   const gnestaMap = m.stationMap[1];
   expect(m.names[gnestaMap[GNESTA_LINE.stations.findIndex((s) => s.name === 'Södertälje hamn')]]).toBe('Södertälje hamn');
   expect(m.names[gnestaMap[GNESTA_LINE.stations.findIndex((s) => s.name === 'Södertälje centrum')]]).toBe('Södertälje centrum');
+});
+
+test('Tvärbanan (lines 30 and 31) lays out all 28 stops cleanly with Sickla east-first and fork at Norra Ulvsunda', () => {
+  const td = lineDiagram(TRAM_LINE, TRAM_LINE.routes.map((_, r) => routeStations(TRAM_LINE, r)));
+  expect(td.stops.length).toBe(28);
+  expect(new Set(td.stops.map((s) => `${s.u}:${s.level}`)).size).toBe(28);
+  expect(td.eastFirst).toBe(true);
+  const stopOf = (name: string) => td.stops[TRAM_LINE.stations.findIndex((s) => s.name === name)];
+  expect(stopOf('Sickla').terminal).toBe(true);
+  expect(stopOf('Solna station').terminal).toBe(true);
+  expect(stopOf('Bromma flygplats').terminal).toBe(true);
+  expect(stopOf('Karlsbodavägen').level).not.toBe(stopOf('Bromma Blocks').level);
 });

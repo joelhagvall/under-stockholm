@@ -69,7 +69,7 @@ export class HallLife {
     for (let i = 0; i < PUFFS; i++) this.puffData[i * 3 + 1] = -1000;
 
     for (const s of stations) {
-      if (!hasVendor(s.index)) continue;
+      if (!s.halls.length || !hasVendor(s.index)) continue;
       this.interactables.push({
         pos: new Vector3(hallX(s, VENDOR.a), s.hall.y + 1, VENDOR.z), radius: 1.6, prompt: () => text.ambience.vendorPrompt,
         enabled: () => vendorHours(this.hours),
@@ -85,7 +85,7 @@ export class HallLife {
   update(dt: number, time: number, hall: number | null, feet: Vector3, camera: Camera, cold: boolean): void {
     this.clock += dt;
     this.hours = stockholm(time).hours;
-    const s = hall !== null ? this.stations[hall] : null;
+    const s = hall !== null && this.stations[hall]?.halls.length ? this.stations[hall] : null;
     if (s !== this.station) { this.station = s; this.nodded = false; }
     this.figures.visible = s !== null;
     if (s) {

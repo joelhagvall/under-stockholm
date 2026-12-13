@@ -366,9 +366,17 @@ export interface LineService {
  * it, or a count close by that leaves every wait short enough for the
  * turnback to be clear before the next train on its route comes.
  */
-export function lineTimetables(layout: NetworkLayout, line: number, trains = 3): LineService {
+export function lineTimetables(
+  layout: NetworkLayout,
+  line: number,
+  trains = 3,
+  track?: { rightHand?: boolean; absZ?: (x: number) => number },
+): LineService {
   const routes = layout.routes.filter((r) => r.line === line);
-  const shape = (r: RouteLayout, layover = { west: 0, east: 0 }) => ({ stations: r.stations, along: r.along, offsets: r.offsets, lanes: r.lanes, stacked: r.stacked, layover, siding: r.siding, dwells: r.dwells, speed: r.speed });
+  const shape = (r: RouteLayout, layover = { west: 0, east: 0 }) => ({
+    stations: r.stations, along: r.along, offsets: r.offsets, lanes: r.lanes, stacked: r.stacked, layover, siding: r.siding, dwells: r.dwells, speed: r.speed,
+    rightHand: track?.rightHand, absZ: track?.absZ,
+  });
   const plain = routes.map((r) => new Timetable(layout.x, shape(r)));
   const trunk = routes[0].stations.filter((i) => routes.every((r) => r.stations.includes(i)));
   const [east, west] = [trunk[0], trunk[trunk.length - 1]];

@@ -2,7 +2,7 @@ import { CanvasTexture, DoubleSide, InstancedMesh, MeshBasicMaterial, Object3D, 
 import { formatClock, hash01 } from './clock';
 import { drawFigure, figureMesh, hideFigure, paintFigure } from './figures';
 import { text } from './i18n/text';
-import { PLATFORM_Y, TRACK_Z, TRAIN_HALF_L } from './layout';
+import { PLATFORM_Y } from './layout';
 import { aisleCenter, unitAisle } from './trainModel';
 import type { Physics, StaticCollider } from './physics';
 import { beep, type AudioOut } from './sfx';
@@ -143,6 +143,18 @@ export class Fares {
       const booth = new Vector3(line.unpaidX - Math.sign(line.paidX - line.unpaidX) * 1.5, line.y + 1, 8.3);
       this.interactables.push({ pos: booth, radius: 1.3, prompt: () => text.fares.topUpPrompt, act: () => this.topUp() });
     }
+    // Tvärbanan has no ticket gates: yellow-hooded validator posts on each platform validate or buy a 75-minute ticket.
+    for (const station of stations) {
+      if (!station.tram) continue;
+      for (const validator of station.tram.validators) {
+        this.interactables.push({
+          pos: validator.pos,
+          radius: 1.25,
+          prompt: () => text.fares.tapPrompt,
+          act: () => this.tapValidator(validator.flash),
+        });
+      }
+    }
     // Holding out the card when asked: E, or the touch Use button.
     this.interactables.push({ pos: this.askPos, radius: 3.2, prompt: () => text.fares.showPrompt, urgent: true, enabled: () => this.asking !== null, act: () => this.show() });
   }
@@ -172,6 +184,21 @@ export class Fares {
 
   private save(): void {
     try { localStorage.setItem(CARD_KEY, JSON.stringify(this.card)); } catch { /* Session only. */ }
+  }
+
+  private tapValidator(flash: (ok: boolean) => void): string {
+    const now = this.now;
+    this.dodged = false;
+    flash(true);
+    if (this.out) beep(this.out, true);
+    if (now < this.validUntil) {
+      return format(text.fares.valid, { time: formatClock(this.validUntil) });
+    }
+    this.validUntil = now + TICKET_MINUTES * 60;
+    if (this.card.balance < TICKET_PRICE) return format(text.fares.chargedBank, { time: formatClock(this.validUntil) });
+    this.card.balance -= TICKET_PRICE;
+    this.save();
+    return format(text.fares.charged, { balance: this.card.balance, time: formatClock(this.validUntil) });
   }
 
   private tap(state: GateState, i: number): string {
@@ -296,7 +323,7 @@ export class Fares {
       }
       const mesh = this.ensureInspectors(s.train);
       mesh.visible = true;
-      const side = s.state.z > 0 ? -1 : 1;
+      const side = s.train.openSide;
       const mine = riding?.train === s.train;
       const localPlayer = feet.x - s.train.position.x;
       // A rider sees them board a few doors away, which leaves time to move down the train.
@@ -318,7 +345,7 @@ export class Fares {
       let x = Math.max(aisle.a + 0.5, Math.min(aisle.b - 0.5, this.walk.get(seg.key) ?? door));
       if (!seg.boarding) {
         // Down the aisle, toward the player if they are aboard.
-        const target = Math.max(aisle.a + 0.5, Math.min(aisle.b - 0.5, mine ? localPlayer : -Math.sign(door) * TRAIN_HALF_L * 0.8));
+        const target = Math.max(aisle.a + 0.5, Math.min(aisle.b - 0.5, mine ? localPlayer : -Math.sign(door) * s.train.stock.halfLength * 0.8));
         x += Math.sign(target - x) * Math.min(Math.abs(target - x), dt * (mine ? 1.2 : 0.55));
         this.walk.set(seg.key, x);
       }
@@ -360,10 +387,11 @@ export class Fares {
       const s = services.find((service) => service.train === this.escort!.train);
       if (!s || riding?.train !== s.train) { this.escort = null; return; }
       if (s.state.stop !== this.escort.after && (s.state.phase === 'dwell' || s.state.phase === 'opening')) {
-        const z = Math.sign(s.state.z) * (TRACK_Z - 2.9);
+        const side = s.train.openSide;
+        const z = s.train.position.z + side * (s.train.stock.halfWidth + 1.2);
         const door = s.train.stock.doors.reduce((a, b) => (Math.abs(b - (feet.x - s.train.position.x)) < Math.abs(a - (feet.x - s.train.position.x)) ? b : a));
         this.escort = null;
-        this.events.escort(new Vector3(s.train.position.x + door, PLATFORM_Y, z), s.state.z > 0 ? 0 : Math.PI);
+        this.events.escort(new Vector3(s.train.position.x + door, PLATFORM_Y, z), side > 0 ? Math.PI : 0);
         this.events.say(text.fares.escorted, 5);
       }
     }

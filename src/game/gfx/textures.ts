@@ -725,6 +725,227 @@ export function doorLeafTexture(interior = false): Texture {
   });
 }
 
+/**
+ * Tvärbanan A35 seat fabric: navy base with soft royal-blue patches and turquoise 45°/90° transit-map lines and node
+ * rings, drawn procedurally in the spirit of Stockholm's modern tram upholstery.
+ */
+export function a35SeatTexture(): Texture {
+  return cached('a35-seat', () => {
+    const size = 256;
+    const [c, ctx] = canvas(size, size);
+    const rnd = mulberry32(351);
+    ctx.fillStyle = '#1b1e3c';
+    ctx.fillRect(0, 0, size, size);
+    // Soft royal-blue blotches covering ~60% of the field.
+    for (let i = 0; i < 8; i++) {
+      const x = rnd() * size, y = rnd() * size, r = 46 + rnd() * 44;
+      for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
+        const g = ctx.createRadialGradient(x + ox, y + oy, 6, x + ox, y + oy, r);
+        g.addColorStop(0, 'rgba(44, 73, 184, 0.72)');
+        g.addColorStop(1, 'rgba(44, 73, 184, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Light-blue schematic track lines (`#4f9fd8`) at 0/45/90 degrees and open node rings.
+    ctx.strokeStyle = '#4f9fd8';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    const nodes: Array<[number, number]> = [];
+    const routes: Array<Array<[number, number]>> = [
+      [[12, 36], [96, 36], [148, 88], [244, 88]],
+      [[20, 152], [88, 152], [140, 100], [140, 20]],
+      [[48, 240], [48, 176], [112, 112], [204, 112], [240, 148]],
+      [[18, 212], [136, 212], [188, 160], [244, 160]],
+      [[192, 16], [192, 128], [236, 172]],
+      [[104, 244], [164, 184], [242, 184]],
+    ];
+    for (const pts of routes) {
+      ctx.beginPath();
+      pts.forEach(([x, y], idx) => (idx ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+      for (let i = 1; i < pts.length - 1; i++) nodes.push(pts[i]);
+    }
+    for (const [x, y] of nodes) {
+      ctx.fillStyle = '#1b1e3c';
+      ctx.beginPath();
+      ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#4f9fd8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    // Subtle woven textile micro-grain.
+    for (let i = 0; i < 1600; i++) {
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
+      ctx.fillRect(rnd() * size, rnd() * size, 2, 1);
+    }
+    return finish(c, 0.45);
+  });
+}
+
+/**
+ * Tvärbanan A32 seat fabric: royal blue with small playful geometric doodles (arcs, stars, little bridges) in white,
+ * yellow and red.
+ */
+export function a32SeatTexture(): Texture {
+  return cached('a32-seat', () => {
+    const size = 256;
+    const [c, ctx] = canvas(size, size);
+    const rnd = mulberry32(321);
+    ctx.fillStyle = '#2340a6';
+    ctx.fillRect(0, 0, size, size);
+    const ink = ['#f5f5f0', '#f4c20d', '#de433c', '#74d0ee'];
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 36; i++) {
+      const x = 16 + rnd() * (size - 32), y = 16 + rnd() * (size - 32);
+      const kind = i % 4;
+      ctx.strokeStyle = ink[i % ink.length];
+      ctx.beginPath();
+      if (kind === 0) {
+        // Little bridge arch.
+        ctx.moveTo(x - 10, y + 4);
+        ctx.lineTo(x + 10, y + 4);
+        ctx.moveTo(x - 8, y + 4);
+        ctx.quadraticCurveTo(x, y - 9, x + 8, y + 4);
+      } else if (kind === 1) {
+        // 4-point star.
+        ctx.moveTo(x - 6, y); ctx.lineTo(x + 6, y);
+        ctx.moveTo(x, y - 6); ctx.lineTo(x, y + 6);
+        ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4);
+      } else if (kind === 2) {
+        // Open ring.
+        ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+      } else {
+        // Wavy water line.
+        ctx.moveTo(x - 9, y);
+        ctx.quadraticCurveTo(x - 4, y - 5, x, y);
+        ctx.quadraticCurveTo(x + 4, y + 5, x + 9, y);
+      }
+      ctx.stroke();
+    }
+    for (let i = 0; i < 1600; i++) {
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.07)';
+      ctx.fillRect(rnd() * size, rnd() * size, 2, 1);
+    }
+    return finish(c, 0.45);
+  });
+}
+
+/** Tvärbanan interior route map strip: dark charcoal band with the orange line and white station dots. */
+export function tramRouteMapTexture(): Texture {
+  return cached('tram-route-map', () => {
+    const [c, ctx] = canvas(1024, 64);
+    ctx.fillStyle = '#1d2128';
+    ctx.fillRect(0, 0, 1024, 64);
+    ctx.strokeStyle = '#e08100';
+    ctx.lineWidth = 9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(24, 34);
+    ctx.lineTo(1000, 34);
+    ctx.stroke();
+    for (let x = 64; x < 990; x += 66) {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x, 34, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#e08100';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(235, 238, 242, 0.85)';
+      ctx.fillRect(x - 16, 12, 32, 5);
+    }
+    const t = finish(c, null);
+    t.repeat.set(1 / 12, 1 / 0.09);
+    return t;
+  });
+}
+
+/**
+ * Tvärbanan sliding door leaf:
+ * - A35: full-height dark glazed leaf with crisp white side border and white low accessibility pictograms.
+ * - A32: upper dark glass window over a crisp white lower panel with dark pictograms.
+ */
+export function tramDoorLeafTexture(kind: 'a35' | 'a32', interior = false): Texture {
+  return cached(`tram-door-${kind}${interior ? '-in' : ''}`, () => {
+    const [c, ctx] = canvas(256, 512);
+    if (kind === 'a35') {
+      ctx.fillStyle = interior ? '#2c3138' : '#161a20';
+      ctx.fillRect(0, 0, 256, 512);
+      // Slim white outer trim on the exterior of A35's white door surround.
+      if (!interior) {
+        ctx.fillStyle = '#e4e7ea';
+        ctx.fillRect(0, 0, 14, 512);
+        ctx.fillRect(242, 0, 14, 512);
+      }
+      // Tall full-height glass cutout.
+      const wx = 22, wy = 24, ww = 212, wh = 396, wr = 14;
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.roundRect(wx, wy, ww, wh, wr);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = 'rgba(14, 20, 28, 0.56)';
+      ctx.beginPath();
+      ctx.roundRect(wx, wy, ww, wh, wr);
+      ctx.fill();
+      // White pictogram bars low on the dark lower skirt + green door button.
+      ctx.fillStyle = '#e8ebee';
+      ctx.fillRect(92, 444, 72, 10);
+      ctx.fillRect(108, 462, 40, 28);
+      ctx.fillStyle = '#38a85c';
+      ctx.beginPath();
+      ctx.arc(128, 304, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    } else {
+      // A32: crisp white lower body, dark glazed upper window.
+      ctx.fillStyle = interior ? '#d8d8d4' : '#eceef0';
+      ctx.fillRect(0, 0, 256, 512);
+      const wx = 24, wy = 24, ww = 208, wh = 256, wr = 14;
+      ctx.fillStyle = '#181c22';
+      ctx.beginPath();
+      ctx.roundRect(wx - 8, wy - 8, ww + 16, wh + 16, wr + 4);
+      ctx.fill();
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.roundRect(wx, wy, ww, wh, wr);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = 'rgba(14, 20, 28, 0.56)';
+      ctx.beginPath();
+      ctx.roundRect(wx, wy, ww, wh, wr);
+      ctx.fill();
+      // Dark meeting edge rubber & black pictogram marks on white lower door.
+      ctx.fillStyle = '#1e2228';
+      ctx.fillRect(0, 0, 10, 512);
+      ctx.fillRect(246, 0, 10, 512);
+      ctx.fillStyle = '#20242a';
+      ctx.fillRect(102, 370, 52, 10);
+      ctx.fillRect(112, 388, 32, 32);
+      ctx.fillStyle = '#38a85c';
+      ctx.beginPath();
+      ctx.arc(128, 314, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#1a1e24';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    const t = new CanvasTexture(c);
+    t.colorSpace = SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  });
+}
+
 /** Door columns inside the train: grey with perforated speaker panels and a red emergency panel. */
 export function columnTexture(): Texture {
   return cached('column', () => {
@@ -773,6 +994,129 @@ export function cabinPosterTexture(): Texture {
     ctx.fillStyle = '#263d4c'; ctx.font = '24px system-ui';
     text.cabinPoster.lines.forEach((line, i) => ctx.fillText(line, 256, 280 + i * 55));
     return finish(c, null);
+  });
+}
+
+/**
+ * Dedicated sunlit platform paving textures for Tvärbanan's three stop generations (used with white vertex tint so
+ * metro's dark floor texture never darkens outdoor concrete pavers):
+ * - Gen 1: running-bond 0.20 x 0.10 m marksten pavers `#9c9994`
+ * - Gen 2: small 0.35 x 0.35 m concrete slabs `#aaa7a1`
+ * - Gen 3: large 0.60 x 0.60 m modern concrete slabs `#b9b7b3`
+ */
+export function tramPavingTexture(gen: 1 | 2 | 3): Texture {
+  return cached(`tram-paving-${gen}`, () => {
+    const size = 256;
+    const [c, ctx] = canvas(size, size);
+    const rnd = mulberry32(700 + gen);
+    if (gen === 1) {
+      // 4 x 8 running-bond pavers across 0.80 x 0.80 m (= 0.20 x 0.10 m each).
+      const cols = 4, rows = 8;
+      const bw = size / cols, bh = size / rows;
+      ctx.fillStyle = '#7b7872';
+      ctx.fillRect(0, 0, size, size);
+      for (let r = 0; r < rows; r++) {
+        const shift = (r % 2) * (bw * 0.5);
+        for (let col = -1; col <= cols; col++) {
+          const v = 148 + Math.round((rnd() - 0.5) * 18);
+          ctx.fillStyle = `rgb(${v + 8}, ${v + 5}, ${v})`;
+          ctx.fillRect(col * bw + shift + 1.5, r * bh + 1.5, bw - 3, bh - 3);
+        }
+      }
+      for (let i = 0; i < 2400; i++) {
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,252,245,0.12)' : 'rgba(60,58,54,0.12)';
+        ctx.fillRect(rnd() * size, rnd() * size, 2, 2);
+      }
+      return finish(c, 0.8);
+    }
+    const tiles = gen === 2 ? 4 : 2;
+    const base = gen === 2 ? [170, 167, 161] : [185, 183, 179];
+    const t = size / tiles;
+    ctx.fillStyle = '#85827c';
+    ctx.fillRect(0, 0, size, size);
+    for (let j = 0; j < tiles; j++) {
+      for (let i = 0; i < tiles; i++) {
+        const d = Math.round((rnd() - 0.5) * 12);
+        ctx.fillStyle = `rgb(${base[0] + d}, ${base[1] + d}, ${base[2] + d})`;
+        ctx.fillRect(i * t + 1.5, j * t + 1.5, t - 3, t - 3);
+      }
+    }
+    for (let i = 0; i < 2800; i++) {
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,250,0.12)' : 'rgba(70,68,64,0.10)';
+      ctx.fillRect(rnd() * size, rnd() * size, 2, 2);
+    }
+    return finish(c, gen === 2 ? 1.4 : 1.2);
+  });
+}
+
+/** Tvärbanan 5-groove tactile guidance strip with longitudinal grooves running along the platform (u = x). */
+export function tramTactileTexture(): Texture {
+  return cached('tram-tactile', () => {
+    const [c, ctx] = canvas(128, 128);
+    ctx.fillStyle = '#e5e3dc';
+    ctx.fillRect(0, 0, 128, 128);
+    const pitch = 128 / 5;
+    for (let i = 0; i < 5; i++) {
+      const y = i * pitch + 5;
+      ctx.fillStyle = '#9c988f';
+      ctx.fillRect(0, y, 128, 10);
+      ctx.fillStyle = '#f4f2ec';
+      ctx.fillRect(0, y + 10, 128, 4);
+    }
+    return finish(c, 0.3);
+  });
+}
+
+/** Coarse crushed grey granite track ballast texture (1.2 m repeat). */
+export function ballastTexture(): Texture {
+  return cached('tram-ballast', () => {
+    const size = 256;
+    const [c, ctx] = canvas(size, size);
+    const rnd = mulberry32(411);
+    ctx.fillStyle = '#7c7a74';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 4200; i++) {
+      const x = rnd() * size, y = rnd() * size;
+      const w = 3 + rnd() * 6, h = 2 + rnd() * 5;
+      const v = 86 + Math.round(rnd() * 88);
+      ctx.fillStyle = `rgb(${v + 2}, ${v + 1}, ${v - 2})`;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(28, 28, 26, 0.32)';
+      ctx.fillRect(x + w * 0.6, y + h * 0.6, w * 0.45, h * 0.45);
+    }
+    return finish(c, 1.2);
+  });
+}
+
+/**
+ * Glossy 0.30 x 0.075 m ceramic tiles with `#c9c8c2` mortar grout for Nils Kölare's walls:
+ * horizontal tiles (`h`) on solid end panels, vertical tiles (`v`) in the striped middle field.
+ */
+export function kolareTileTexture(orient: 'v' | 'h'): Texture {
+  return cached(`kolare-tile-${orient}`, () => {
+    const size = 256;
+    const [c, ctx] = canvas(size, size);
+    const rnd = mulberry32(orient === 'v' ? 501 : 502);
+    // Repeat = 0.60 m square: 2 tiles along the 0.30 m axis, 8 tiles along the 0.075 m axis.
+    const cols = orient === 'h' ? 2 : 8;
+    const rows = orient === 'h' ? 8 : 2;
+    const tw = size / cols, th = size / rows;
+    ctx.fillStyle = '#c9c8c2';
+    ctx.fillRect(0, 0, size, size);
+    for (let r = 0; r < rows; r++) {
+      for (let col = 0; col < cols; col++) {
+        const k = 242 + Math.round(rnd() * 11);
+        ctx.fillStyle = `rgb(${k}, ${k}, ${k})`;
+        ctx.fillRect(col * tw + 2, r * th + 2, tw - 4, th - 4);
+        const sheen = ctx.createLinearGradient(col * tw, r * th, col * tw + tw, r * th + th);
+        sheen.addColorStop(0, 'rgba(255,255,255,0.22)');
+        sheen.addColorStop(0.5, 'rgba(255,255,255,0.0)');
+        sheen.addColorStop(1, 'rgba(130,135,140,0.14)');
+        ctx.fillStyle = sheen;
+        ctx.fillRect(col * tw + 2, r * th + 2, tw - 4, th - 4);
+      }
+    }
+    return finish(c, 0.6);
   });
 }
 

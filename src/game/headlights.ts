@@ -48,13 +48,14 @@ function fadeTexture(): Texture {
   return fade;
 }
 
-let shared: { beam: MeshBasicMaterial; flare: PointsMaterial } | null = null;
-let red: { beam: MeshBasicMaterial; flare: PointsMaterial } | null = null;
+let shared: { beam: MeshBasicMaterial; flare: PointsMaterial; tramFlare: PointsMaterial } | null = null;
+let red: { beam: MeshBasicMaterial; flare: PointsMaterial; tramFlare: PointsMaterial } | null = null;
 
 function materials() {
   shared ??= {
     beam: new MeshBasicMaterial({ color: 0xfff1d8, map: fadeTexture(), vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false }),
     flare: new PointsMaterial({ size: 1.4, map: glowTexture(), color: 0xfff3dc, transparent: true, opacity: 0.95, blending: AdditiveBlending, depthWrite: false }),
+    tramFlare: new PointsMaterial({ size: 0.48, map: glowTexture(), color: 0xfff3dc, transparent: true, opacity: 0.45, blending: AdditiveBlending, depthWrite: false }),
   };
   return shared;
 }
@@ -64,19 +65,23 @@ function tailMaterials() {
   red ??= {
     beam: new MeshBasicMaterial({ color: 0x8a1a0e, map: fadeTexture(), vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false }),
     flare: new PointsMaterial({ size: 0.9, map: glowTexture(), color: 0xff3a22, transparent: true, opacity: 0.9, blending: AdditiveBlending, depthWrite: false }),
+    tramFlare: new PointsMaterial({ size: 0.42, map: glowTexture(), color: 0xff3a22, transparent: true, opacity: 0.52, blending: AdditiveBlending, depthWrite: false }),
   };
   return red;
 }
 
-let beamGeometry: BufferGeometry | null = null;
+const beamGeometries = new Map<string, BufferGeometry>();
 
 /** The trackbed pool and both rail glints in one geometry, strength in the vertex colors. */
-function beam(noseX: number): BufferGeometry {
-  if (beamGeometry) return beamGeometry;
+function beam(noseX: number, railY = 0): BufferGeometry {
+  const key = `${noseX}:${railY}`;
+  let geo = beamGeometries.get(key);
+  if (geo) return geo;
+  const strengthScale = railY > 0 ? 0.35 : 1;
   const parts: Array<{ length: number; width: number; y: number; z: number; strength: number }> = [
-    { length: BEAM_LENGTH, width: 2.8, y: 0.14, z: 0, strength: 0.22 },
-    { length: GLINT_LENGTH, width: 0.09, y: 0.285, z: -0.72, strength: 0.75 },
-    { length: GLINT_LENGTH, width: 0.09, y: 0.285, z: 0.72, strength: 0.75 },
+    { length: BEAM_LENGTH, width: 2.8, y: railY + 0.14, z: 0, strength: 0.22 * strengthScale },
+    { length: GLINT_LENGTH, width: 0.09, y: railY + 0.285, z: -0.72, strength: 0.75 * strengthScale },
+    { length: GLINT_LENGTH, width: 0.09, y: railY + 0.285, z: 0.72, strength: 0.75 * strengthScale },
   ];
   const position: number[] = [];
   const uv: number[] = [];
@@ -89,13 +94,14 @@ function beam(noseX: number): BufferGeometry {
     for (let k = 0; k < 4; k++) color.push(p.strength, p.strength, p.strength);
     index.push(i * 4, i * 4 + 2, i * 4 + 1, i * 4, i * 4 + 3, i * 4 + 2);
   });
-  beamGeometry = new BufferGeometry();
-  beamGeometry.setAttribute('position', new Float32BufferAttribute(position, 3));
-  beamGeometry.setAttribute('uv', new Float32BufferAttribute(uv, 2));
-  beamGeometry.setAttribute('color', new Float32BufferAttribute(color, 3));
-  beamGeometry.setIndex(index);
-  beamGeometry.computeBoundingSphere();
-  return beamGeometry;
+  geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(position, 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  geo.setAttribute('color', new Float32BufferAttribute(color, 3));
+  geo.setIndex(index);
+  geo.computeBoundingSphere();
+  beamGeometries.set(key, geo);
+  return geo;
 }
 
 const flareGeometries = new Map<string, BufferGeometry>();
@@ -126,14 +132,14 @@ export function aimLamps(group: Group, lampY: number, lampZ: number): void {
  * Headlight effects for one train end, pointing toward +x in local space.
  * Mirror it with `scale.x = -1` for the other end.
  */
-export function headlightBeam(noseX: number, lampY: number, lampZ: number, tail = false): Group {
+export function headlightBeam(noseX: number, lampY: number, lampZ: number, tail = false, railY = 0): Group {
   const m = tail ? tailMaterials() : materials();
   const group = new Group();
   group.name = tail ? 'tail-lights' : 'headlights';
-  const lit = new Mesh(beam(noseX), m.beam);
+  const lit = new Mesh(beam(noseX, railY), m.beam);
   lit.renderOrder = 1;
   group.add(lit);
-  const points = new Points(flareGeometry(noseX, lampY, lampZ), m.flare);
+  const points = new Points(flareGeometry(noseX, lampY, lampZ), railY > 0 ? m.tramFlare : m.flare);
   points.userData.noseX = noseX;
   group.add(points);
   return group;

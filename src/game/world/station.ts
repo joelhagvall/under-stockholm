@@ -9,13 +9,14 @@ import { inclineSteps, type InclineZone } from './incline';
 import { escalatorHeight, escalatorRun } from '../escalatorMotion';
 import { foldedPhysics, shiftZ } from './shifted';
 import { buildWalkway, WALKWAY, walkwayZones, type WalkwayEnd } from './walkway';
+import { drawTramGlyph, tramStationSteps, type TramBuiltInfo } from './tramStop';
 import { FLAT, OPEN, openGround, type Clearing, type Ground } from './outdoor';
 import { buildTramStop, tramClearing } from './tram';
 import type { OsmPatch } from './osm';
 import { buildCity, cityAnchors, cityHouse, railings } from './city';
 import type { BoxFace, MeshBuilder, Paint } from '../gfx/builder';
 import { mix, rgb, type RGB } from '../gfx/color';
-import { createCanvasSign, drawBullet, fitText, FONT, MONO, redraw, SIGN_BG, SIGN_FG, type CanvasSign } from '../gfx/signs';
+import { cachedCanvasSign, createCanvasSign, drawBullet, fitText, FONT, MONO, redraw, SIGN_BG, SIGN_FG, type CanvasSign } from '../gfx/signs';
 import {
   STATION_DESIGN,
   CAVE_BOTTOM,
@@ -55,7 +56,7 @@ import {
   TUBE_WALL_H,
 } from '../layout';
 import { lineDiagram } from '../lineDiagram';
-import { hallDir, isOutdoor, walkwayPartners, onRoute, routeStations, stationRise, viaductAt, type HallDef, type LineDef, type Network } from '../line';
+import { hallDir, isOutdoor, isRailLine, isTramLine, isTramStation, walkwayPartners, onRoute, routeStations, stationRise, viaductAt, type HallDef, type LineDef, type Network } from '../line';
 import type { Physics } from '../physics';
 import { addTrack, PAINT } from './parts';
 import { Section } from './section';
@@ -234,6 +235,8 @@ export interface StationInfo {
   interactables: Interactable[];
   /** Walkways from the ticket hall to the same station on another line (see `walkway.ts`): that station, and this end. */
   walkways: Array<{ to: number; end: WalkwayEnd; named: boolean }>;
+  /** Tvärbanan light-rail stop specifics (validators, crossing, island flag), only present on Tvärbanan stops. */
+  tram?: TramBuiltInfo;
   /** Posters, stickers and notices that change with the day. */
   clutter: StationClutter;
   /** The one fluorescent tube that flickers, with its own material. */
@@ -419,11 +422,9 @@ export function drawClock(ctx: CanvasRenderingContext2D, w: number, h: number, d
   ctx.restore();
 }
 
-let stopMarkSign: CanvasSign | null = null;
-
 /** A white stop board with the train type it applies to. */
 function stopMark(): CanvasSign {
-  stopMarkSign ??= createCanvasSign(160, 200, (ctx, w, h) => {
+  return cachedCanvasSign('stop-mark-c20', 160, 200, (ctx, w, h) => {
     ctx.fillStyle = '#f4f4f0';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#141414';
@@ -437,7 +438,6 @@ function stopMark(): CanvasSign {
     ctx.font = `700 46px ${FONT}`;
     ctx.fillText('C20', w / 2, h * 0.68);
   });
-  return stopMarkSign;
 }
 
 /**
@@ -469,8 +469,8 @@ export function mapLayout(line: LineDef, w: number, h: number): Array<{ x: numbe
 export const NETWORK_MAP = { w: 1500, h: 1150 };
 
 /** Where each station of the network sits on the HUD map, in `NETWORK_MAP` pixels. */
-export function networkMapLayout(net: Network): Array<{ x: number; y: number; label: 'above' | 'below' }> {
-  return net.stations.map((s, i) => ({ x: s.map[0] * NETWORK_MAP.w, y: s.map[1] * NETWORK_MAP.h, label: i % 2 ? 'below' : 'above' }));
+export function networkMapLayout(net: Network): Array<{ x: number; y: number; label: 'above' | 'below' | 'none' }> {
+  return net.stations.map((s, i) => ({ x: s.map[0] * NETWORK_MAP.w, y: s.map[1] * NETWORK_MAP.h, label: s.label ?? (i % 2 ? 'below' : 'above') }));
 }
 
 function lineMap(line: LineDef, here: number): CanvasSign {
@@ -602,6 +602,7 @@ export interface StationBuild {
 export function* stationSteps(physics: Physics, net: Network, index: number, cx: number, ends: ReadonlyArray<1 | -1>, service: ServiceDoor | null, dry = false, osm: OsmPatch | null = null): Generator<void, StationBuild> {
   const def = net.stations[index];
   const line = net.lines[def.line];
+  if (isTramLine(line)) return yield* tramStationSteps(physics, net, index, cx, dry, osm);
   // Above ground: a platform under a canopy, fences and the open air instead of a cave.
   const outdoor = isOutdoor(net, index);
   const s = new Section(def.name, outdoor ? OPEN_AMBIENT : def.theme.ambient, dry, outdoor);
@@ -1365,17 +1366,24 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
   // The same station on another line, where it lies elsewhere along x: a walkway leads there.
   const partners = walkwayPartners(net.stations, index);
   // SL's sign at the way in: the metro's T, or the commuter trains' J.
-  const mark = line.overhead ? 'J' : 'T';
-  // A walkway goes out through the City passage where there is one; one to a station of another name, through a door of its own.
+  const mark = isRailLine(line) ? 'J' : 'T';
+  // A walkway goes out through the City passage where there is one; others leave through doors in the main hall's walls.
+  // Tvärbanan has no ticket gates, so its transfer door always opens on the hall's unpaid side (`a = 16`).
   const doorA = twin ? 8.2 : 5;
+  const hallDoors = hallWalkwayDoors(
+    partners.map((p) => ({ named: p.named, unpaid: isTramStation(net, p.to) })),
+    !!def.passage,
+    ways[0].across,
+    doorA,
+  );
   const halls: HallInfo[] = [];
   let passage: Passage | null = null;
   for (const [k, way] of ways.entries()) {
     const d = way.hallDir;
     const { hx, hallY } = way;
-    // The main hall has the walkway to the other line and the passage; the second hall only its gates and stairs.
+    // The main hall has the walkways to the other lines and the passage; the second hall only its gates and stairs.
     const main = k === 0;
-    const hall = buildHall(way.section, hallPhysics, line, def, index, hx, hallY, d, upIslands.filter((z) => z !== 0), main && partners.some((p) => p.named || !def.passage) ? doorA : null,
+    const hall = buildHall(way.section, hallPhysics, line, def, index, hx, hallY, d, upIslands.filter((z) => z !== 0), main ? hallDoors : [],
       { main, exits: way.exits, mouth: hallMouth(way), incline: way.incline, across: way.across, both: way.both, level: viaduct });
     if (main) passage = hall.passage;
     if (way.across) {
@@ -1405,19 +1413,45 @@ export function* stationSteps(physics: Physics, net: Network, index: number, cx:
     yield;
   }
   const hall = halls[0];
+  let doorIdx = 0;
   const walkways = partners.map(({ to, named }) => {
-    // Out through the City passage's side opening, or a door in the main hall's +z wall, at that hall's own height (in
-    // the open one under the tracks lies far below where an escalator hall would).
+    // Out through the City passage's side opening, or a door in the main hall's side walls, at that hall's own height
+    // (in the open one under the tracks lies far below where an escalator hall would).
     const mainY = ways[0].hallY;
-    const walkSide = hallWalkwaySide(!!def.passage, ways[0].across);
-    const end: WalkwayEnd = passage && !named
-      ? { door: new Vector3(passage.X(PASSAGE_LAYOUT.a0), mainY, (TRANSFER_LAYOUT.corridor.z0 + TRANSFER_LAYOUT.corridor.z1) / 2), u: new Vector3(-e, 0, 0), side: 1 }
-      : { door: new Vector3(hall.x(doorA), mainY, walkSide * HALL_HALF_W), u: new Vector3(0, 0, walkSide), side: 1, wall: 0.5 };
+    let end: WalkwayEnd;
+    if (passage && !named) {
+      end = { door: new Vector3(passage.X(PASSAGE_LAYOUT.a0), mainY, (TRANSFER_LAYOUT.corridor.z0 + TRANSFER_LAYOUT.corridor.z1) / 2), u: new Vector3(-e, 0, 0), side: 1 };
+    } else {
+      const door = hallDoors[doorIdx++];
+      end = { door: new Vector3(hall.x(door.a), mainY, door.side * HALL_HALF_W), u: new Vector3(0, 0, door.side), side: 1, wall: 0.5 };
+    }
     const there = net.stations[to];
+    const tramPartner = isTramStation(net, to);
     const names = there.lines.map((li) => net.lines[li].name.toLowerCase());
-    // From the blue line's T-Centralen, and back to it, the way is Blå gången, painted blue.
+    // From the blue line's T-Centralen, and back to it, the way is Blå gången, painted blue; to Tvärbanan, tram corridor.
     const blue = !named && (!!def.passage || !!there.passage);
-    buildWalkway(s, hallPhysics, end, dry ? '' : `↑ ${sv.transfer.to} ${names.join(` ${sv.transfer.and} `)}`, blue);
+    const style = tramPartner ? 'tram' : blue ? 'blue' : 'tiled';
+    buildWalkway(s, hallPhysics, end, dry ? '' : tramPartner ? '↑ Tvärbanan 30' : `↑ ${sv.transfer.to} ${names.join(` ${sv.transfer.and} `)}`, style);
+    // Hang a charcoal-and-orange Tvärbanan directional sign with tram pictogram over the unpaid-side doorway in the hall.
+    if (tramPartner && !dry) {
+      const sign = createCanvasSign(512, 128, (ctx, w, h) => {
+        ctx.fillStyle = '#2f333b';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#e08100';
+        ctx.fillRect(0, 0, w, 12);
+        drawTramGlyph(ctx, 18, 22, 84, '#ffffff');
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 44px ${FONT}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Tvärbanan', 118, 56);
+        ctx.fillStyle = '#f2c518';
+        ctx.font = `600 26px ${FONT}`;
+        ctx.fillText('Tram 30', 118, 98);
+      });
+      const side = Math.sign(end.door.z) || 1;
+      place(ways[0].section, sign, 2.2, 0.55, new Vector3(end.door.x, mainY + WALKWAY.height + 0.34, side * (HALL_HALF_W - 0.04)), new Vector3(0, 0, -side));
+    }
     return { to, end, named };
   });
   yield;
@@ -1843,14 +1877,43 @@ function buildSideStairs(s: Section, physics: Physics, X: (a: number) => number,
 }
 
 /**
- * The side of a main hall a walkway leaves from: +z, unless the City passage takes that wall (the blue line's T-Centralen,
- * whose walkway to Stockholm City leaves from the other) or the door out to the stairs beside the tracks does.
+ * The side of a main hall its first walkway leaves from: +z, unless the City passage takes that wall (the blue line's
+ * T-Centralen, whose walkway to Stockholm City leaves from the other) or the door out to the stairs beside the tracks does.
  */
 function hallWalkwaySide(passage: boolean, across: 1 | -1 | undefined): 1 | -1 {
   return passage || across === 1 ? -1 : 1;
 }
 
-function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['stations'][number], index: number, hx: number, hallY: number, e: 1 | -1, wings: number[], walkwayDoor: number | null,
+/** One walkway door cut into a main hall's side wall: which side (+z / -z) and distance `a` along the hall. */
+export interface HallWalkwayDoor {
+  side: 1 | -1;
+  a: number;
+}
+
+/**
+ * Places one door per hall-wall walkway (skipping any that leave through the City passage): the first on the primary
+ * free wall at `doorA`, a second on the opposite wall at `doorA` (still inside the paid area, clear of the gates at
+ * 11.2 and side stairs at 20..25), and any further on the unpaid side at 16.
+ */
+export function hallWalkwayDoors(
+  partners: ReadonlyArray<{ named: boolean; unpaid?: boolean }>,
+  hasPassage: boolean,
+  across: 1 | -1 | undefined,
+  doorA: number,
+): HallWalkwayDoor[] {
+  const list = partners.filter((p) => p.named || !hasPassage);
+  if (!list.length) return [];
+  const primary = hallWalkwaySide(hasPassage, across);
+  const other = -primary as 1 | -1;
+  const paidSlots: HallWalkwayDoor[] = hasPassage
+    ? [{ side: primary, a: doorA }]
+    : [{ side: primary, a: doorA }, { side: other, a: doorA }];
+  const unpaidSlots: HallWalkwayDoor[] = [{ side: primary, a: 16 }, { side: other, a: 16 }];
+  let pi = 0, ui = 0;
+  return list.map((p) => (p.unpaid ? unpaidSlots[ui++] : paidSlots[pi++] ?? unpaidSlots[ui++]));
+}
+
+function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['stations'][number], index: number, hx: number, hallY: number, e: 1 | -1, wings: number[], walkwayDoors: readonly HallWalkwayDoor[],
   opts: { main: boolean; exits: string; mouth: Array<[number, number, number]>; incline?: boolean; across?: 1 | -1; both?: boolean; level?: boolean }): HallBuild {
   const Y = hallY;
   const HALL_WALL = hallWall(Y);
@@ -1878,30 +1941,23 @@ function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['st
   const wing = (side: number) => wings.some((z) => Math.sign(z) === side);
   const cityPassage = !!def.passage && opts.main;
   const wall = (side: number, a0: number, a1: number, y0: number, y1: number) => box(a0, a1, y0, y1, side > 0 ? W : -W - 0.5, side > 0 ? W + 0.5 : -W, HALL_WALL);
-  if (cityPassage) {
-    wall(1, 0, PASSAGE.a0, Y, Y + HALL_H);
-    wall(1, PASSAGE.a1, HALL_LEN, Y, Y + HALL_H);
-    wall(1, PASSAGE.a0, PASSAGE.a1, Y + PASSAGE.height, Y + HALL_H);
-  }
-  // An opening onto the walkway to the other line, in the side wall the passage and the door out at the side leave free.
-  const walkSide = hallWalkwaySide(cityPassage, across);
-  if (walkwayDoor !== null) {
-    const [d0, d1] = [walkwayDoor - WALKWAY.half, walkwayDoor + WALKWAY.half];
-    wall(walkSide, wing(walkSide) ? ARM + 0.5 : 0, d0, Y, Y + HALL_H);
-    wall(walkSide, d1, HALL_LEN, Y, Y + HALL_H);
-    wall(walkSide, d0, d1, Y + WALKWAY.height, Y + HALL_H);
-  }
-  // The side walls left whole. Beside a wing, a side wall starts behind the wing's end wall, so their faces do not share its plane.
+  // Each side wall starts past any escalator wing on that side and opens onto its passage, walkways and side stairs.
   for (const side of [1, -1] as const) {
-    if (outs.includes(side) || (side === 1 && cityPassage) || (walkwayDoor !== null && side === walkSide)) continue;
-    wall(side, wing(side) ? ARM + 0.5 : 0, HALL_LEN, Y, Y + HALL_H);
+    const openings: Array<{ a0: number; a1: number; h: number }> = [];
+    if (side === 1 && cityPassage) openings.push({ a0: PASSAGE.a0, a1: PASSAGE.a1, h: PASSAGE.height });
+    for (const d of walkwayDoors) if (d.side === side) openings.push({ a0: d.a - WALKWAY.half, a1: d.a + WALKWAY.half, h: WALKWAY.height });
+    if (outs.includes(side)) openings.push({ a0: ACROSS.a0, a1: ACROSS.a1, h: ACROSS.door });
+    openings.sort((p, q) => p.a0 - q.a0);
+    let from = wing(side) ? ARM + 0.5 : 0;
+    for (const o of openings) {
+      if (o.a0 > from) wall(side, from, o.a0, Y, Y + HALL_H);
+      wall(side, o.a0, o.a1, Y + o.h, Y + HALL_H);
+      from = Math.max(from, o.a1);
+    }
+    if (from < HALL_LEN) wall(side, from, HALL_LEN, Y, Y + HALL_H);
   }
-  // Out at the side: a door in the side wall onto stairs that climb away from the tracks, up to the ground beside them.
+  // Out at the side: stairs that climb away from the tracks, up to the ground beside them.
   for (const side of outs) {
-    const [z0, z1] = [Math.min(side * W, side * (W + 0.5)), Math.max(side * W, side * (W + 0.5))];
-    box(0, ACROSS.a0, Y, Y + HALL_H, z0, z1, HALL_WALL);
-    box(ACROSS.a1, HALL_LEN, Y, Y + HALL_H, z0, z1, HALL_WALL);
-    box(ACROSS.a0, ACROSS.a1, Y + ACROSS.door, Y + HALL_H, z0, z1, HALL_WALL);
     // Under a viaduct the hall stands on the ground, and its door opens straight out onto the square.
     if (!opts.level) buildSideStairs(s, physics, X, Y, W + 0.5, side);
   }
@@ -2030,9 +2086,11 @@ function buildHall(s: Section, physics: Physics, line: LineDef, def: Network['st
   place(s, exit, 6.4, 0.8, new Vector3(X(18.8), Y + 5.2, 0), toward);
   const trains = textSign(`Till tågen  ·  ${line.bullets.join(' ')}`, 768, 128);
   place(s, trains, 4, 0.67, new Vector3(X(12), Y + 4.6, 0), away);
-  // On the side wall before the gates; where an escalator wing opens off that side, the wall only starts past its end
-  // (`ARM`), and a smaller map keeps clear of the wing's wall.
-  const [mapA, mapW] = wing(-1) ? [(ARM + 0.5 + ga - 0.4) / 2, ga - 0.4 - (ARM + 0.5) - 0.6] : [6, 5.6];
+  // On the -z wall before the gates; where an escalator wing or a walkway door takes that wall, shift clear of it.
+  const negDoor = walkwayDoors.find((d) => d.side === -1 && d.a < ga);
+  const [mapA, mapW] = negDoor
+    ? [16.2, 4.8]
+    : wing(-1) ? [(ARM + 0.5 + ga - 0.4) / 2, ga - 0.4 - (ARM + 0.5) - 0.6] : [6, 5.6];
   place(s, (s.extras.userData.lineMap as CanvasSign | undefined) ?? lineMap(line, def.local), mapW, mapW * 2.45 / 5.6, new Vector3(X(mapA), Y + 2.6, -W + 0.02), new Vector3(0, 0, 1));
   const booth = textSign('Spärrexpedition', 512, 96, '#1f2a36');
   place(s, booth, 2.4, 0.45, new Vector3(X(12), Y + 2.9, 7.65), new Vector3(0, 0, -1));

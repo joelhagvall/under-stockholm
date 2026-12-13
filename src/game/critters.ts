@@ -106,8 +106,8 @@ export class Critters {
   update(dt: number, here: Location, stations: StationInfo[], feet: Vector3, trains: Array<{ x: number; z: number; speed: number }>, daylight: boolean, out: AudioOut | null): void {
     this.clock += dt;
     const station = here.station !== null && here.station < stations.length && !here.label ? stations[here.station] : null;
-    this.updatePigeons(dt, here.area === 'hall' && daylight ? station : null, feet, out);
-    this.updateRat(dt, here.area === 'platform' || here.area === 'track' ? station : null, feet, trains, out);
+    this.updatePigeons(dt, here.area === 'hall' && daylight && station?.halls.length ? station : null, feet, out);
+    this.updateRat(dt, (here.area === 'platform' || here.area === 'track') && !station?.tram ? station : null, feet, trains, out);
   }
 
   /** The unpaid side of the hall, between the gates and the foot of the stairs. */

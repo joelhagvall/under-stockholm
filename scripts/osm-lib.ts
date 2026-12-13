@@ -26,6 +26,7 @@ const RAIL_LINES = new Set(['commuter', 'gnesta']);
  * main-line `railway=rail` and train stations for the commuter trains, whose entrances are mapped either way.
  */
 export function osmKinds(line: string): { track: string; station: string; entrance: string } {
+  if (line === 'tram') return { track: 'light_rail', station: 'light_rail', entrance: '^$' };
   return RAIL_LINES.has(line)
     ? { track: 'rail', station: 'train', entrance: '^(train_station_entrance|subway_entrance)$' }
     : { track: 'subway', station: 'subway', entrance: '^subway_entrance$' };
@@ -118,7 +119,7 @@ export function stations(): Map<string, Station> {
       const seq = line.stations.flatMap((t, j) => (onRoute(t, route.number) ? [j] : []));
       const k = seq.indexOf(i);
       const site = (j: number | undefined) => (j === undefined ? null : { site: line.stations[j].site, name: line.stations[j].name });
-      out.set(`${line.id}:${s.name}`, { line: line.id, site: s.site, name: s.name, open: open.has(s.name), city: city.has(s.name), prev: site(seq[k - 1]), next: site(seq[k + 1]) });
+      out.set(`${line.id}:${s.name}`, { line: line.id, site: s.site, name: s.name, open: open.has(s.name) || line.id === 'tram', city: line.id === 'tram' ? false : city.has(s.name), prev: site(seq[k - 1]), next: site(seq[k + 1]) });
     });
   }
   return out;
@@ -127,6 +128,10 @@ export function stations(): Map<string, Station> {
 /** The Overpass statements that find `station` and its neighbours as `.all`, and the station itself as `.s`. */
 export function stationQuery({ site, name, prev, next, line }: Station): string {
   const sites = [{ site, name }, prev, next].filter((v): v is Site => v !== null);
+  if (osmKinds(line).station === 'light_rail') {
+    const near = (n: string, r: number) => `(around:${r},${GEO[n][0]},${GEO[n][1]})`;
+    return `(${sites.map((v) => `node${near(v.name, 450)}[railway~"^(stop|tram_stop|station|halt)$"][light_rail=yes];node${near(v.name, 450)}[railway=tram_stop];`).join('')})->.all;(node.all${near(name, 450)};)->.s;.all out;`;
+  }
   if (osmKinds(line).station === 'train') {
     // Train stations rarely carry SL's ids in OSM, and searching their names across the region is slow: the station
     // nodes round where SL has each stop (`GEO`).
@@ -139,11 +144,22 @@ export function stationQuery({ site, name, prev, next, line }: Station): string 
 }
 
 /** The node of a station among `els`, by site id or else by name. */
-export function stationNode(els: El[], v: Site | null): El | undefined {
-  return v ? els.find((e) => e.type === 'node' && e.tags?.sl_stop_id === String(v.site))
+export function stationNode(els: El[], v: Site | null, line?: string): El | undefined {
+  if (!v) return undefined;
+  if (line === 'tram') {
+    const g = GEO[v.name];
+    if (g) {
+      const k = Math.cos((g[0] * Math.PI) / 180);
+      const d = (e: El) => Math.hypot((e.lon! - g[1]) * k * 111320, (e.lat! - g[0]) * 110540);
+      const hit = els.filter((e) => e.type === 'node' && e.lat !== undefined && (e.tags?.light_rail === 'yes' || e.tags?.railway === 'tram_stop') && d(e) < 450).sort((a, b) => d(a) - d(b))[0];
+      if (hit) return hit;
+      return { type: 'node', id: 0, lat: g[0], lon: g[1], tags: { name: v.name } };
+    }
+  }
+  return els.find((e) => e.type === 'node' && e.tags?.sl_stop_id === String(v.site))
     ?? els.find((e) => e.type === 'node' && e.tags?.station === 'subway' && e.tags?.name === v.name)
     ?? els.find((e) => e.type === 'node' && /^(station|halt)$/.test(e.tags?.railway ?? '') && trainNames(v.name).includes(e.tags?.name ?? ''))
-    ?? nearest(els, v.name) : undefined;
+    ?? nearest(els, v.name);
 }
 
 /** How far from SL's stop a train station's node may lie, in meters. */
@@ -168,7 +184,7 @@ const LINE_WORDS: Record<string, RegExp> = { blue: /blå/i, red: /röd/i, green:
  * the node (the line's own where OSM names them), sampled every 2 m.
  */
 export function stationFrame(els: El[], s: Station): { toGame: (lat: number, lon: number) => Pt; heading: number } {
-  const home = stationNode(els, s);
+  const home = stationNode(els, s, s.line);
   if (!home) throw new Error(`${s.name}: no station with sl_stop_id ${s.site} or this name in OSM`);
   const lat0 = home.lat!, lon0 = home.lon!;
   const k = Math.cos((lat0 * Math.PI) / 180);
@@ -177,8 +193,10 @@ export function stationFrame(els: El[], s: Station): { toGame: (lat: number, lon
   const sample = (own: boolean) => {
     const pts: Pt[] = [];
     for (const w of els) {
-      if (w.type !== 'way' || w.tags?.railway !== osmKinds(s.line).track || !w.geometry) continue;
-      if (own && !LINE_WORDS[s.line]?.test(`${w.tags.name ?? ''} ${w.tags.line ?? ''}`)) continue;
+      const wantTrack = osmKinds(s.line).track;
+      const trackOk = wantTrack === 'light_rail' ? (w.tags?.railway === 'light_rail' || w.tags?.railway === 'tram') : w.tags?.railway === wantTrack;
+      if (w.type !== 'way' || !trackOk || !w.geometry) continue;
+      if (own && !LINE_WORDS[s.line]?.test(`${w.tags?.name ?? ''} ${w.tags?.line ?? ''}`)) continue;
       const g = w.geometry.map((p) => local(p.lat, p.lon));
       for (let i = 0; i + 1 < g.length; i++) {
         const n = Math.max(1, Math.ceil(Math.hypot(g[i + 1][0] - g[i][0], g[i + 1][1] - g[i][1]) / 2));
@@ -200,7 +218,7 @@ export function stationFrame(els: El[], s: Station): { toGame: (lat: number, lon
   const angle = 0.5 * Math.atan2(2 * sen, see - snn);
   let f: Pt = [Math.cos(angle), Math.sin(angle)];
   // +x runs toward the next station along the route (away from the one before).
-  const a = stationNode(els, s.prev), b = stationNode(els, s.next);
+  const a = stationNode(els, s.prev, s.line), b = stationNode(els, s.next, s.line);
   const [ae, an] = a ? local(a.lat!, a.lon!) : [0, 0];
   const [be, bn] = b ? local(b.lat!, b.lon!) : [0, 0];
   if ((be - ae) * f[0] + (bn - an) * f[1] < 0) f = [-f[0], -f[1]];

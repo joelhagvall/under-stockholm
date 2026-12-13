@@ -55,6 +55,8 @@ export const SCENES: Scene[] = [
   // The commuter trains: an open platform under its roof and the overhead line, and out toward Södertälje at their speed.
   { name: 'Sollentuna, commuter platform', set: "__us.goto(__us.world.stations.findIndex((s) => s.name === 'Sollentuna'))" },
   { name: 'Riding the commuter train to Södertälje', set: "__us.goto(__us.world.stations.findIndex((s) => s.name === 'Stuvsta'))", travel: 33 },
+  // Tvärbanan: crossing Alviksbron from Stora Essingen toward Alviks strand and Alvik.
+  { name: 'Tvärbanan, Stora Essingen to Alvik', set: "__us.goto(__us.world.stations.findIndex((s) => s.name === 'Stora Essingen'))", travel: 20 },
   // Live 1975 time-machine switch (X60 <-> X1 relayout + retro stock) caught in flight.
   {
     name: 'Sollentuna, 1975 time machine',

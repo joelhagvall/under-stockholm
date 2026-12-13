@@ -19,8 +19,8 @@ Drafted copy only. Never submit without owner approval.
 ### 3. three.js Showcase / Discourse
 - **URL:** https://discourse.threejs.org/c/showcase/
 - **Why:** High-authority developer backlink and traffic from WebGL builders; Under Stockholm's no-engine procedural caves, baked vertex lighting and strict 6 kB landing JS budget are strong technical hooks.
-- **Title:** Under Stockholm: 153 Stockholm metro & commuter rail stations in three.js + Rapier (no game engine)
-- **Body angle:** Lead with the live link (`https://understockholm.com/en/`), procedural rock caves + baked vertex lighting, streaming/eviction across 153 stations, live Trafiklab GTFS trains, and the MIT GitHub repo.
+- **Title:** Under Stockholm: 174 Stockholm metro, commuter rail & Tvärbanan stations in three.js + Rapier (no game engine)
+- **Body angle:** Lead with the live link (`https://understockholm.com/en/`), procedural rock caves + baked vertex lighting, streaming/eviction across 174 stations, live Trafiklab GTFS trains, and the MIT GitHub repo.
 
 ### 4. Trafiklab Showcase / Community
 - **URL:** https://www.trafiklab.se/

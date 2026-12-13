@@ -581,6 +581,11 @@ kbd {
   --line-ink: #b02d68;
 }
 
+.line-now[data-line='tram'] {
+  --line: #e08100;
+  --line-ink: #a45d00;
+}
+
 .line-now-lines {
   display: flex;
   flex-wrap: wrap;
@@ -622,6 +627,16 @@ kbd {
 
 .line-now-lines [data-line='3']::before {
   background: #f266a6;
+}
+
+.line-now-lines [data-line='4']::before {
+  background: #e08100;
+}
+
+@media (max-width: 420px) {
+  .line-now-lines {
+    min-height: 72px;
+  }
 }
 
 .line-now-lines button:hover {
@@ -761,6 +776,11 @@ button.line-station-name:focus-visible {
   border-color: var(--amber);
 }
 
+.line-now[data-line='tram'] .line-train {
+  width: 18px;
+  font-size: 0.56rem;
+}
+
 /* SL's own trains are drawn light, so they are not mistaken for the game's. */
 .line-now.is-real .line-train {
   border-color: var(--line-ink);
@@ -770,6 +790,11 @@ button.line-station-name:focus-visible {
 
 .line-now.is-real .line-train.is-open {
   border-color: var(--amber);
+}
+
+.line-now[data-line='tram'] .line-train {
+  width: 18px;
+  font-size: 0.56rem;
 }
 
 .line-trains {

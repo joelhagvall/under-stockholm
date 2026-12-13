@@ -20,8 +20,16 @@ export const TIMETABLE_ROUTES = [...OUTBOUND.keys()].sort().join(',');
 const METRO = '401';
 /** The commuter trains' route numbers: SL's export files them as railway (route types 100 to 199), not metro. */
 const RAIL = new Set(LINES.filter((l) => l.id === 'commuter' || l.id === 'gnesta').flatMap((l) => l.routes.map((r) => r.number)));
-/** A route of the game's network: a metro line's number as metro, a commuter line's as railway (a bus of that number is not). */
-const ours = (r: Record<string, string>) => OUTBOUND.has(r.route_short_name) && (RAIL.has(r.route_short_name) ? +r.route_type >= 100 && +r.route_type < 200 : r.route_type === METRO);
+/** Tvärbanan's light-rail route numbers: SL's export files them as tram/light rail (route type 0 or 900 to 999). */
+const TRAM = new Set(LINES.filter((l) => l.id === 'tram').flatMap((l) => l.routes.map((r) => r.number)));
+/** A route of the game's network: metro, commuter railway, or tram (a bus of the same number is never matched). */
+const ours = (r: Record<string, string>) => {
+  if (!OUTBOUND.has(r.route_short_name)) return false;
+  const t = +r.route_type;
+  if (RAIL.has(r.route_short_name)) return t >= 100 && t < 200;
+  if (TRAM.has(r.route_short_name)) return t === 0 || (t >= 900 && t < 1000);
+  return r.route_type === METRO;
+};
 /** Stop names in SL's export that are not the station's name on SL's map. */
 const ALIASES = new Map([['Arlanda central', 'Arlanda C'], ['Uppsala centralstation', 'Uppsala C'], ['Södertälje Syd', 'Södertälje syd']]);
 /**

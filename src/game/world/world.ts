@@ -28,7 +28,9 @@ import {
   TUBE_TOP,
   TUBE_WALL_H,
 } from '../layout';
-import { CONNECTORS, ghostX, hallDir, isOutdoor, lineEnd, stationRise, viaductAt, type HallDef, type Network } from '../line';
+import { CONNECTORS, ghostX, hallDir, isOutdoor, isTramStation, lineEnd, stationRise, viaductAt, type HallDef, type Network } from '../line';
+import { tramTrackAbsZ } from '../tramLayout';
+import { buildTramBore, buildTramBridge, buildTramOpenStretch, buildTramTurnback, tramStretchDef } from './tramTrack';
 import { buildOpenTurnback, buildTunnelMouth, FLAT, OPEN, openTrackSteps, type Clearing, type Ground } from './outdoor';
 import { OSM_HALF_X, OsmData, type OsmPatch } from './osm';
 import { streetKey } from './osmKey';
@@ -220,7 +222,7 @@ export class World {
   /** For a lazy build of a stretch: are the real buildings reaching into it here? The first ask fetches them. */
   private osmReady(x0: number, x1: number, dx = 0): (() => boolean) | undefined {
     const sites = this.osmSitesAt(x0, x1, dx);
-    return sites.length ? () => sites.map((s) => this.osm.ready(s.line) && this.osm.streetReady(s.line, s.name)).every(Boolean) : undefined;
+    return sites.length ? () => sites.map((s) => this.osm.ready(s.line) && (s.line === 'tram' || this.osm.streetReady(s.line, s.name))).every(Boolean) : undefined;
   }
 
   /** Builds the blue trunk at once. */
@@ -409,9 +411,15 @@ export class World {
     const tunnelAmbient = rgb(0x121214);
     const kymlingeX = ghostX(net);
     this.kymlingeX = kymlingeX;
+    // Turnbacks, tunnels, bridges and surface corridors for Tvärbanan.
     for (const [linkIndex, link] of net.layout.links.entries()) {
       const { a, b } = link;
       if (!trunk) yield 0.7 + 0.2 * linkIndex / net.layout.links.length;
+      if (isTramStation(net, a) && isTramStation(net, b)) {
+        this.tramLink(physics, link, tunnelAmbient, 100 + b * 7);
+        yield;
+        continue;
+      }
       const junction = this.junctionOf(link);
       // Tunnels at a junction share a seed per junction (the blue line's being the first).
       const rank = junction === null ? -1 : [...new Set(this.portals.map((p) => p.portal!.anchor))].indexOf(junction);
@@ -515,6 +523,24 @@ export class World {
       const dir = lineEnd(net, i);
       if (dir === 0) continue;
       const wall = xs[i] + dir * CAVE_HALF_L;
+      if (isTramStation(net, i)) {
+        const far = wall + dir * (TAIL_TUBE + CAVERN_LEN);
+        const [t0, t1] = [Math.min(wall, far), Math.max(wall, far)];
+        const bed = net.stations[i].tramStop?.bed ?? 'ballast';
+        const bromma = net.stations[i].name === 'Bromma flygplats';
+        const make = function* (dry: boolean, osm: OsmPatch[] = []): Generator<void, Group> {
+          const s = new Section(`tram-turnback-${i}`, OPEN_AMBIENT, dry, true);
+          s.overhead = true;
+          buildTramTurnback(s, dry ? physics : NO_PHYSICS, wall, dir, TAIL_TUBE + CAVERN_LEN, (x) => tramTrackAbsZ(net, x), bed, osm, 200 + i * 11, bromma);
+          yield;
+          return yield* s.finishSteps();
+        };
+        drain(make(true));
+        this.openRanges.push([t0, t1]);
+        this.later(t0, t1, function* (this: World) { yield* this.add(yield* make(false, this.osmAt(t0, t1))); }.bind(this), undefined, this.osmReady(t0, t1));
+        yield;
+        continue;
+      }
       if (isOutdoor(net, i)) {
         const far = wall + dir * (TAIL_TUBE + CAVERN_LEN);
         const [t0, t1] = [Math.min(wall, far), Math.max(wall, far)];
@@ -657,6 +683,78 @@ export class World {
     this.later(x0 + dx, x1 + dx, function* (this: World) { yield* this.add(yield* make(false, city ? [] : this.osmAt(x0, x1, dx))); }.bind(this), undefined, city ? undefined : this.osmReady(x0, x1, dx));
   }
 
+  /** Builds a Tvärbanan stretch (surface, bridge over water/roads, or single-bore tunnel) between two stops. */
+  private tramLink(physics: Physics, link: Link, tunnelAmbient: ReturnType<typeof rgb>, seed: number): void {
+    const net = this.net;
+    const absZ = (x: number) => tramTrackAbsZ(net, x);
+    let x0: number, x1: number, dx = 0;
+    if (link.portal) {
+      const base = this.portalBase(link);
+      x0 = base.x0;
+      x1 = base.x1;
+      dx = link.portal.shift;
+    } else {
+      x0 = this.stationX[link.a] + CAVE_HALF_L;
+      x1 = this.stationX[link.b] - CAVE_HALF_L;
+    }
+    const spec = tramStretchDef(net.stations[link.a].name, net.stations[link.b].name);
+    const len = x1 - x0;
+    if (len <= 0.5) return;
+    // Split `[x0, x1]` into ordered non-overlapping sub-segments: tunnel, bridge, and open surface.
+    const cuts = new Set<number>([0, 1]);
+    if (spec.tunnel) { cuts.add(spec.tunnel.f0); cuts.add(spec.tunnel.f1); }
+    if (spec.bridge) { cuts.add(spec.bridge.f0 ?? 0); cuts.add(spec.bridge.f1 ?? 1); }
+    const sorted = [...cuts].filter((f) => f >= 0 && f <= 1).sort((p, q) => p - q);
+    for (let k = 0; k < sorted.length - 1; k++) {
+      const fa = sorted[k], fb = sorted[k + 1];
+      if (fb - fa < 0.01) continue;
+      const mid = (fa + fb) / 2;
+      const sa = x0 + fa * len, sb = x0 + fb * len;
+      const inTunnel = !!spec.tunnel && mid >= spec.tunnel.f0 && mid <= spec.tunnel.f1;
+      const inBridge = !inTunnel && !!spec.bridge && mid >= (spec.bridge.f0 ?? 0) && mid <= (spec.bridge.f1 ?? 1);
+      if (inTunnel) {
+        const mouths: Array<[number, 1 | -1]> = [];
+        if (fa > 0.01) mouths.push([sa, -1]);
+        if (fb < 0.99) mouths.push([sb, 1]);
+        const make = function* (dry: boolean): Generator<void, Group> {
+          const s = new Section(`tram-bore-${link.a}-${link.b}-${k}`, tunnelAmbient, dry);
+          s.overhead = true;
+          buildTramBore(s, dry ? shifted(physics, dx) : NO_PHYSICS, sa, sb, (x) => absZ(x + dx), mouths);
+          const g = yield* s.finishSteps();
+          g.position.x = dx;
+          return g;
+        };
+        drain(make(true));
+        this.later(sa + dx, sb + dx, function* (this: World) { yield* this.add(yield* make(false)); }.bind(this));
+      } else if (inBridge && spec.bridge) {
+        const br = spec.bridge;
+        const make = function* (dry: boolean): Generator<void, Group> {
+          const s = new Section(`tram-bridge-${link.a}-${link.b}-${k}`, OPEN_AMBIENT, dry, true);
+          s.overhead = true;
+          buildTramBridge(s, dry ? shifted(physics, dx) : NO_PHYSICS, sa, sb, (x) => absZ(x + dx), br.style, br.drop, br.water, spec.brommaBooms);
+          const g = yield* s.finishSteps();
+          g.position.x = dx;
+          return g;
+        };
+        drain(make(true));
+        this.openRanges.push([sa + dx, sb + dx]);
+        this.later(sa + dx, sb + dx, function* (this: World) { yield* this.add(yield* make(false)); }.bind(this));
+      } else {
+        const make = function* (dry: boolean, osm: OsmPatch[] = []): Generator<void, Group> {
+          const s = new Section(`tram-open-${link.a}-${link.b}-${k}`, OPEN_AMBIENT, dry, true);
+          s.overhead = true;
+          buildTramOpenStretch(s, dry ? shifted(physics, dx) : NO_PHYSICS, sa, sb, (x) => absZ(x + dx), spec.bed, osm, seed + k, { brommaBooms: spec.brommaBooms, spanWires: spec.spanWires });
+          const g = yield* s.finishSteps();
+          g.position.x = dx;
+          return g;
+        };
+        drain(make(true));
+        this.openRanges.push([sa + dx, sb + dx]);
+        this.later(sa + dx, sb + dx, function* (this: World) { yield* this.add(yield* make(false, this.osmAt(sa, sb, dx))); }.bind(this), undefined, this.osmReady(sa, sb, dx));
+      }
+    }
+  }
+
   /** The halls under the tracks beyond stations' ends (`underOut`) that reach into `x0`..`x1`. */
   private underIn(x0: number, x1: number): Array<{ square: Clearing; hall: Clearing }> {
     return this.underOut.filter((u) => Math.max(u.square.x1, u.hall.x1) > x0 && Math.min(u.square.x0, u.hall.x0) < x1);
@@ -688,15 +786,18 @@ export class World {
     return best;
   }
 
-  /** The hall of `station` nearest `x`: its main one, or another at either end of the platform (Hötorget has three). */
-  hallNear(station: number, x: number): HallInfo {
+  /** The hall of `station` nearest `x`: its main one, or another at either end of the platform (null on Tvärbanan). */
+  hallNear(station: number, x: number): HallInfo | null {
     const halls = this.stations[station].halls;
+    if (!halls.length) return null;
     return halls.reduce((best, h) => (Math.abs(x - h.bounds.x0) < Math.abs(x - best.bounds.x0) ? h : best));
   }
 
   /** How much sky someone at `p` sees on the street over `station`: all of it up there, less down in the cut. */
   streetOpen(station: number, p: Vector3): number {
-    const e = this.hallNear(station, p.x).exit;
+    const h = this.hallNear(station, p.x);
+    if (!h) return 1;
+    const e = h.exit;
     // Out of a door in the open, the street is open all over.
     if (e.cut === 0) return 1;
     return Math.min(1, Math.max(0.4, 0.4 + (0.6 * (p.y - e.sillY)) / (e.top - e.sillY)));
@@ -1442,6 +1543,7 @@ function adopt(info: StationInfo, built: StationInfo): void {
   info.inclines.forEach((lift, k) => { lift.view = built.inclines[k]?.view ?? null; });
   info.tube = built.tube;
   info.clutter = built.clutter;
+  if (built.tram) info.tram = built.tram;
   const departures = info.lastDepartures;
   const time = info.lastTime;
   // Noted on the station's own info, which outlives the built one, to replay when it is built again.

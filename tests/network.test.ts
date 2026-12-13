@@ -143,7 +143,7 @@ test('the cars of a train are spaced in meters along the track, whatever each st
 });
 
 test('the commuter trains are one to the player, whatever lines the model splits them into', () => {
-  const rail = NETWORK.lines.filter((l) => l.overhead);
+  const rail = NETWORK.lines.filter((l) => l.mode === 'rail');
   expect(rail.length).toBeGreaterThan(1);
   for (const l of rail) expect([l.name, l.color], l.id).toEqual([rail[0].name, rail[0].color]);
   const landing = LINES.filter((l) => rail.some((r) => r.id === l.id));

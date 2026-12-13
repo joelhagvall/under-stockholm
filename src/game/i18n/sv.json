@@ -40,7 +40,13 @@
     "longDistanceTransfer": "Byte till fjärrtåg.",
     "airportTransfer": "Byte till flyget och fjärrtåg.",
     "gnestaTransfer": "Byte till pendeltåg mot Gnesta.",
-    "ferryTransfer": "Byte till färjorna mot Gotland."
+    "ferryTransfer": "Byte till färjorna mot Gotland.",
+    "saltsjobanaTransfer": "Byte till Saltsjöbanan.",
+    "tvarbana31Transfer": "Byte till linje 31 mot Bromma flygplats.",
+    "tvarbana3031Transfer": "Byte mellan linje 30 och 31.",
+    "tvarbanaAlvikTransfer": "Byte till tunnelbanan och Nockebybanan.",
+    "tvarbanaSundbybergTransfer": "Byte till tunnelbanan och pendeltåg.",
+    "brommaAirportTransfer": "Byte till flyget."
   },
   "sit": "sätt dig / res dig",
   "seatHint": "F · Sätt dig på en ledig plats",
@@ -1036,7 +1042,7 @@
     "cancel": "Avbryt resan",
     "same": "Välj två olika stationer.",
     "none": "Det går inget tåg mellan dem.",
-    "lines": { "blue": "blå linjen", "red": "röda linjen", "green": "gröna linjen", "commuter": "pendeltåget", "gnesta": "pendeltåget" },
+    "lines": { "blue": "blå linjen", "red": "röda linjen", "green": "gröna linjen", "commuter": "pendeltåget", "gnesta": "pendeltåget", "tram": "Tvärbanan" },
     "or": "eller",
     "station": "1 station",
     "stations": "{n} stationer",

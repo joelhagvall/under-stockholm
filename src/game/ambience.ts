@@ -180,12 +180,16 @@ export class Ambience {
     const up = station && (area === 'hall' || area === 'escalator' || area === 'street') && !input.location.label;
     this.street!.setLevel(up ? (area === 'street' ? 0.9 : 0.5) : 0, 0.6);
     if (!up || !station) return;
-    // The nearest hall's, where the station has one at each end.
+    // The nearest hall's, where the station has one at each end (tram stops sit directly on the street).
     const x = input.listener.x;
-    const e = station.halls.reduce((best, h) => (Math.abs(h.exit.x - x) < Math.abs(best.exit.x - x) ? h : best)).exit;
-    // Out of the doorway, or up on the street from the road across the square.
-    // Out at the side of a hall under the tracks, the street is beside them.
-    this.street!.setPosition(e.across ? { x: e.x, y: e.sillY + 1.6, z: e.across * 30 } : area === 'street' ? { x: e.x + e.dir * 22, y: (e.street?.y ?? e.top) + 1.6, z: 0 } : { x: e.x, y: e.sillY + 1.6, z: 0 });
+    if (!station.halls.length) {
+      this.street!.setPosition({ x: station.cx, y: 2.7, z: 12 });
+    } else {
+      const e = station.halls.reduce((best, h) => (Math.abs(h.exit.x - x) < Math.abs(best.exit.x - x) ? h : best)).exit;
+      // Out of the doorway, or up on the street from the road across the square.
+      // Out at the side of a hall under the tracks, the street is beside them.
+      this.street!.setPosition(e.across ? { x: e.x, y: e.sillY + 1.6, z: e.across * 30 } : area === 'street' ? { x: e.x + e.dir * 22, y: (e.street?.y ?? e.top) + 1.6, z: 0 } : { x: e.x, y: e.sillY + 1.6, z: 0 });
+    }
     const dest = this.street!.input;
     const c = stockholm(input.time);
     if (this.clock > this.nextBus) {

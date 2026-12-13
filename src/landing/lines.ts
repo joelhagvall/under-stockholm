@@ -15,7 +15,7 @@ export interface LandingStation extends StationData {
 }
 
 export interface LandingLine extends LineShape {
-  id: 'blue' | 'red' | 'green' | 'commuter' | 'gnesta';
+  id: 'blue' | 'red' | 'green' | 'commuter' | 'gnesta' | 'tram';
   name: string;
   color: string;
   routes: RouteData[];
@@ -228,6 +228,43 @@ export const LINES: LandingLine[] = [
       { name: 'Södertälje syd', site: 9543, riders: 2500, map: [-0.077, 1.125], gap: 1800 },
       { name: 'Södertälje hamn', site: 9521, map: [-0.085, 1.072], gap: JUNCTION_RUN, shared: 'commuter' },
       { name: 'Södertälje centrum', site: 9520, map: [-0.116, 1.029], gap: 750, shared: 'commuter' },
+    ],
+  },
+  {
+    id: 'tram', name: 'Tvärbanan', color: '#e08100', trains: 8, speed: 22.2,
+    routes: [
+      { number: '30', inbound: 'Sickla', outbound: 'Solna station' },
+      { number: '31', inbound: 'Alviks strand', outbound: 'Bromma flygplats', shifted: true },
+    ],
+    stations: [
+      { name: 'Sickla', site: 9431, riders: 4500, map: [0.735, 0.598], branch: '30' },
+      { name: 'Sickla udde', site: 9820, riders: 2500, map: [0.700, 0.612], branch: '30', gap: 550 },
+      { name: 'Sickla kaj', site: 1550, riders: 2800, map: [0.668, 0.620], branch: '30', gap: 450 },
+      { name: 'Luma', site: 1552, riders: 3200, map: [0.636, 0.622], branch: '30', gap: 450 },
+      { name: 'Mårtensdal', site: 1555, riders: 2500, map: [0.604, 0.630], branch: '30', gap: 450 },
+      { name: 'Gullmarsplan', site: 9189, riders: 11800, map: [0.578, 0.662], branch: '30', gap: 650 },
+      { name: 'Globen', site: 9168, riders: 3500, map: [0.550, 0.706], branch: '30', gap: 500 },
+      { name: 'Linde', site: 1503, riders: 1800, map: [0.529, 0.716], branch: '30', gap: 500 },
+      { name: 'Valla torg', site: 1525, riders: 2600, map: [0.493, 0.700], branch: '30', gap: 650 },
+      { name: 'Årstafältet', site: 1521, riders: 1500, map: [0.480, 0.678], branch: '30', gap: 450 },
+      { name: 'Årstaberg', site: 9531, riders: 7100, map: [0.449, 0.664], branch: '30', gap: 500 },
+      { name: 'Årstadal', site: 9807, riders: 2800, map: [0.415, 0.660], branch: '30', gap: 600 },
+      { name: 'Liljeholmen', site: 9294, riders: 13800, map: [0.383, 0.628], branch: '30', gap: 500 },
+      { name: 'Trekanten', site: 1603, riders: 1700, map: [0.367, 0.609], branch: '30', gap: 450 },
+      { name: 'Gröndal', site: 1605, riders: 2800, map: [0.355, 0.594], branch: '30', gap: 450 },
+      { name: 'Stora Essingen', site: 9811, riders: 1700, map: [0.314, 0.529], branch: '30', gap: 1250 },
+      { name: 'Alviks strand', site: 9812, riders: 2400, map: [0.290, 0.500], gap: 900 },
+      { name: 'Alvik', site: 9112, riders: 7700, map: [0.283, 0.478], gap: 450 },
+      { name: 'Johannesfred', site: 3611, riders: 900, map: [0.266, 0.423], gap: 1000 },
+      { name: 'Norra Ulvsunda', site: 3614, riders: 1600, map: [0.252, 0.395], gap: 650 },
+      { name: 'Karlsbodavägen', site: 3685, riders: 1300, map: [0.243, 0.352], branch: '30', gap: JUNCTION_RUN },
+      { name: 'Bällsta bro', site: 3680, riders: 1500, map: [0.236, 0.330], branch: '30', gap: 450 },
+      { name: 'Sundbybergs centrum', site: 9325, riders: 4200, map: [0.259, 0.348], branch: '30', gap: 450 },
+      { name: 'Solna Business Park', site: 5119, riders: 2500, map: [0.305, 0.334], branch: '30', gap: 500 },
+      { name: 'Solna centrum', site: 9305, riders: 4800, map: [0.343, 0.318], branch: '30', gap: 800 },
+      { name: 'Solna station', site: 9509, riders: 4800, map: [0.393, 0.316], branch: '30', gap: 550 },
+      { name: 'Bromma Blocks', site: 3692, riders: 1500, map: [0.213, 0.392], branch: '31', gap: JUNCTION_RUN },
+      { name: 'Bromma flygplats', site: 3600, riders: 1200, map: [0.168, 0.394], branch: '31', gap: 500 },
     ],
   },
 ];

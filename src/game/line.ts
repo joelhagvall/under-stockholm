@@ -6,11 +6,13 @@ import { coolLamp, grain, pattern, warmLamp, type Theme } from './lines/theme';
 import { GREEN_LINE } from './lines/green';
 import { RED_LINE } from './lines/red';
 import { COMMUTER_LINE, GNESTA_LINE } from './lines/commuter';
+import { TRAM_LINE, type TramStopSpec } from './lines/tvarbanan';
 import { fbm3 } from './gfx/noise';
 import { vineTexture } from './gfx/textures';
 import { hallonbergenTexture, solnaCentrumTexture, tenstaTexture } from './gfx/stationArt';
 import { akallaTexture, duvboTexture, hjulstaTexture, husbyTexture, huvudstaTexture, nackrosenTexture, rinkebyTexture, rissneTexture, stadshagenTexture, vastraSkogenTexture } from './gfx/art/blue';
 import { ESC_RISE, JUNCTION_RUN, KYMLINGE_AFTER, KYMLINGE_RUN } from './layout';
+import { tramTrackAbsZ } from './tramLayout';
 import type { ServiceSlot } from './operations';
 import { layoutLines, lineTimetables, onRoute, serviceSlots, type LineService, type NetworkLayout, type RouteData, type StationData } from './routes';
 
@@ -69,6 +71,10 @@ export interface StationDef extends StationData {
   service?: 'staff' | 'shelter';
   /** A pedestrian passage off the ticket hall, where a busker plays. */
   passage?: string;
+  /** Light-rail stop layout and generation details (only on `TRAM_LINE`). */
+  tramStop?: TramStopSpec;
+  /** Optional label placement override on the HUD network map (`none` avoids double-labelling shared interchange names). */
+  label?: 'above' | 'below' | 'none';
   theme: Theme;
 }
 
@@ -115,7 +121,9 @@ export interface SharedStation extends StationData {
 export type RouteDef = RouteData;
 
 export interface LineDef {
-  id: 'blue' | 'red' | 'green' | 'commuter' | 'gnesta';
+  id: 'blue' | 'red' | 'green' | 'commuter' | 'gnesta' | 'tram';
+  /** Transport mode: metro (default), commuter rail, or light rail tram. */
+  mode?: 'metro' | 'rail' | 'tram';
   /** Line numbers shown as bullets on signage. */
   bullets: string[];
   name: string;
@@ -184,7 +192,9 @@ export function buildNetwork(lines: LineDef[]): Network {
 
 /** Each line's timetables and services (see `lineTimetables`). */
 export function networkServices(net: Network): LineService[] {
-  return net.lines.map((line, li) => lineTimetables(net.layout, li, line.trains));
+  return net.lines.map((line, li) =>
+    lineTimetables(net.layout, li, line.trains, isTramLine(line) ? { rightHand: true, absZ: (x) => tramTrackAbsZ(net, x) } : undefined),
+  );
 }
 
 /** Global station indices along a global route, east to west. */
@@ -480,8 +490,17 @@ export const BLUE_LINE: LineDef = {
   summerRest: [2, 5],
 };
 
-/** The whole metro. */
-export const NETWORK = buildNetwork([BLUE_LINE, RED_LINE, GREEN_LINE, COMMUTER_LINE, GNESTA_LINE]);
+/** The whole metro, commuter rail and Tvärbanan network. */
+export const NETWORK = buildNetwork([BLUE_LINE, RED_LINE, GREEN_LINE, COMMUTER_LINE, GNESTA_LINE, TRAM_LINE]);
+
+/** Whether a line is light rail (Tvärbanan). */
+export const isTramLine = (line: Pick<LineDef, 'id' | 'mode'>): boolean => line.mode === 'tram' || line.id === 'tram';
+
+/** Whether a station belongs to Tvärbanan. */
+export const isTramStation = (net: Network, station: number): boolean => isTramLine(net.lines[net.stations[station].line]);
+
+/** Whether a line is commuter rail (Pendeltåg). */
+export const isRailLine = (line: Pick<LineDef, 'id' | 'mode'>): boolean => line.mode === 'rail' || line.id === 'commuter' || line.id === 'gnesta';
 
 /**
  * The track that joins the green line to the blue: it leaves the green line past Thorildsplan toward Fridhemsplan and

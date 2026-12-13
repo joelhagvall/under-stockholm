@@ -577,9 +577,9 @@ export class Crowd {
       st.shadows.instanceMatrix.needsUpdate = true;
     }
 
-    const cabX = TRAIN_HALF_L - 2.3;
     this.trains.forEach((t, index) => {
       const { host, mesh, commuters, extras } = t;
+      const cabX = t.train.stock.halfLength - 2.3;
       const distance = Math.abs(host.position.x - playerX);
       // Match train interior visibility: beyond 125 m only the train shell is drawn.
       const near = host.visible && distance < 125;
@@ -589,7 +589,7 @@ export class Crowd {
       if (t.dog) t.dog.visible = near;
       const service = services?.[index];
       // Out of service, or too far off for anyone aboard or getting off to be seen: nothing more to work out.
-      if (!host.visible || distance > C.visibleDistance + TRAIN_HALF_L + 60) { commuters.visible = false; return; }
+      if (!host.visible || distance > C.visibleDistance + t.train.stock.halfLength + 60) { commuters.visible = false; return; }
       if (near && t.paintVersion !== this.paintVersion) this.paintTrain(t, index);
       // Heading and acceleration along the track, for the child at the front and the standing passengers.
       let heading = 1;

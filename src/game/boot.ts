@@ -66,15 +66,18 @@ import { planTrip, TripGuide, tripSummary, waitText, type Leg, type TripView, ty
 import { cabinSeats, nearestSeat } from './journey';
 import { Crowd, occupiedSeatPoses, trainPassengerPoses } from './crowd';
 import { inLanguage, lang, setLang, text } from './i18n/text';
-import { DOOR_HALF_W, HALL_HALF_W, PLATFORM_HALF_L, PLATFORM_HALF_W, PLATFORM_Y, TRACK_Z, TRAIN_HALF_L, TRAIN_HALF_W, trackSide, UNDERPASS_DEPTH } from './layout';
-import { isLineTerminal, NETWORK, networkServices, networkSlots, ridership, serviceDestination, stationIndex as indexOf } from './line';
+import { DOOR_HALF_W, HALL_HALF_W, PLATFORM_HALF_L, PLATFORM_HALF_W, PLATFORM_Y, TRACK_Z, TRAM_GAUGE, trackSide, UNDERPASS_DEPTH } from './layout';
+import { isLineTerminal, isTramLine, NETWORK, networkServices, networkSlots, ridership, serviceDestination, stationIndex as indexOf } from './line';
+import { TRAM_LINE } from './lines/tvarbanan';
+import { trainDoorSide, tramTrackAbsZ } from './tramLayout';
+import { tramStretchDef } from './world/tramTrack';
 import { Night, stationLight } from './night';
 import { Operations, startTime } from './operations';
 import { Physics } from './physics';
 import { Player } from './player';
 import { RealTrains } from './realService';
 import { realTrainsAvailable, type Journey } from './sl';
-import { noiseBurst, placeListener, thump, tone } from './sfx';
+import { noiseBurst, placeListener, thump, tone, tramBell } from './sfx';
 import { Silverpilen, type SilverState } from './silverpilen';
 import { RealSilverpilen, type Rival } from './silverReal';
 import { Timetable, type TrainState } from './timetable';
@@ -103,9 +106,10 @@ const FOG = 0x050608;
 const SILVER_INDEX = 255;
 /**
  * Trains each line can run for SL's real journeys: the timetable's own, then spares. At SL's busiest the metro's lines
- * run about 18, 40 and 57 trains at once, the commuter trains of 40, 41 and 43 about 30, and the Gnesta trains 3.
+ * run about 18, 40 and 57 trains at once, the commuter trains of 40, 41 and 43 about 30, the Gnesta trains 3, and
+ * Tvärbanan (30 & 31) up to 28.
  */
-const REAL_SLOTS = [14, 44, 60, 30, 3];
+const REAL_SLOTS = [14, 44, 60, 30, 3, 28];
 /** Larger clock differences jump instead of slewing. */
 const CLOCK_JUMP = 20;
 /** Below this the player has fallen out of the world: a few meters under the lowest floor, a hall under the tracks. */
@@ -211,6 +215,9 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   await loadTrainModel('c20');
   await loadTrainModel('c30');
   await loadTrainModel('x60');
+  await loadTrainModel('a35');
+  await loadTrainModel('a35s');
+  await loadTrainModel('a32');
   await loadTrainModel('silver');
   if (era.past) { await loadTrainModel('retro'); await loadTrainModel('retro30'); await loadTrainModel('x1'); }
   loadMark('models-done');
@@ -266,8 +273,16 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     }));
   }
   const place = options.resume ? savedPlace() : null;
-  const divePlan = options.trip ? planTrip(net, options.trip.from, options.trip.to) : null;
-  const diveTo = divePlan ? divePlan.legs[0].from : options.station ? net.stations.findIndex((s) => s.name === options.station) : -1;
+  const divePlan = options.trip ? planTrip(net, options.trip.from, options.trip.to, { past: era.past }) : null;
+  const lineParam = params.get('linje');
+  const findStationParam = (name: string): number => {
+    if (lineParam) {
+      const byLine = net.stations.findIndex((s) => s.name === name && net.lines[s.line].routes.some((r) => r.number === lineParam));
+      if (byLine >= 0) return byLine;
+    }
+    return net.stations.findIndex((s) => s.name === name);
+  };
+  const diveTo = divePlan ? divePlan.legs[0].from : options.station ? findStationParam(options.station) : -1;
   const startX = diveTo >= 0 ? world.stations[diveTo].cx : place?.x ?? (debug && params.has('x') ? Number(params.get('x')) : spawn.feet.x);
   loadMark('near-start');
   await world.prepare(startX);
@@ -325,7 +340,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   for (let index = 0; index < POOL; index++) {
     const offset = operations.offsets[index] ?? 0;
     const slot = services.filter((s) => s.line === slots[index].line).length;
-    const train = new Train(physics, index, lineStock(net.lines[slots[index].line].id, slot), true, false);
+    const train = new Train(physics, index, lineStock(net.lines[slots[index].line].id, slot, net.routes[slots[index].route].number), true, false);
     const tt = operations.timetableOf(index);
     const st = tt.stateAt(time + offset);
     train.place(st.x, st.z, st.y);
@@ -628,8 +643,22 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     }
     rideLight.reset();
     hud.setEra(era.past);
-    // 1975 has no SL to follow.
+    // 1975 has no SL to follow, and Tvärbanan opened on 8 January 2000.
     if (era.past && realWanted) { realWanted = false; real.setEnabled(false); }
+    if (era.past) {
+      const cur = world.nearestStation(player.feet.x);
+      if (isTramLine(net.lines[net.stations[cur.index].line])) {
+        const fallbackNames = ['Gullmarsplan', 'Alvik', 'Liljeholmen', 'Globen', 'Årstaberg', 'Sundbybergs centrum', 'Solna centrum'];
+        const targetName = fallbackNames.includes(cur.name) ? cur.name : 'Gullmarsplan';
+        const target = net.stations.findIndex((s) => s.name === targetName && !isTramLine(net.lines[s.line]));
+        if (target >= 0) {
+          const st = world.stations[target];
+          world.ensureBuilt(st.cx);
+          player.teleport(st.spawn, st.exitDir > 0 ? -Math.PI / 2 : Math.PI / 2);
+        }
+        hud.say('Tvärbanan öppnade först den 8 januari 2000.', 6);
+      }
+    }
   };
   hud.eraButton.addEventListener('click', (event) => {
     event.stopPropagation();
@@ -682,7 +711,26 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   const coffee = new Coffee(scene, player.camera, world.stations, (amount) => fares.spend(amount), (message, seconds) => hud.say(message, seconds));
   world.interactables.push(...coffee.interactables);
   const effects = new Effects(scene, world.stations);
-  const trams = new Trams(scene, world.stations.flatMap((s) => { const tram = net.stations[s.index].canopy?.tram; return tram ? [{ cx: s.cx, tram }] : []; }));
+  const gullmarsTram = net.stations.findIndex((s) => s.name === 'Gullmarsplan' && isTramLine(net.lines[s.line]));
+  const trams = new Trams(
+    scene,
+    world.stations.flatMap((s) => { const tram = net.stations[s.index].canopy?.tram; return tram ? [{ cx: s.cx, tram }] : []; }),
+    undefined,
+    gullmarsTram >= 0 ? (track) => {
+      const gX = world.stationX[gullmarsTram];
+      const wantSign = track === 0 ? 1 : -1;
+      let best: { dx: number; kind: 'a35' | 'a32' } | null = null;
+      for (const s of services) {
+        if (!s.active || !s.state || !isTramLine(net.lines[s.line])) continue;
+        if (Math.sign(s.state.z) !== wantSign) continue;
+        const dx = s.state.x - gX;
+        if (Math.abs(dx) > 150) continue;
+        const kind = s.train.stock.id === 'a32' ? 'a32' : 'a35';
+        if (!best || Math.abs(dx) < Math.abs(best.dx)) best = { dx: track === 0 ? dx : -dx, kind };
+      }
+      return best;
+    } : undefined,
+  );
   const festivities = new Festivities(scene, world.stations, services.map((s) => s.train), { say: ambient.say });
   world.interactables.push(...festivities.interactables);
   const preacher = new Preacher(scene, world.stations, {
@@ -740,11 +788,49 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   scene.add(practice.group);
   // The practice line runs straight along x: the trunk and the Akalla branch.
   const driverRoute = net.layout.routes[ghostRoute].stations;
-  const driver = new Driver(practice, driverRoute.map((i) => world.stationX[i]), driverRoute.map((i) => net.stations[i].name), {
+  const metroDriver = new Driver(practice, driverRoute.map((i) => world.stationX[i]), driverRoute.map((i) => net.stations[i].name), {
     say: (message, seconds) => hud.say(message, seconds),
     chime: () => audio.chime(1),
     finished: () => stopDriving(),
   });
+  const tramRouteIdx = net.layout.routes.findIndex((r) => isTramLine(net.lines[r.line]));
+  const tramDriverRoute = tramRouteIdx >= 0 ? net.layout.routes[tramRouteIdx].stations : [];
+  const tramPractice = new Train(physics, 91, 'a35');
+  tramPractice.setActive(false);
+  scene.add(tramPractice.group);
+  const tramDriver = tramDriverRoute.length
+    ? new Driver(
+        tramPractice,
+        tramDriverRoute.map((i) => world.stationX[i]),
+        tramDriverRoute.map((i) => net.stations[i].name),
+        {
+          say: (message, seconds) => hud.say(message, seconds),
+          chime: () => { if (audio.output) tramBell(audio.output, 0.22, audio.output.cabin); },
+          finished: () => stopDriving(),
+        },
+        {
+          rightHand: true,
+          absZ: (x) => tramTrackAbsZ(net, x),
+          doorSide: (stIdx, dir) => trainDoorSide(TRAM_LINE, net.stations[tramDriverRoute[stIdx]], dir),
+          speedLimitAt: (x) => {
+            for (let k = 0; k < tramDriverRoute.length - 1; k++) {
+              const a = tramDriverRoute[k], b = tramDriverRoute[k + 1];
+              if (x >= world.stationX[a] && x <= world.stationX[b]) {
+                const st = tramStretchDef(net.stations[a].name, net.stations[b].name);
+                return st.bed === 'street' ? 8.33 : 22.2;
+              }
+            }
+            return 22.2;
+          },
+          emergencyDecel: 2.5,
+          eyeY: TRAM_GAUGE.railY + 2.05,
+          platformHalfL: TRAM_GAUGE.halfL,
+        },
+      )
+    : metroDriver;
+  let driver = metroDriver;
+  let activeDriverRoute = driverRoute;
+  let tramTicketTipped = false;
   await settle(0.97);
 
   let renderNeeded = true;
@@ -1306,6 +1392,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       if (action === 'back' || e.code === 'ArrowDown') driver.throttle(-1);
       if (action === 'jump') driver.emergencyBrake();
       if (action === 'use') driver.toggleDoors();
+      if (e.code === 'KeyH' && driver === tramDriver && audio.output) tramBell(audio.output, 0.25, audio.output.cabin);
       if (action === 'punch') stopDriving();
       return;
     }
@@ -1394,7 +1481,9 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     const stop = svc.timetable.stops[st.phase === 'moving' ? st.next : st.stop];
     if (stop.kind === 'turnback') return ['Ej i trafik', 'Ej i trafik'];
     const name = svc.journey ? svc.journey.destination : serviceDestination(net, svc.route, stop.track).name;
-    return [name, `Mot ${name}`];
+    const route = net.routes[svc.route];
+    const outside = net.lines[route.line].mode === 'tram' ? `${route.number} ${name}` : name;
+    return [outside, `Mot ${name}`];
   };
   const infoText = (st: TrainState, svc: Service): string => {
     const tt = svc.timetable;
@@ -1584,12 +1673,12 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     if (!track) return { feet: s.spawn.clone(), yaw: s.exitDir > 0 ? -Math.PI / 2 : Math.PI / 2 };
     // The island beside the track, at its height.
     const island = s.platforms.reduce((a, b) => (Math.abs(b - track.z) < Math.abs(a - track.z) ? b : a));
-    const z = track.z + Math.sign(island - track.z) * (TRACK_Z - 2.2);
+    const z = s.tram ? island + Math.sign(track.z - island) * 0.65 : track.z + Math.sign(island - track.z) * (TRACK_Z - 2.2);
     const travel = leg.track === 1 ? 1 : -1;
-    return { feet: new Vector3(s.cx - s.exitDir * 20, PLATFORM_Y + track.y, z), yaw: Math.atan2(travel * 0.55, -Math.sign(track.z - z) * 0.84) };
+    return { feet: new Vector3(s.cx - s.exitDir * (s.tram ? 8 : 20), PLATFORM_Y + track.y, z), yaw: Math.atan2(travel * 0.55, -Math.sign(track.z - z) * 0.84) };
   }
   function startTrip(from: string, to: string): void {
-    const plan = planTrip(net, from, to);
+    const plan = planTrip(net, from, to, { past: era.past });
     if (!plan || driving() || saver.active || show.active || life || respawning) return;
     trip = new TripGuide(net, plan);
     tripGone = 0;
@@ -1738,14 +1827,18 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   function startDriving(): void {
     if (driving() || respawning) return;
     endGuardDuty();
-    const nearest = driverRoute.reduce((a, b) => (Math.abs(world.stationX[b] - player.feet.x) < Math.abs(world.stationX[a] - player.feet.x) ? b : a));
+    const onTram = !era.past && tramDriverRoute.length > 0 && isTramLine(net.lines[lineHere()]);
+    driver = onTram ? tramDriver : metroDriver;
+    activeDriverRoute = onTram ? tramDriverRoute : driverRoute;
+    const nearest = activeDriverRoute.reduce((a, b) => (Math.abs(world.stationX[b] - player.feet.x) < Math.abs(world.stationX[a] - player.feet.x) ? b : a));
     respawning = true;
     void hud.blackout(() => {
       mode = reduceMode(mode, { type: 'enterDriving' });
       audio.cancelAnnouncement();
       for (const s of services) { s.active = false; s.train.setActive(false); }
       silverTrain.setActive(false);
-      driver.start(driverRoute.indexOf(nearest));
+      driver.start(activeDriverRoute.indexOf(nearest));
+      world.ensureBuilt(driver.train.position.x);
       player.teleport(driver.seatFeet, driver.heading > 0 ? -Math.PI / 2 : Math.PI / 2);
       player.driveEye = driver.eye;
       touch?.setDriving(true);
@@ -1761,7 +1854,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       mode = reduceMode(mode, { type: 'exitDriving' });
       player.driveEye = null;
       const at = driver.platformStation;
-      const station = at !== null ? world.stations[driverRoute[at]] : world.nearestStation(driver.train.position.x);
+      const station = at !== null ? world.stations[activeDriverRoute[at]] : world.nearestStation(driver.train.position.x);
       driver.stop();
       hud.setDriver(null);
       touch?.setDriving(false);
@@ -1774,13 +1867,14 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
   function clearDoorway(train: Train, graceActive: boolean): void {
     const lz = player.feet.z - train.position.z;
     const side = train.openSide;
+    const halfW = train.stock.halfWidth;
     const action = resolveDoorway({
       doorsOpen: train.doorsOpen,
       graceActive,
       side,
       lz,
       intentZ: player.intent.z,
-      trainHalfW: TRAIN_HALF_W,
+      trainHalfW: halfW,
     });
     if (!action) return;
     // Measured from the train's own rails: at a two-level station the lower one's lie under the other's.
@@ -1788,7 +1882,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     if (up < PLATFORM_Y - 0.3 || up > PLATFORM_Y + 0.5) return;
     const lx = player.feet.x - train.position.x;
     if (!train.stock.doors.some((d) => Math.abs(lx - d) < DOOR_HALF_W + 0.35)) return;
-    const nz = train.position.z + side * (action === 'in' ? TRAIN_HALF_W - 0.5 : TRAIN_HALF_W + 0.5);
+    const nz = train.position.z + side * (action === 'in' ? halfW - 0.5 : halfW + 0.5);
     player.teleport(new Vector3(player.feet.x, player.feet.y + 0.02, nz));
   }
 
@@ -1928,7 +2022,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         svc.journey = null;
         active = operations.inService(time, svc.index);
       }
-      active &&= !driving();
+      active &&= !driving() && !(era.past && isTramLine(net.lines[svc.line]));
       const st = stateOf(svc);
       const turning = svc.timetable.stops[st.stop].kind === 'turnback' && st.phase === 'waiting';
       if (svc.delay && !svc.brake && turning && Math.abs(st.x - player.feet.x) > 300 && riding !== svc.train) svc.delay = 0;
@@ -1955,7 +2049,14 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
         const location = world.locate(player.feet);
         const stoppedAt = svc.timetable.stops[st.stop];
         const onThisPlatform = !riding && location.station === stoppedAt.station && (location.area === 'platform' || location.area === 'track');
-        audio.chime(riding === tr ? 1 : onThisPlatform ? 0.6 : 0);
+        const level = riding === tr ? 1 : onThisPlatform ? 0.6 : 0;
+        if (level > 0) {
+          if (isTramLine(net.lines[svc.line]) && audio.output) {
+            tramBell(audio.output, 0.2 * level, riding === tr ? audio.output.cabin : audio.output.bus);
+          } else {
+            audio.chime(level);
+          }
+        }
       }
       const grace = svc.doorGrace.update(dt, tr.doorsOpen, st.phase === 'closing' && st.speed < 0.5);
       clearDoorway(tr, grace);
@@ -2353,11 +2454,15 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     // Past the middle of a walkway between two lines' stations, on into the other's copy of it.
     const across = !riding && !driving() ? world.walkwayCross(player.feet) : null;
     if (across) {
-      const pitch = player.pitch;
-      player.teleport(across.to, player.yaw + across.turn);
-      player.pitch = pitch;
       const there = world.nearestStation(across.to.x);
-      if (there.name === 'T-Centralen' && net.stations[there.index].line !== 0) hud.say(text.transfer.arrived, 4);
+      if (era.past && isTramLine(net.lines[net.stations[there.index].line])) {
+        hud.say('Tvärbanan öppnade först den 8 januari 2000.', 5);
+      } else {
+        const pitch = player.pitch;
+        player.teleport(across.to, player.yaw + across.turn);
+        player.pitch = pitch;
+        if (there.name === 'T-Centralen' && net.stations[there.index].line !== 0) hud.say(text.transfer.arrived, 4);
+      }
     }
     lap('player');
     // Whatever lies close by must be built now, even after a teleport; a little further off, a few ms at a time.
@@ -2492,8 +2597,15 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     } else if (riding) {
       const svc = services.find((s) => s.train === riding);
       if (svc?.state) hud.setStatus(infoText(svc.state, svc), destinationText(svc.state, svc));
+      if (svc && isTramLine(net.lines[svc.line]) && !fares.valid && !fares.onDuty && !tramTicketTipped) {
+        tramTicketTipped = true;
+        hud.say('Här finns inga spärrar. Läs av biljetten på den gula stolpen.', 7);
+      }
     } else if (here.station !== null) {
-      hud.setStatus(stationName(here.station), here.label ? inLanguage(here.label) : areaLabel[here.area]);
+      const isTramHere = isTramLine(net.lines[net.stations[here.station].line]);
+      const baseSub = here.label && here.label !== stationName(here.station) ? inLanguage(here.label) : areaLabel[here.area];
+      const sub = isTramHere && here.area === 'platform' && !fares.valid && !fares.onDuty && !baseSub ? 'Läs av biljetten på stolpen' : baseSub;
+      hud.setStatus(stationName(here.station), sub);
     } else if (here.label) {
       hud.setStatus(inLanguage(here.label), here.area === 'platform' ? text.kymlinge.neverOpened : areaLabel[here.area]);
     } else {
@@ -2521,7 +2633,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       let l: number;
       if (tr === riding) l = 0.3 + 0.55 * v;
       else {
-        const dx = Math.max(0, Math.abs(player.feet.x - tr.position.x) - TRAIN_HALF_L);
+        const dx = Math.max(0, Math.abs(player.feet.x - tr.position.x) - tr.stock.halfLength);
         const dz = Math.abs(player.feet.z - tr.position.z);
         const d = Math.hypot(dx, dz, player.feet.y - PLATFORM_Y);
         l = (0.08 + 0.9 * v) / (1 + d / 14);
@@ -2537,7 +2649,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     if (driving()) {
       const tr = driver.train;
       const v = driver.state.speed / 22;
-      const l = tr === riding ? 0.3 + 0.55 * v : (0.08 + 0.9 * v) / (1 + Math.hypot(Math.max(0, Math.abs(player.feet.x - tr.position.x) - TRAIN_HALF_L), Math.abs(player.feet.z - tr.position.z), player.feet.y - PLATFORM_Y) / 14);
+      const l = tr === riding ? 0.3 + 0.55 * v : (0.08 + 0.9 * v) / (1 + Math.hypot(Math.max(0, Math.abs(player.feet.x - tr.position.x) - tr.stock.halfLength), Math.abs(player.feet.z - tr.position.z), player.feet.y - PLATFORM_Y) / 14);
       if (l > loud) {
         loud = l; speed = v; dominantId = tr.id; dominantDistance = driver.state.distance; dominantSpeed = driver.state.speed;
         dominantX = tr.position.x; dominantZ = tr.position.z; dominantVx = driver.heading * driver.state.speed;
@@ -2547,7 +2659,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     if (expressState) {
       const tr = expressTrain;
       const v = expressState.speed / 22;
-      const l = (0.08 + 0.9 * v) / (1 + Math.hypot(Math.max(0, Math.abs(player.feet.x - tr.position.x) - TRAIN_HALF_L), Math.abs(player.feet.z - tr.position.z), player.feet.y - PLATFORM_Y) / 14);
+      const l = (0.08 + 0.9 * v) / (1 + Math.hypot(Math.max(0, Math.abs(player.feet.x - tr.position.x) - tr.stock.halfLength), Math.abs(player.feet.z - tr.position.z), player.feet.y - PLATFORM_Y) / 14);
       if (l > loud) {
         loud = l; speed = v; dominantId = tr.id; dominantDistance = expressState.x * expressState.dir; dominantSpeed = expressState.speed;
         dominantX = tr.position.x; dominantZ = tr.position.z; dominantVx = expressState.dir * expressState.speed;
@@ -2586,26 +2698,26 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
     lap('sound');
     night.update(dt, time, player.feet.x, out);
     const up = here.area === 'hall' || here.area === 'escalator' || here.area === 'street' ? here.station : null;
-    // At a station with a hall at each end of its platform, the one nearest.
+    // At a station with a hall at each end of its platform, the one nearest (tram stops have no halls).
     const upHall = up === null ? null : world.hallNear(up, player.feet.x);
-    weather.update(dt, time, up === null ? null : { index: up, hall: upHall! }, out);
+    weather.update(dt, time, up !== null && upHall ? { index: up, hall: upHall } : null, out);
     // Out of a door in the open the street only shows through it, so from the escalators its houses never float in view.
-    world.showStreet(up !== null && (here.area !== 'escalator' || upHall!.exit.cut > 0) ? up : null, player.feet.x);
+    world.showStreet(up !== null && upHall && (here.area !== 'escalator' || upHall.exit.cut > 0) ? up : null, player.feet.x);
     world.underSight(player.feet);
     // Out in the open: the sky, daylight, a far horizon in the fog, and rain or snow. Up on a street too, and from its
     // hall the sky shows through the open top of the stairs.
-    const street = here.area === 'street' ? upHall!.exit.street : null;
+    const street = here.area === 'street' && upHall ? upHall.exit.street : null;
     const open = street ? world.streetOpen(here.station!, player.camera.position)
       : here.area === 'hall' || here.area === 'escalator' || here.area === 'service' ? 0 : world.outdoorAt(player.camera.position);
     audio.setReverb(reverbWetFor(here.area, open, riding !== null));
     // Up the side stairs from a hall under the tracks, the second flight climbs in an open cut.
-    const sideStairs = here.area === 'hall' && !!upHall!.exit.across && (upHall!.exit.both ? Math.abs(player.feet.z) : upHall!.exit.across * player.feet.z) > HALL_HALF_W + 0.5;
-    const skyAbove = here.area === 'hall' && (upHall!.exit.open > 0 || sideStairs);
+    const sideStairs = here.area === 'hall' && !!upHall?.exit.across && (upHall.exit.both ? Math.abs(player.feet.z) : upHall.exit.across * player.feet.z) > HALL_HALF_W + 0.5;
+    const skyAbove = here.area === 'hall' && !!upHall && (upHall.exit.open > 0 || sideStairs);
     // There, in a hall whose stairs open to the sky and in one with a door straight out (onto the street in the open,
     // or onto the square beside the tracks under a viaduct), the city and the sky show as they are outside, with no
     // dark houses far off: the fog and the view are the street's, while its rain and light stay outside. Within the
     // hall the fog never reaches either way.
-    const door = here.area === 'hall' && (!!upHall!.exit.across || (upHall!.exit.cut === 0 && !!upHall!.exit.street));
+    const door = here.area === 'hall' && !!upHall && (!!upHall.exit.across || (upHall.exit.cut === 0 && !!upHall.exit.street));
     const seen = skyAbove || door ? 1 : open;
     sky.update(player.camera.position, time, weather.state);
     setDaylight(sky.daylight);
@@ -2679,7 +2791,7 @@ export async function startGame(root: HTMLElement, options: GameOptions = {}): P
       // Only clocks the player could see get their second hand redrawn.
       for (const s of world.stations) if (Math.abs(s.cx - player.feet.x) < CLOCK_REACH) s.setTime(clock);
       const onLine = lineHere();
-      hud.setLine(net.lines[onLine].name, !!net.lines[onLine].overhead);
+      hud.setLine(net.lines[onLine].name, net.lines[onLine].mode ?? 'metro');
       hud.setClock(loopOffset ? `${formatClock(time)} · ${text.loop.badge}` : formatClock(time));
       const today = stockholm(time);
       const conditions = { busy: busyness(time), season: season(time), wet: weather.umbrellas(time) || warnings.wet, storm: warnings.wet, occasion: occasion(time), heat: summerHeat(today), tourists: summerTimetable(time), past: era.past };

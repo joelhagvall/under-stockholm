@@ -16,11 +16,12 @@ import {
   type Object3D,
 } from 'three';
 import { createCanvasSign, fitText, FONT, MONO, redraw, type CanvasSign } from './gfx/signs';
-import { detailTexture, doorLeafTexture } from './gfx/textures';
-import { CAB_DEPTH, CABIN_DESIGN as I, DOOR_HALF_W, DOOR_TOP, TRAIN_ROOF, type Stock } from './layout';
+import { detailTexture, doorLeafTexture, tramDoorLeafTexture } from './gfx/textures';
+import { CAB_DEPTH, CABIN_DESIGN as I, DOOR_HALF_W, DOOR_TOP, TRAM_GAUGE, TRAIN_ROOF, type Stock } from './layout';
 import { DOOR_PASSABLE } from './feel';
-import { C30_LAMP, c30LightRing, CAB_X, FLOOR, frontOf, hasDisplays, L, NOSE, seatBays, seatStyle, stockOf, trainModel, W, wallSegments, WIN_LO, DEST_CANVAS, X1_CARD, X1_LAMP, X1_NUMBER, X1_STRIPES, type Front, type SeatStyle, type TrainVariant } from './trainModel';
+import { C30_LAMP, c30LightRing, FLOOR, frontOf, hasDisplays, isTramVariant, NOSE, seatBays, seatStyle, stockCabX, stockOf, trainModel, wallSegments, WIN_LO, DEST_CANVAS, X1_CARD, X1_LAMP, X1_NUMBER, X1_STRIPES, type Front, type SeatStyle, type TrainVariant } from './trainModel';
 import { aimLamps, headlightBeam } from './headlights';
+import { A32_FRONT, A35_FRONT } from './tramFront';
 import { X60_DEST, X60_LAMP, X60_NUMBER } from './x60Front';
 import type { Physics, StaticCollider } from './physics';
 
@@ -48,6 +49,10 @@ diffuseColor.a = mix(diffuseColor.a, 0.82, glance);
   return material;
 }
 const glassMaterial = glassy(new MeshBasicMaterial({ color: 0x34495a, transparent: true, opacity: 0.32, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
+/** Darker smoked glass for Tvärbanan A35/A32 windows. */
+const tramGlassMaterial = glassy(new MeshBasicMaterial({ color: 0x16222c, transparent: true, opacity: 0.48, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
+/** Subtle translucent turquoise sun-visor film strip right under the A35 destination display. */
+const a35VisorMaterial = new MeshBasicMaterial({ color: 0x1fa79b, transparent: true, opacity: 0.15, depthWrite: false, side: DoubleSide, forceSinglePass: true });
 const headMaterial = new MeshBasicMaterial({ color: 0xfff6e0 });
 const tailMaterial = new MeshBasicMaterial({ color: 0xff2a1a });
 const ringHeadMaterial = new MeshBasicMaterial({ color: 0xf7fbff, side: DoubleSide });
@@ -64,21 +69,28 @@ const doorEdgeMaterial = new MeshBasicMaterial({ color: 0x727b82 });
 const retroDoorMaterial = new MeshLambertMaterial({ color: 0x4d8a5c });
 /** The X1's doors are the body's dark steel blue, with a window: the shared leaf, tinted. */
 const x1DoorMaterial = new MeshLambertMaterial({ map: doorLeafTexture(), color: 0xffdab3, transparent: true });
+/** Tvärbanan A35 full-glass dark doors and A32 white-skirt doors. */
+const a35DoorMaterial = new MeshLambertMaterial({ map: tramDoorLeafTexture('a35'), transparent: true });
+const a35InteriorDoorMaterial = new MeshBasicMaterial({ map: tramDoorLeafTexture('a35', true), transparent: true });
+const a32DoorMaterial = new MeshLambertMaterial({ map: tramDoorLeafTexture('a32'), transparent: true });
+const a32InteriorDoorMaterial = new MeshBasicMaterial({ map: tramDoorLeafTexture('a32', true), transparent: true });
 const tmpDoorMatrix = new Matrix4();
 
 /** Temporary objects for warming a cached train variant's shared geometries, door material and headlamp flares on the GPU. */
 export function trainWarmMeshes(variant: TrainVariant): Object3D[] {
   const model = trainModel(variant);
-  const doorSurface = variant === 'x1' ? x1DoorMaterial : variant === 'retro' || variant === 'retro30' ? retroDoorMaterial : doorMaterial;
+  const stock = stockOf(variant);
+  const doorSurface = variant === 'x1' ? x1DoorMaterial : variant === 'retro' || variant === 'retro30' ? retroDoorMaterial : variant === 'a35' || variant === 'a35s' ? a35DoorMaterial : variant === 'a32' ? a32DoorMaterial : doorMaterial;
+  const doorInside = variant === 'a35' || variant === 'a35s' ? a35InteriorDoorMaterial : variant === 'a32' ? a32InteriorDoorMaterial : interiorDoorMaterial;
   // Match `this.leaves`'s InstancedMesh so WebGL compiles the instanced door shader before the first era switch.
-  const leaves = new InstancedMesh(leafGeometry, [doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorSurface, interiorDoorMaterial], 1);
+  const leaves = new InstancedMesh(leafGeometry, [doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorSurface, doorInside], 1);
   leaves.setMatrixAt(0, tmpDoorMatrix.identity());
   const lamp = lampOf(frontOf(variant));
   const meshes: Object3D[] = [
     new Mesh(model.exterior, exteriorMaterial),
     new Mesh(model.glass, glassMaterial),
     leaves,
-    headlightBeam(L + NOSE, lamp.y, lamp.z),
+    headlightBeam(stock.halfLength + NOSE, lamp.y, lamp.z, false, stock.railY),
   ];
   model.interior.traverse((o) => {
     const m = o as Mesh;
@@ -98,8 +110,9 @@ export function setWindowFog(amount: number): void {
 }
 const tmpColor = new Color();
 
-/** Silverpilen gets private materials so it can flicker and fade on its own. */
+/** Silverpilen gets private materials so it can flicker and fade on its own; trams use darker smoked glass. */
 function variantMaterials(variant: TrainVariant) {
+  if (isTramVariant(variant)) return { exterior: exteriorMaterial, glass: tramGlassMaterial, door: doorMaterial };
   if (variant !== 'silver') return { exterior: exteriorMaterial, glass: glassMaterial, door: doorMaterial };
   return {
     exterior: new MeshLambertMaterial({ vertexColors: true, map: detailTexture(), side: DoubleSide, transparent: true }),
@@ -127,6 +140,29 @@ function drawDestination(sign: CanvasSign, text: string, card = false): void {
 }
 
 const displays = new Map<Stock['id'], BufferGeometry>();
+const visorGeometries = new Map<Stock['id'], BufferGeometry>();
+
+function a35VisorGeometry(stock: Stock): BufferGeometry {
+  const cached = visorGeometries.get(stock.id);
+  if (cached) return cached;
+  const halfL = stock.halfLength;
+  const hw = A35_FRONT.visorW / 2, hh = A35_FRONT.visorH / 2;
+  const tiltDx = Math.sin(A35_FRONT.destTilt) * hh;
+  const cy = TRAM_GAUGE.railY + A35_FRONT.visorY;
+  const geo = quadBatch(
+    ([-1, 1] as const).map((end) => {
+      const xLo = end * (halfL + A35_FRONT.visorDx + tiltDx);
+      const xHi = end * (halfL + A35_FRONT.visorDx - tiltDx);
+      const zl = end * hw, zr = -end * hw;
+      return (add: (x: number, y: number, z: number, u: number, v: number) => void) => {
+        add(xLo, cy - hh, zl, 0, 0); add(xLo, cy - hh, zr, 1, 0); add(xHi, cy + hh, zr, 1, 1);
+        add(xLo, cy - hh, zl, 0, 0); add(xHi, cy + hh, zr, 1, 1); add(xHi, cy + hh, zl, 0, 1);
+      };
+    }),
+  );
+  visorGeometries.set(stock.id, geo);
+  return geo;
+}
 
 /** Builds a merged BufferGeometry of textured quads (one draw call per sign material instead of 6 to 8). */
 function quadBatch(quads: Array<(add: (x: number, y: number, z: number, u: number, v: number) => void) => void>): BufferGeometry {
@@ -162,34 +198,62 @@ function zSignQuad(cx: number, y: number, z: number, w: number, h: number, facin
 }
 
 /** The most doors along one side of any stock, for the door leaves' instances. */
-const MOST_DOORS = Math.max(...(['c20', 'c30', 'x60', 'x1'] as const).map((v) => stockOf(v).doors.length));
+const MOST_DOORS = Math.max(...(['c20', 'c30', 'x60', 'x1', 'a35', 'a35s', 'a32'] as const).map((v) => stockOf(v).doors.length));
 /** What each of today's trains is in the time machine. */
 const PAST = { c20: 'retro', c30: 'retro30', x60: 'x1' } as const;
+
+/** Real SL A35 fleet numbers on Tvärbanan (451-465 and 474-493; 466-473 belong to Spårväg City). */
+const A35_NUMBERS = [
+  ...Array.from({ length: 15 }, (_, i) => 451 + i),
+  ...Array.from({ length: 20 }, (_, i) => 474 + i),
+];
 
 /** Where a front's lamps sit: either side at `z`, at height `y`. */
 function lampOf(front: Front): { y: number; z: number } {
   if (front === 'c30') return C30_LAMP;
   if (front === 'x60') return X60_LAMP;
   if (front === 'x1') return X1_LAMP;
+  if (front === 'a35') return { y: TRAM_GAUGE.railY + A35_FRONT.lampY, z: A35_FRONT.lampZ };
+  if (front === 'a32') return { y: TRAM_GAUGE.railY + A32_FRONT.lampY, z: A32_FRONT.lampZ };
   return { y: 1.73, z: 0.83 };
 }
 
 /** Merged sign geometries for a train: 3 draw calls per train instead of 22, owned and disposed with its signs. */
 function buildTrainSignGeometry(stock: Stock, front: Front): { dest: BufferGeometry; logo: BufferGeometry; info: BufferGeometry } {
+  const halfL = stock.halfLength;
+  const halfW = stock.halfWidth;
+  const railY = stock.railY;
   const destQuads: Array<(add: (x: number, y: number, z: number, u: number, v: number) => void) => void> = [];
   const logoQuads: Array<(add: (x: number, y: number, z: number, u: number, v: number) => void) => void> = [];
   const infoQuads: Array<(add: (x: number, y: number, z: number, u: number, v: number) => void) => void> = [];
   for (const end of [-1, 1] as const) {
-    const fx = end * (L + NOSE + 0.03);
+    const fx = end * (halfL + NOSE + 0.03);
     if (front === 'x1') {
       // A big destination card in the left windscreen as seen from ahead, against the glass so it reads clearly, and the
       // unit number under each headlamp.
-      destQuads.push(xSignQuad(end * (L + NOSE + 0.008), X1_CARD.y, end * X1_CARD.z, X1_CARD.width, X1_CARD.height, end));
+      destQuads.push(xSignQuad(end * (halfL + NOSE + 0.008), X1_CARD.y, end * X1_CARD.z, X1_CARD.width, X1_CARD.height, end));
       for (const z of [-1, 1]) logoQuads.push(xSignQuad(fx, X1_NUMBER.y, z * X1_NUMBER.z, X1_NUMBER.width, X1_NUMBER.height, end));
     } else if (front === 'x60') {
       // The destination inside the top of the windscreen, and the unit number either side of the coupler.
       destQuads.push(xSignQuad(end * X60_DEST.x, X60_DEST.y, 0, X60_DEST.width, 0.2, end));
       for (const z of [-1, 1]) logoQuads.push(xSignQuad(fx, X60_NUMBER.y, z * X60_NUMBER.z, 0.5, 0.19, end));
+    } else if (front === 'a35') {
+      // A35: amber destination high behind the raked windscreen (`30 Solna station`), white CAF + fleet number centered on bumper.
+      const dxTop = A35_FRONT.destDx + 0.04;
+      const hw = A35_FRONT.destW / 2, hh = A35_FRONT.destH / 2;
+      const tiltDx = Math.sin(A35_FRONT.destTilt) * hh;
+      const zl = end * hw, zr = -end * hw;
+      const cy = railY + A35_FRONT.destY;
+      const xLo = end * (halfL + dxTop + tiltDx), xHi = end * (halfL + dxTop - tiltDx);
+      destQuads.push((add) => {
+        add(xLo, cy - hh, zl, 0, 0); add(xLo, cy - hh, zr, 1, 0); add(xHi, cy + hh, zr, 1, 1);
+        add(xLo, cy - hh, zl, 0, 0); add(xHi, cy + hh, zr, 1, 1); add(xHi, cy + hh, zl, 0, 1);
+      });
+      logoQuads.push(xSignQuad(end * (halfL + A35_FRONT.numDx), railY + A35_FRONT.numY, 0, 0.56, 0.24, end));
+    } else if (front === 'a32') {
+      // A32: amber destination inside the rounded-corner black header under the blue roof arch, car number on black band.
+      destQuads.push(xSignQuad(end * (halfL + A32_FRONT.destDx + 0.075), railY + A32_FRONT.destY, 0, A32_FRONT.destW, A32_FRONT.destH, end));
+      logoQuads.push(xSignQuad(end * (halfL + A32_FRONT.numDx), railY + A32_FRONT.numY, -end * A32_FRONT.numZ, 0.44, 0.18, end));
     } else if (front === 'c30') {
       destQuads.push(xSignQuad(fx, 3.08, 0, 1.5, 0.24, end));
       logoQuads.push(xSignQuad(fx, 1.2, -end * C30_LAMP.z, 0.56, 0.21, end));
@@ -200,14 +264,22 @@ function buildTrainSignGeometry(stock: Stock, front: Front): { dest: BufferGeome
   }
   for (const cx of stock.units) {
     for (const side of [-1, 1] as const) {
+      if (front === 'a35' || front === 'a32') {
+        // Small side car number beside the cab door, and orange side destination inside the top of a side window.
+        const cabEdge = front === 'a32' ? 13.7 : 14.3;
+        logoQuads.push(zSignQuad(cx + cabEdge, railY + 0.84, side * (halfW + 0.02), 0.38, 0.15, side));
+        logoQuads.push(zSignQuad(cx - cabEdge, railY + 0.84, side * (halfW + 0.02), 0.38, 0.15, side));
+        destQuads.push(zSignQuad(cx + 3.6, railY + 2.38, side * (halfW + 0.02), 1.32, 0.20, side));
+        continue;
+      }
       // The X1's number goes under its broad white line, where white paint still reads.
       const numberY = front === 'x1' ? X1_STRIPES.low[0] - 0.2 : 1.68;
-      logoQuads.push(zSignQuad(cx + 8.8, numberY, side * (W + 0.025), 0.65, 0.24, side));
+      logoQuads.push(zSignQuad(cx + 8.8, numberY, side * (halfW + 0.025), 0.65, 0.24, side));
       // On the X60 the side destination sits inside the top of a window pane, clear of the blue cantrail band; on the X1
       // a destination card rests in the bottom of the first full side pane past the gangway.
-      if (front === 'x60') destQuads.push(zSignQuad(cx + 1.96, 2.81, side * (W + 0.025), 1.35, 0.2, side));
-      else if (front === 'x1') destQuads.push(zSignQuad(cx + 1.785, WIN_LO + 0.16, side * (W - 0.015), 0.9, 0.15, side));
-      else destQuads.push(zSignQuad(cx + 2.6, 3.2, side * (W + 0.025), 1.55, 0.24, side));
+      if (front === 'x60') destQuads.push(zSignQuad(cx + 1.96, 2.81, side * (halfW + 0.025), 1.35, 0.2, side));
+      else if (front === 'x1') destQuads.push(zSignQuad(cx + 1.785, WIN_LO + 0.16, side * (halfW - 0.015), 0.9, 0.15, side));
+      else destQuads.push(zSignQuad(cx + 2.6, 3.2, side * (halfW + 0.025), 1.55, 0.24, side));
     }
     // The X1 had no hanging blue info signs inside (and its `units` lie right inside the gangway header).
     if (front !== 'x1') for (const f of [-1, 1] as const) {
@@ -221,6 +293,7 @@ function buildTrainSignGeometry(stock: Stock, front: Front): { dest: BufferGeome
 function displayGeometry(stock: Stock): BufferGeometry {
   const built = displays.get(stock.id);
   if (built) return built;
+  const cabX = stockCabX(stock);
   const w = I.displayWidth / 2, h = I.displayHeight / 2;
   const position: number[] = [];
   const uv: number[] = [];
@@ -237,8 +310,8 @@ function displayGeometry(stock: Stock): BufferGeometry {
     add(gx - 0.31, I.displayY, -1);
     add(gx + 0.31, I.displayY, 1);
   }
-  add(-CAB_X + 0.012, I.cabDisplayY, 1);
-  add(CAB_X - 0.012, I.cabDisplayY, -1);
+  add(-cabX + 0.012, I.cabDisplayY, 1);
+  add(cabX - 0.012, I.cabDisplayY, -1);
   // Over the closed cab doors where two units are coupled.
   for (const gx of stock.couplings) for (const end of [-1, 1] as const) add(gx + end * (CAB_DEPTH + 0.012), I.cabDisplayY, end);
   const geometry = new BufferGeometry();
@@ -324,30 +397,39 @@ export class Train {
       this.fadeMaterials.push(mats.exterior, mats.door, ...this.interiorColors.map((entry) => entry.material));
     }
 
-    const doorSurface = variant === 'x1' ? x1DoorMaterial : variant === 'retro' || variant === 'retro30' ? retroDoorMaterial : mats.door;
-    this.leaves = new InstancedMesh(leafGeometry, [doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorSurface, interiorDoorMaterial], MOST_DOORS * 4);
+    const doorSurface = variant === 'x1' ? x1DoorMaterial : variant === 'retro' || variant === 'retro30' ? retroDoorMaterial : variant === 'a35' || variant === 'a35s' ? a35DoorMaterial : variant === 'a32' ? a32DoorMaterial : mats.door;
+    const doorInside = variant === 'a35' || variant === 'a35s' ? a35InteriorDoorMaterial : variant === 'a32' ? a32InteriorDoorMaterial : interiorDoorMaterial;
+    this.leaves = new InstancedMesh(leafGeometry, [doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorEdgeMaterial, doorSurface, doorInside], MOST_DOORS * 4);
     this.leaves.count = this.stock.doors.length * 4;
-    this.doorLook = mats.door;
+    this.doorLook = doorSurface;
     this.group.add(this.leaves);
+    const halfL = this.stock.halfLength;
     const lamp = lampOf(frontOf(variant));
     for (const end of [-1, 1]) {
-      const beam = headlightBeam(L + NOSE, lamp.y, lamp.z);
+      const beam = headlightBeam(halfL + NOSE, lamp.y, lamp.z, false, this.stock.railY);
       beam.scale.x = end;
       beam.visible = false;
       this.beams.push(beam);
       this.group.add(beam);
-      const tail = headlightBeam(L + NOSE, lamp.y, lamp.z, true);
+      const tail = headlightBeam(halfL + NOSE, lamp.y, lamp.z, true, this.stock.railY);
       tail.scale.x = end;
       tail.visible = false;
       this.tails.push(tail);
       this.group.add(tail);
     }
 
+    // Translucent turquoise sun-visor strip directly under the A35 destination display (on outer noses).
+    if (variant === 'a35' || variant === 'a35s') {
+      const visorMesh = new Mesh(a35VisorGeometry(this.stock), a35VisorMaterial);
+      visorMesh.renderOrder = 1;
+      this.group.add(visorMesh);
+    }
+
     for (const end of [-1, 1] as const) {
       const g = new Group();
       for (const z of [-1, 1]) {
         const m = new Mesh(roundLamp, headMaterial);
-        m.position.set(end * (L + NOSE + 0.04), 1.73, z);
+        m.position.set(end * (halfL + NOSE + 0.04), lamp.y, z);
         g.add(m);
       }
       if (this.stock.id === 'c30') {
@@ -355,12 +437,22 @@ export class Train {
         ring.userData.ring = true;
         g.add(ring);
       }
-      // The X60's lamp top centre over its windscreen, or the X1's two marker lamps over its pair, lit only ahead.
-      if (variant === 'x60' || variant === 'x1') {
-        for (let k = 0; k < 2; k++) {
+      // The X60's lamp top centre over its windscreen, X1's two marker lamps, or A35's central forehead lamp.
+      if (variant === 'x60' || variant === 'x1' || variant === 'a35' || variant === 'a35s') {
+        const count = variant === 'a35' || variant === 'a35s' ? 1 : 2;
+        for (let k = 0; k < count; k++) {
           const top = new Mesh(roundLamp, headMaterial);
           top.userData.top = true;
           g.add(top);
+        }
+      }
+      // A35 upper corner lamps flanking the destination display: dark ahead, red behind.
+      if (variant === 'a35' || variant === 'a35s') {
+        for (const z of [-1, 1]) {
+          const upper = new Mesh(roundLamp, tailMaterial);
+          upper.userData.rearOnly = true;
+          upper.position.set(end * (halfL + A35_FRONT.upperLampDx + 0.02), TRAM_GAUGE.railY + A35_FRONT.upperLampY, z * A35_FRONT.upperLampZ);
+          g.add(upper);
         }
       }
       this.heads.push(g);
@@ -421,24 +513,28 @@ export class Train {
   private ensureColliders(): void {
     if (this.collidersBuilt) return;
     this.collidersBuilt = true;
+    const halfL = this.stock.halfLength;
+    const halfW = this.stock.halfWidth;
+    const cabX = stockCabX(this.stock);
+    const screenEdge = halfW < 1.4 ? 0.66 : 0.74;
     const add = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => this.addCollider(x0, x1, y0, y1, z0, z1);
     // The floor reaches out over the platform gap so feet never catch in it.
-    add(-L, L, 0.4, FLOOR, -W - 0.12, W + 0.12);
-    add(-L, L, TRAIN_ROOF - 0.1, TRAIN_ROOF + 0.2, -W, W);
-    for (const end of [-1, 1]) add(end > 0 ? CAB_X : -L, end > 0 ? L : -CAB_X, FLOOR, TRAIN_ROOF, -W, W);
+    add(-halfL, halfL, 0.4, FLOOR, -halfW - 0.14, halfW + 0.14);
+    add(-halfL, halfL, TRAIN_ROOF - 0.1, TRAIN_ROOF + 0.2, -halfW, halfW);
+    for (const end of [-1, 1]) add(end > 0 ? cabX : -halfL, end > 0 ? halfL : -cabX, FLOOR, TRAIN_ROOF, -halfW, halfW);
     // Two cabs back to back where the units are coupled: no way through.
-    for (const gx of this.stock.couplings) add(gx - CAB_DEPTH, gx + CAB_DEPTH, FLOOR, TRAIN_ROOF, -W, W);
+    for (const gx of this.stock.couplings) add(gx - CAB_DEPTH, gx + CAB_DEPTH, FLOOR, TRAIN_ROOF, -halfW, halfW);
     for (const side of [-1, 1] as const) {
-      const z0 = side > 0 ? W - 0.1 : -W;
-      const z1 = side > 0 ? W : -W + 0.1;
+      const z0 = side > 0 ? halfW - 0.1 : -halfW;
+      const z1 = side > 0 ? halfW : -halfW + 0.1;
       for (const [a, b] of wallSegments(this.stock)) add(a, b, FLOOR, TRAIN_ROOF, z0, z1);
       for (const d of this.stock.doors) {
         const collider = add(d - DOOR_HALF_W, d + DOOR_HALF_W, FLOOR, TRAIN_ROOF, z0, z1);
         this.doorColliders.push({ collider, side });
         // Glass draught screens beside the doors.
         for (const e of [-1, 1]) {
-          const za = Math.min(side * 0.74, side * (W - 0.1));
-          const zb = Math.max(side * 0.74, side * (W - 0.1));
+          const za = Math.min(side * screenEdge, side * (halfW - 0.1));
+          const zb = Math.max(side * screenEdge, side * (halfW - 0.1));
           add(Math.min(d + e * 0.72, d + e * 0.8), Math.max(d + e * 0.72, d + e * 0.8), FLOOR, 2.85, za, zb);
         }
       }
@@ -459,7 +555,8 @@ export class Train {
       this.physics.remove(collider);
       this.colliders.splice(this.colliders.findIndex((c) => c.collider === collider), 1);
     }
-    this.seatColliders = seatBays(this.seating).map(({ a, b, side, z }) => this.addCollider(a, b, FLOOR, FLOOR + 0.46, Math.min(side * z, side * W), Math.max(side * z, side * W)));
+    const halfW = this.stock.halfWidth;
+    this.seatColliders = seatBays(this.seating).map(({ a, b, side, z }) => this.addCollider(a, b, FLOOR, FLOOR + 0.46, Math.min(side * z, side * halfW), Math.max(side * z, side * halfW)));
   }
 
   /** How the train is furnished, which changes with its stock. */
@@ -480,7 +577,7 @@ export class Train {
    * green trains, and on the commuter lines the X1.
    */
   setLook(era: 'c20' | 'retro'): void {
-    if (this.variant === 'silver') return;
+    if (this.variant === 'silver' || isTramVariant(this.variant)) return;
     const past = era === 'retro';
     const today = this.variant === 'x60' || this.variant === 'x1' ? 'x60' : this.variant === 'c30' || this.variant === 'retro30' ? 'c30' : 'c20';
     const variant: TrainVariant = past ? PAST[today] : today;
@@ -670,12 +767,13 @@ export class Train {
     const m = tmpDoorMatrix;
     let i = 0;
     const leafW = DOOR_HALF_W;
+    const halfW = this.stock.halfWidth;
     for (const s of [-1, 1] as const) {
       const open = s === side ? o : 0;
       for (const d of this.stock.doors) {
         for (const half of [-1, 1]) {
           const x = d + half * (leafW / 2 + open * leafW * 0.95);
-          m.makeRotationY(s > 0 ? 0 : Math.PI).setPosition(x, (FLOOR + DOOR_TOP) / 2, s * (W + 0.02));
+          m.makeRotationY(s > 0 ? 0 : Math.PI).setPosition(x, (FLOOR + DOOR_TOP) / 2, s * (halfW + 0.02));
           this.leaves.setMatrixAt(i++, m);
         }
       }
@@ -709,15 +807,26 @@ export class Train {
     const front = this.front;
     redraw(this.logoSign, (ctx, w, h) => {
       ctx.clearRect(0, 0, w, h);
-      // The C30's and the X60's bodies are pale and their numbers in dark paint; the C30's run from 2301.
-      ctx.fillStyle = front === 'round' || front === 'x1' ? '#ffffff' : '#2b2f35';
-      // Bold digits so the small X1 numbers under the headlamps read clearly from the platform.
-      ctx.font = `700 ${front === 'x1' ? 84 : 40}px ${FONT}`;
+      // The C30's and the X60's bodies are pale and their numbers in dark paint; trams & blue/dark fronts use white.
+      ctx.fillStyle = front === 'round' || front === 'x1' || front === 'a35' || front === 'a32' ? '#ffffff' : '#2b2f35';
+      // Bold digits so the small X1 and tram numbers read clearly from the platform.
+      ctx.font = `700 ${front === 'x1' ? 84 : front === 'a35' || front === 'a32' ? 62 : 40}px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      // The commuter trains' X60 and X60B units run from 6001 to 6129, the X1's from 3001 to 3104.
-      const number = front === 'x60' ? 6001 + (this.id % 129) : front === 'x1' ? 3001 + (this.id % 104) : front === 'c30' ? 2301 + (this.id % 116) : 2100 + this.id;
-      ctx.fillText(`${number}`, w / 2, h / 2 + 3);
+      // Fleet numbers: X60 6001-6129, X1 3001-3104, C30 2301-2416, A35 451-465/474-493, A32 401-437, C20 2100+.
+      const number = front === 'a35'
+        ? A35_NUMBERS[this.id % A35_NUMBERS.length]
+        : front === 'a32'
+          ? 401 + (this.id % 37)
+          : front === 'x60' ? 6001 + (this.id % 129) : front === 'x1' ? 3001 + (this.id % 104) : front === 'c30' ? 2301 + (this.id % 116) : 2100 + this.id;
+      if (front === 'a35') {
+        ctx.font = `700 26px ${FONT}`;
+        ctx.fillText('CAF', w / 2, h * 0.25);
+        ctx.font = `700 54px ${FONT}`;
+        ctx.fillText(`${number}`, w / 2, h * 0.72);
+      } else {
+        ctx.fillText(front === 'a32' ? `${number} A` : `${number}`, w / 2, h / 2 + 3);
+      }
     });
   }
 
@@ -734,13 +843,17 @@ export class Train {
       let top = 0;
       for (const child of g.children as Mesh[]) {
         if (child.userData.ring) { child.visible = c30Front; continue; }
+        if (child.userData.rearOnly) { continue; }
         if (child.userData.top) {
           const k = top++;
-          child.userData.shown = front === 'x1' || (front === 'x60' && k === 0);
+          child.userData.shown = front === 'x1' || (front === 'x60' && k === 0) || (front === 'a35' && k === 0);
           if (front === 'x60') {
             // Tilted to lie flush on the curved brow.
             child.position.set(end * X60_LAMP.topX, X60_LAMP.topY, 0);
             child.rotation.z = end * X60_LAMP.topTilt;
+          } else if (front === 'a35') {
+            child.position.set(end * (this.stock.halfLength + A35_FRONT.topLampDx + 0.02), TRAM_GAUGE.railY + A35_FRONT.topLampY, 0);
+            child.rotation.z = 0;
           } else {
             child.position.set(end * X1_LAMP.markerX, X1_LAMP.markerY, (k ? 1 : -1) * X1_LAMP.markerZ);
             child.rotation.z = 0;
@@ -748,6 +861,8 @@ export class Train {
           continue;
         }
         child.geometry = c30Front ? stripLamp : roundLamp;
+        const lampDx = front === 'a35' ? A35_FRONT.lampDx + 0.02 : front === 'a32' ? A32_FRONT.lampDx + 0.015 : NOSE + 0.04;
+        child.position.x = end * (this.stock.halfLength + lampDx);
         child.position.y = lamp.y;
         child.position.z = Math.sign(child.position.z) * lamp.z;
       }
@@ -772,8 +887,10 @@ export class Train {
   private lightHeads(): void {
     const dir = this.headDir;
     const light = (g: Group, ahead: boolean) => g.children.forEach((c) => {
-      // The X60's top lamp and the X1's marker lamps are headlamps only, dark at the rear.
+      // The X60's/A35's top lamp and the X1's marker lamps are headlamps only, dark at the rear.
       if (c.userData.top) { c.visible = ahead && c.userData.shown === true; return; }
+      // A35 upper corner lamps glow red at the rear only.
+      if (c.userData.rearOnly) { c.visible = !ahead; return; }
       (c as Mesh).material = c.userData.ring ? (ahead ? ringHeadMaterial : ringTailMaterial) : ahead ? headMaterial : tailMaterial;
     });
     light(this.heads[1], dir > 0);
@@ -819,12 +936,12 @@ export class Train {
   /** Is a point (feet position) inside the passenger cabin, using the given train position? */
   containsFeet(p: Vector3, at: Vector3 = this.position): boolean {
     const y = p.y - at.y;
-    return Math.abs(p.x - at.x) < L - 0.1 && Math.abs(p.z - at.z) < W + 0.05 && y > FLOOR - 0.3 && y < TRAIN_ROOF;
+    return Math.abs(p.x - at.x) < this.stock.halfLength - 0.1 && Math.abs(p.z - at.z) < this.stock.halfWidth + 0.05 && y > FLOOR - 0.3 && y < TRAIN_ROOF;
   }
 
   /** Does the train body overlap someone standing on the track at `p` (feet)? */
   hits(p: Vector3): boolean {
     const y = p.y - this.position.y;
-    return Math.abs(p.x - this.position.x) < L + NOSE + 0.3 && Math.abs(p.z - this.position.z) < W + 0.35 && y < FLOOR - 0.2 && y > -2;
+    return Math.abs(p.x - this.position.x) < this.stock.halfLength + NOSE + 0.3 && Math.abs(p.z - this.position.z) < this.stock.halfWidth + 0.35 && y < FLOOR - 0.2 && y > -2;
   }
 }

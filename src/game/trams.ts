@@ -62,12 +62,26 @@ export function tramProgress(t: number, stop: number, end: number): number | nul
   return null;
 }
 
+/** Optional live source from Tvärbanan's real Gullmarsplan services (`boot.ts`). */
+export interface LiveTramTrack {
+  /** Signed offset in metres from Gullmarsplan tram stop center along track direction, or null if no tram is within view. */
+  dx: number;
+  kind: TramKind;
+}
+
 export class Trams {
   private readonly runs: Run[] = [];
   private readonly looks: Record<TramKind, { body: BufferGeometry; display: BufferGeometry }> | null = null;
+  private live: ((track: 0 | 1) => LiveTramTrack | null) | null = null;
 
   /** @param sign makes a display's canvas (the tests' has none to draw on) */
-  constructor(scene: Scene, stops: ReadonlyArray<{ cx: number; tram: TramStopDef }>, sign: (w: number, h: number) => CanvasSign = createCanvasSign) {
+  constructor(
+    scene: Scene,
+    stops: ReadonlyArray<{ cx: number; tram: TramStopDef }>,
+    sign: (w: number, h: number) => CanvasSign = createCanvasSign,
+    live?: (track: 0 | 1) => LiveTramTrack | null,
+  ) {
+    this.live = live ?? null;
     if (!stops.length) return;
     const look = (kind: TramKind) => ({ body: tramGeometry(kind), display: tramDisplayGeometry(kind) });
     const looks = (this.looks = { a35: look('a35'), a32: look('a32') });
@@ -92,18 +106,38 @@ export class Trams {
   /** @param x the player's place along the line */
   update(time: number, x: number, past: boolean): void {
     const running = !past && serviceOpen(time);
-    for (const run of this.runs) {
-      const q = running && Math.abs(x - run.cx) < NEAR ? tramProgress(time - run.offset, run.reverse ? run.path.length - run.path.stop : run.path.stop, run.path.length) : null;
-      run.mesh.visible = q !== null;
-      if (q === null) continue;
-      // Each trip may be the other kind of tram: the second run starts a trip on in the cycle so they differ.
-      const trip = Math.floor((time - run.offset) / TRAM_TIMES.cycle) + (run.reverse ? 1 : 0);
-      if (trip !== run.trip && this.looks) {
-        run.trip = trip;
-        run.mesh.geometry = this.looks[tramKind(trip)].body;
-        run.display.geometry = this.looks[tramKind(trip)].display;
+    for (let i = 0; i < this.runs.length; i++) {
+      const run = this.runs[i];
+      const track: 0 | 1 = run.reverse ? 1 : 0;
+      const near = running && Math.abs(x - run.cx) < NEAR;
+      let d: number | null = null;
+      let kind: TramKind | null = null;
+      if (near && this.live) {
+        const liveHit = this.live(track);
+        if (liveHit) {
+          const pos = run.path.stop + liveHit.dx;
+          if (pos >= 0 && pos <= run.path.length) {
+            d = pos;
+            kind = liveHit.kind;
+          }
+        }
+      } else if (near) {
+        const q = tramProgress(time - run.offset, run.reverse ? run.path.length - run.path.stop : run.path.stop, run.path.length);
+        if (q !== null) {
+          d = run.reverse ? run.path.length - q : q;
+          const trip = Math.floor((time - run.offset) / TRAM_TIMES.cycle) + (run.reverse ? 1 : 0);
+          kind = tramKind(trip);
+        }
       }
-      const d = run.reverse ? run.path.length - q : q;
+      run.mesh.visible = d !== null;
+      if (d === null) continue;
+      if (kind && this.looks) {
+        const target = this.looks[kind];
+        if (run.mesh.geometry !== target.body) {
+          run.mesh.geometry = target.body;
+          run.display.geometry = target.display;
+        }
+      }
       const pose = run.path.at(Math.max(0, Math.min(run.path.length, d)));
       run.mesh.position.set(pose.x, 0, pose.z);
       run.mesh.rotation.y = pose.yaw + (run.reverse ? Math.PI : 0);

@@ -750,7 +750,7 @@
     "cancel": "Cancel the trip",
     "same": "Pick two different stations.",
     "none": "No train runs between them.",
-    "lines": { "blue": "the blue line", "red": "the red line", "green": "the green line", "commuter": "the commuter train", "gnesta": "the commuter train" },
+    "lines": { "blue": "the blue line", "red": "the red line", "green": "the green line", "commuter": "the commuter train", "gnesta": "the commuter train", "tram": "Tvärbanan" },
     "or": "or",
     "station": "1 station",
     "stations": "{n} stations",

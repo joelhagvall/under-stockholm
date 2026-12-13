@@ -11,7 +11,7 @@ export type Lang = 'sv' | 'en';
 export interface FaqItem { q: string; a: string }
 export interface GeneratedFile { type: string; body: () => string }
 
-type LineId = 'blue' | 'red' | 'green' | 'commuter' | 'gnesta';
+type LineId = 'blue' | 'red' | 'green' | 'commuter' | 'gnesta' | 'tram';
 type L<T = string> = Record<Lang, T>;
 
 /** Verified authoritative entity URIs for Schema.org Knowledge Graph grounding. */
@@ -28,6 +28,9 @@ export const WIKIDATA = {
   c20: 'https://www.wikidata.org/wiki/Q1045156',
   c30: 'https://www.wikidata.org/wiki/Q98382436',
   x60: 'https://www.wikidata.org/wiki/Q432773',
+  tvarbanan: 'https://www.wikidata.org/wiki/Q1760190',
+  line30: 'https://www.wikidata.org/wiki/Q119890957',
+  line31: 'https://www.wikidata.org/wiki/Q119891049',
 } as const;
 
 export const SITE_META = {
@@ -48,7 +51,7 @@ export const SITE_META = {
 export const FAQ: Record<Lang, readonly FaqItem[]> = {
   sv: [
     { q: 'Är Under Stockholm gratis och kräver det något konto?', a: 'Ja. Spelet är helt gratis, kräver varken konto eller installation och körs direkt i webbläsaren på dator, mobil och surfplatta. Du kan lägga sidan på hemskärmen för helskärmsläge.' },
-    { q: 'Vilka linjer och stationer finns i Under Stockholm?', a: 'Hela Stockholms tunnelbana finns med: blå linjen (10, 11), röda linjen (13, 14) och gröna linjen (17, 18, 19). Det omfattar alla 100 ordinarie SL-stationer samt spökstationen Kymlinge som aldrig öppnade. Dessutom finns pendeltåget med alla 54 stationer på linje 40, 41, 43 och 48, från Uppsala, Märsta och Bålsta till Södertälje, Gnesta och Nynäshamn.' },
+    { q: 'Vilka linjer och stationer finns i Under Stockholm?', a: 'Hela Stockholms tunnelbana finns med: blå linjen (10, 11), röda linjen (13, 14) och gröna linjen (17, 18, 19). Det omfattar alla 100 ordinarie SL-stationer samt spökstationen Kymlinge som aldrig öppnade. Dessutom finns pendeltåget med alla 54 stationer på linje 40, 41, 43 och 48, från Uppsala, Märsta och Bålsta till Södertälje, Gnesta och Nynäshamn. Tvärbanan finns också med: 28 hållplatser på linje 30 och 31, från Sickla till Solna station och Bromma flygplats.' },
     { q: 'Följer tågen i spelet SL:s riktiga tunnelbana i realtid?', a: 'Ja. På tunnelbanans tre linjer och pendeltåget drivs tågen av SL:s verkliga avgångar via Trafiklabs öppna GTFS Regional-data. Om flödet saknas för en linje tar spelets egen gemensamma tidtabell över automatiskt. Spelet är ett oberoende projekt och inte kopplat till SL.' },
     { q: 'Kan man köra tunnelbanetåg själv i spelet?', a: 'Ja. Tryck K eller välj förarläge i pausmenyn för att kliva in i förarhytten på ett övningståg (C20) med körkontroll, ATC-bromskurva, dörrstyrning och poäng för hur exakt du stannar vid stopptavlan.' },
     { q: 'Finns Silverpilen och spökstationen Kymlinge med?', a: 'Ja. Silverpilen rullar förbi en gång i timmen mot den oöppnade stationen Kymlinge mellan Hallonbergen och Kista. Där finns även ledtrådar om tåget och en spökvandring med nattvakten från 1977.' },
@@ -56,7 +59,7 @@ export const FAQ: Record<Lang, readonly FaqItem[]> = {
   ],
   en: [
     { q: 'Is Under Stockholm free and does it require an account?', a: 'Yes. The game is completely free, needs no account or download, and runs directly in the browser on desktop, mobile and tablet. You can add it to your home screen to launch full screen.' },
-    { q: 'Which Stockholm metro lines and stations are included?', a: 'The entire Stockholm metro network is included: the blue line (10, 11), red line (13, 14) and green line (17, 18, 19). That covers all 100 active SL stations plus Kymlinge, the ghost station that never opened. The commuter trains are in too: all 54 stations on routes 40, 41, 43 and 48, from Uppsala, Märsta and Bålsta to Södertälje, Gnesta and Nynäshamn.' },
+    { q: 'Which Stockholm metro lines and stations are included?', a: 'The entire Stockholm metro network is included: the blue line (10, 11), red line (13, 14) and green line (17, 18, 19). That covers all 100 active SL stations plus Kymlinge, the ghost station that never opened. The commuter trains are in too: all 54 stations on routes 40, 41, 43 and 48, from Uppsala, Märsta and Bålsta to Södertälje, Gnesta and Nynäshamn. Tvärbanan, the light rail, is in too: 28 stops on lines 30 and 31, from Sickla to Solna station and Bromma airport.' },
     { q: 'Do the trains follow SL’s real-time Stockholm metro?', a: 'Yes. Across the three metro lines and the commuter trains, trains follow live Stockholm departures from Trafiklab’s open GTFS Regional feed. Whenever live data is unavailable for a line, the game’s shared timetable takes over automatically. This is an independent project not affiliated with SL.' },
     { q: 'Can you drive a Stockholm metro train in the game?', a: 'Yes. Press K or choose driver mode from the pause menu to drive a practice C20 train from the cab with a master controller, ATC braking curve, door controls and a score for stopping at each platform’s stop board.' },
     { q: 'Are Silverpilen and the Kymlinge ghost station in the game?', a: 'Yes. Silverpilen, the silver ghost train, runs once an hour toward the unopened station Kymlinge between Hallonbergen and Kista. You can also uncover clues about the train and walk the 1977 night watchman’s round at Kymlinge.' },
@@ -146,8 +149,8 @@ const escapeHtml = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&l
 const escapeXml = (s: string) => escapeHtml(s).replaceAll("'", '&apos;');
 const formatNum = (n: number, lang: Lang) => n.toLocaleString(lang === 'sv' ? 'sv-SE' : 'en-US').replace(/\u00a0/g, ' ');
 const LINE_NAME: Record<Lang, Record<LineId, string>> = {
-  sv: { blue: 'Blå linjen', red: 'Röda linjen', green: 'Gröna linjen', commuter: 'Pendeltåg', gnesta: 'Pendeltåg' },
-  en: { blue: 'Blue line', red: 'Red line', green: 'Green line', commuter: 'Commuter trains', gnesta: 'Commuter trains' },
+  sv: { blue: 'Blå linjen', red: 'Röda linjen', green: 'Gröna linjen', commuter: 'Pendeltåg', gnesta: 'Pendeltåg', tram: 'Tvärbanan' },
+  en: { blue: 'Blue line', red: 'Red line', green: 'Green line', commuter: 'Commuter trains', gnesta: 'Commuter trains', tram: 'Tvärbanan' },
 };
 
 let cachedCatalog: NetworkCatalog | null = null;
@@ -157,7 +160,21 @@ export function stationCatalog(): NetworkCatalog {
   return cachedCatalog;
 }
 
+export const TRAM_FAQ: Record<Lang, readonly FaqItem[]> = {
+  sv: [
+    { q: 'Vilka hållplatser på Tvärbanan finns med?', a: 'Alla 28 på linje 30 (Sickla till Solna station) och linje 31 (Alviks strand till Bromma flygplats). Grenen mot Kista och Helenelund byggs fortfarande och är inte med.' },
+    { q: 'Hur byter man mellan tunnelbanan och Tvärbanan?', a: 'Gå ut genom spärrarna och följ skylten med spårvagnen. Gångvägar finns i Gullmarsplan, Globen, Liljeholmen, Alvik, Sundbybergs centrum och Solna centrum, och från pendeltåget i Årstaberg, Sundbyberg och Solna.' },
+    { q: 'Kan man köra spårvagnen själv?', a: 'Ja, med K. Den bromsar hårdare än tunnelbanan, plattformarna är korta och på gatan är högsta farten 30 km/h.' },
+  ],
+  en: [
+    { q: 'Which Tvärbanan stops are included?', a: 'All 28 active stops on line 30 (Sickla to Solna station) and line 31 (Alviks strand to Bromma flygplats). The Kista and Helenelund extension is still under construction and not included.' },
+    { q: 'How do you transfer between the metro and Tvärbanan?', a: 'Exit through the ticket gates and follow the tram sign. Direct walkways connect the metro at Gullmarsplan, Globen, Liljeholmen, Alvik, Sundbybergs centrum and Solna centrum, and commuter trains at Årstaberg, Sundbyberg and Solna.' },
+    { q: 'Can you drive the tram yourself?', a: 'Yes, press K while on Tvärbanan. It brakes harder than the metro, the platforms are shorter and street-running stretches are limited to 30 km/h.' },
+  ],
+};
+
 function envLabel(s: StationSummary, lang: Lang): string {
+  if (isTram(s.lineId)) return lang === 'sv' ? 'Spårvagnshållplats' : 'Tram stop';
   if (s.city) return lang === 'sv' ? 'Utomhus vid vattnet' : 'Open air by the water';
   if (s.open) return lang === 'sv' ? 'Utomhusstation' : 'Open-air station';
   if (s.architecture === 'tiles') return lang === 'sv' ? 'Kaklad underjordsstation' : 'Tiled underground station';
@@ -165,6 +182,7 @@ function envLabel(s: StationSummary, lang: Lang): string {
 }
 
 const isRail = (id: LineId) => id === 'commuter' || id === 'gnesta';
+const isTram = (id: LineId) => id === 'tram';
 
 /** Shared Organization / Person / WebSite JSON-LD graph nodes. */
 function baseGraph(base: string) {
@@ -176,7 +194,7 @@ function baseGraph(base: string) {
 }
 
 const SHARED_CSS = `
-      :root { --bg: #050608; --ink: #eef2f8; --muted: #a9b4c4; --rule: rgba(255, 255, 255, 0.14); --blue: #1c63c4; --red: #d7263d; --green: #2e8b57; --commuter: #f266a6; --amber: #ffb444; --font: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color-scheme: dark; }
+      :root { --bg: #050608; --ink: #eef2f8; --muted: #a9b4c4; --rule: rgba(255, 255, 255, 0.14); --blue: #1c63c4; --red: #d7263d; --green: #2e8b57; --commuter: #f266a6; --tram: #e08100; --amber: #ffb444; --font: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color-scheme: dark; }
       *, *::before, *::after { box-sizing: border-box; }
       html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); line-height: 1.6; -webkit-font-smoothing: antialiased; }
       a { color: var(--ink); text-underline-offset: 3px; text-decoration-color: rgba(238, 242, 248, 0.4); }
@@ -204,6 +222,7 @@ const SHARED_CSS = `
       .line-red h2 { border-left-color: var(--red); }
       .line-green h2 { border-left-color: var(--green); }
       .line-commuter h2, .line-gnesta h2, .accent-commuter h2 { border-left-color: var(--commuter); }
+      .line-tram h2, .accent-tram h2 { border-left-color: var(--tram); }
       .line-ghost h2 { border-left-color: var(--muted); }
       .line-count { font-weight: 400; color: var(--muted); font-size: 0.95rem; }
       .line-routes { margin: 0 0 16px; color: var(--muted); font-size: 0.94rem; }
@@ -317,7 +336,7 @@ ${mainHtml}
 interface GuideSection {
   id: string;
   heading: string;
-  accent?: 'commuter';
+  accent?: 'commuter' | 'tram';
   paragraphs?: string[];
   bullets?: Array<{ lead?: string; text: string }>;
   extraHtml?: string;
@@ -690,14 +709,116 @@ const ALL_GUIDES: readonly GuideSpec[] = [
       };
     },
   },
+  {
+    id: 'tram',
+    svSlug: 'tvarbanan/',
+    enSlug: 'en/tvarbanan/',
+    llmsSummary: {
+      sv: 'Swedish guide to all 28 Tvärbanan tram stops (lines 30 and 31), A35 and A32 trams and Nils Kölare tile walls in Under Stockholm',
+      en: 'Complete guide to all 28 Tvärbanan light-rail stops on lines 30 and 31, A35 and A32 trams and Nils Kölare tiled walls',
+    },
+    llmsMdNote: { sv: 'Clean Swedish Markdown guide to Tvärbanan lines 30 and 31', en: 'Clean Markdown guide to Tvärbanan lines 30 and 31' },
+    sitemapTitle: { sv: 'Tvärbanan i 3D: linje 30 och 31 i Under Stockholm', en: 'Tvärbanan in 3D: Stockholm’s Tram Lines 30 and 31' },
+    sitemapCaption: {
+      sv: 'Tvärbanans 28 hållplatser på linje 30 och 31, från Sickla till Solna station och Bromma flygplats.',
+      en: 'All 28 Tvärbanan light-rail stops on lines 30 and 31 from Sickla to Solna station and Bromma airport.',
+    },
+    faq: TRAM_FAQ,
+    build(cat, lang) {
+      const sv = lang === 'sv';
+      const tramLine = cat.lines.find((l) => isTram(l.id));
+      const stops = tramLine?.stations ?? [];
+      const line30 = stops.filter((s) => s.routes.includes('30'));
+      const line31 = stops.filter((s) => s.routes.includes('31'));
+      const renderStopList = (items: StationSummary[], routeNo: string) => {
+        const html = items.map((s) => {
+          const meta = [
+            sv ? `Linje ${s.routes.join(', ')}` : `Line ${s.routes.join(', ')}`,
+            envLabel(s, lang),
+            s.sharedWith.length ? `${sv ? 'Byte till' : 'Transfer to'} ${s.sharedWith.map((id) => LINE_NAME[lang][id].toLowerCase()).join(', ')}` : null,
+            sv ? `${formatNum(s.riders, 'sv')} påstigande/vardag` : `${formatNum(s.riders, 'en')} weekday boardings`,
+          ].filter(Boolean).join(' · ');
+          const href = `../?station=${encodeURIComponent(s.name)}&linje=${routeNo}`;
+          return `            <li class="guide-row">
+              <div class="guide-head"><h3>${escapeHtml(s.name)}</h3><a class="guide-play" href="${href}">${sv ? 'Besök i spelet' : 'Visit in game'}</a></div>
+              <p class="guide-meta">${escapeHtml(meta)}</p>
+              <p class="guide-meta">${sv ? 'Vid' : 'At'}: ${escapeHtml(s.exits)}</p>
+            </li>`;
+        }).join('\n');
+        const md = items.map((s) => `- **${s.name}**: ${sv ? 'Linje' : 'Line'} ${s.routes.join(', ')} · ${sv ? 'Vid' : 'At'}: ${s.exits}`).join('\n');
+        return { html: `          <ol class="guide-list">\n${html}\n          </ol>`, md };
+      };
+      const l30 = renderStopList(line30, '30');
+      const l31 = renderStopList(line31, '31');
+      const kolareStops = ['Globen', 'Linde', 'Valla torg', 'Årstafältet', 'Årstaberg', 'Stora Essingen', 'Alvik'];
+      return {
+        breadcrumb: 'Tvärbanan',
+        title: sv ? 'Tvärbanan i 3D: linje 30 och 31 i Under Stockholm' : 'Tvärbanan in 3D: Stockholm’s Tram Lines 30 and 31',
+        description: sv
+          ? 'Åk eller kör Tvärbanan i webbläsaren: 28 hållplatser på linje 30 och 31 från Sickla till Solna station och Bromma flygplats, med spårvagnarna A35 och A32.'
+          : 'Ride or drive Stockholm’s Tvärbanan light rail in your browser: 28 stops on lines 30 and 31 from Sickla to Solna station and Bromma airport, with A35 and A32 trams.',
+        imgAlt: sv ? 'Tvärbanan i Under Stockholm: spårvagn A35 över Alviksbron mot Stora Essingen.' : 'Tvärbanan in Under Stockholm: A35 tram crossing Alviksbron toward Stora Essingen.',
+        h1: sv ? 'Tvärbanan i Under Stockholm' : 'Tvärbanan in Under Stockholm',
+        lead: sv
+          ? 'Hela Tvärbanan går att åka och köra i 3D: 28 hållplatser på linje 30 och 31, över Mälaren på Alviksbron, genom berget vid Årstadal och utan en enda spärr. Byt från tunnelbanan i Gullmarsplan, Globen, Liljeholmen, Alvik, Sundbyberg och Solna centrum.'
+          : 'All of Tvärbanan can be ridden and driven in 3D: 28 stops on lines 30 and 31, over Lake Mälaren on Alviksbron, through the rock at Årstadal and without a single ticket gate. Change from the metro at Gullmarsplan, Globen, Liljeholmen, Alvik, Sundbyberg and Solna centrum.',
+        stats: [
+          { label: sv ? 'Hållplatser' : 'Stops', value: String(cat.tramCount) },
+          { label: sv ? 'Linjer' : 'Lines', value: '30, 31' },
+          { label: sv ? 'Vagnar' : 'Trams', value: 'A35, A32' },
+          { label: sv ? 'Öppnade' : 'Opened', value: '2000' },
+        ],
+        ctas: [
+          { href: '../?station=Gullmarsplan&linje=30', label: sv ? 'Kliv på vid Gullmarsplan' : 'Board at Gullmarsplan', primary: true },
+          { href: '../?station=Alviks%20strand&linje=30', label: sv ? 'Stå vid Alviks strand' : 'Stand at Alviks strand' },
+        ],
+        about: [
+          { '@type': 'Thing', name: 'Tvärbanan', sameAs: WIKIDATA.tvarbanan },
+          { '@type': 'Thing', name: 'Tvärbanan 30', sameAs: WIKIDATA.line30 },
+          { '@type': 'Thing', name: 'Tvärbanan 31', sameAs: WIKIDATA.line31 },
+          { '@type': 'Place', name: 'Stockholm', sameAs: WIKIDATA.stockholm },
+        ],
+        sections: [
+          {
+            id: 'trams',
+            heading: sv ? 'A35, A32 och en hållplats utan spärrar' : 'A35, A32 and a stop without ticket gates',
+            accent: 'tram',
+            paragraphs: [
+              sv ? 'På linje 30 rullar sammankopplade vagnar på drygt 60 meter: två av tre är CAF A35 med mörkblå front, turkost solskydd och tre dörrar per vagn, och var tredje är Bombardier A32 i nya blå lacken med vita dörrfält. Linje 31 mot Bromma flygplats körs med en kort A35-vagn.' : 'Line 30 runs coupled two-car sets over 60 metres long: two in three are CAF A35 trams with navy fronts, turquoise sun visors and three doors per car, and one in three are Bombardier A32 trams in the repainted blue livery with white door panels. Line 31 to Bromma airport runs as a single short A35 car.',
+              sv ? 'Tvärbanan har inga spärrar. I stället står kolgrå biljettstolpar med gul huva vid plattformens ändar där du blippar kortet med E för 42 kr och 75 minuters giltighet. Byter du från tunnelbanan gäller samma biljett hela vägen.' : 'Tvärbanan has no ticket gates. Instead, charcoal validator posts with bright yellow hoods stand at each platform end where you tap your card with E for a 42 kr 75-minute ticket. Transfers from the metro use the same ticket without charging twice.',
+            ],
+          },
+          {
+            id: 'generations',
+            heading: sv ? 'Tre årgångar hållplatser' : 'Three generations of stops',
+            accent: 'tram',
+            paragraphs: [
+              sv ? 'Tvärbanan byggdes i tre etapper och varje årgång har sin egen möblering. Titta på lyktstolparna: flaskgrönt stål med välvda klocklyktor från 2000 (Sickla udde till Alvik), kolgrå raka stolpar och svarta spjälstaket från 2013 (Johannesfred till Solna station) och nästan svarta L-stolpar med glaslamelltak och blå TFT-tavlor från 2021 (Norra Ulvsunda till Bromma flygplats).' : 'Tvärbanan was built in three stages, each with its own street furniture. Look at the lampposts: bottle-green steel with curved bell lanterns from 2000 (Sickla udde to Alvik), charcoal straight masts and black picket fences from 2013 (Johannesfred to Solna station) and near-black L-masts with glass-lamella canopies and blue TFT boards from 2021 (Norra Ulvsunda to Bromma airport).',
+            ],
+          },
+          {
+            id: 'kolare',
+            heading: sv ? 'Nils Kölares sju väggar' : 'Nils Kölare’s seven tiled walls',
+            accent: 'tram',
+            paragraphs: [sv ? 'Konstnären Nils Kölare ritade sju väggar i randigt keramiskt kakel för den första sträckan år 2000: två enfärgade ändfält med vågrätt kakel och ett randigt mittfält med träbänk framför.' : 'Artist Nils Kölare designed seven striped ceramic tile walls for the opening stretch in 2000: two solid horizontal-tile flanks framing a vertical striped centre panel with a timber bench.'],
+            bullets: kolareStops.map((name) => ({ lead: name, text: sv ? `Besök hållplatsen i spelet på linje 30.` : `Visit the stop in the game on line 30.` })),
+          },
+          { id: 'line-30', heading: sv ? `Linje 30: Sickla till Solna station (${line30.length})` : `Line 30: Sickla to Solna station (${line30.length})`, accent: 'tram', extraHtml: l30.html, extraMd: l30.md },
+          { id: 'line-31', heading: sv ? `Linje 31: Alviks strand till Bromma flygplats (${line31.length})` : `Line 31: Alviks strand to Bromma flygplats (${line31.length})`, accent: 'tram', extraHtml: l31.html, extraMd: l31.md },
+        ],
+      };
+    },
+  },
 ];
 
 function guideFooterLinks(lang: Lang, excludeId?: string) {
   const sv = lang === 'sv';
+  const total = stationCatalog().uniqueStations.length;
   const all = [
     { id: 'home', href: '../', label: sv ? 'Spela Under Stockholm' : 'Play Under Stockholm' },
-    { id: 'stations', href: sv ? '../stationer/' : '../stations/', label: sv ? 'Alla 153 stationer' : 'All 153 stations' },
+    { id: 'stations', href: sv ? '../stationer/' : '../stations/', label: sv ? `Alla ${total} stationer` : `All ${total} stations` },
     { id: 'commuter', href: sv ? '../pendeltag/' : '../commuter-trains/', label: sv ? 'Pendeltåg' : 'Commuter trains' },
+    { id: 'tram', href: '../tvarbanan/', label: 'Tvärbanan' },
     { id: 'art', href: sv ? '../konst/' : '../art-walk/', label: sv ? 'Konstvandring' : 'Art walk' },
     { id: 'network', href: sv ? '../natet/' : '../network/', label: sv ? '3D-karta' : '3D map' },
     { id: 'driver', href: sv ? '../forarlage/' : '../driver-mode/', label: sv ? 'Förarläge' : 'Driver mode' },
@@ -723,7 +844,7 @@ function renderGuideHtml(spec: GuideSpec, base: string, lang: Lang, lastMod: str
     ],
   };
   const bodySections = data.sections.map((sec) => {
-    const cls = sec.accent === 'commuter' ? ' class="accent-commuter"' : '';
+    const cls = sec.accent ? ` class="accent-${sec.accent}"` : '';
     const paras = (sec.paragraphs ?? []).map((p) => `          <p>${escapeHtml(p)}</p>`).join('\n');
     const bullets = sec.bullets?.length
       ? `          <ul>\n${sec.bullets.map((b) => `            <li>${b.lead ? `<strong>${escapeHtml(b.lead)}</strong> ` : ''}${escapeHtml(b.text)}</li>`).join('\n')}\n          </ul>`
@@ -895,11 +1016,11 @@ function llmsFullTxt(base: string, lastMod: string): string {
 
 ## 1. Key Verified Numbers
 
-- Active stations: ${cat.uniqueStations.length} (${cat.metroCount} metro, ${cat.railCount} commuter rail; Farsta strand is served by both; ${cat.undergroundCount} underground, ${cat.openCount} open-air)
+- Active stations: ${cat.uniqueStations.length} (${cat.metroCount} metro, ${cat.railCount} commuter rail, ${cat.tramCount} Tvärbanan light-rail stops; ${cat.undergroundCount} underground, ${cat.openCount} open-air)
 - Ghost station: 1 (Kymlinge, Blue Line route 11 between Hallonbergen and Kista; guide: ${base}en/kymlinge/)
-- Lines: ${cat.shownLines} (Blue, Red and Green metro lines plus Commuter trains)
-- Routes: ${cat.routeCount} (Metro: 10, 11, 13, 14, 17, 18, 19; Commuter rail: 40, 41, 43, 48)
-- Rolling stock: SL C20 and C30 (metro), SL X60 (commuter rail under overhead line), X1 (1975 commuter rail), Silverpilen (ghost train)
+- Lines: ${cat.shownLines} (Blue, Red and Green metro lines, Commuter trains and Tvärbanan)
+- Routes: ${cat.routeCount} (Metro: 10, 11, 13, 14, 17, 18, 19; Commuter rail: 40, 41, 43, 48; Tvärbanan: 30, 31)
+- Rolling stock: SL C20 and C30 (metro), SL X60 (commuter rail under overhead line), X1 (1975 commuter rail), CAF A35 and Bombardier A32 (Tvärbanan light rail), Silverpilen (ghost train)
 - Deepest underground escalators: ${cat.deepest.map((s) => `${s.name} (${s.rise} m)`).join(', ')}
 - Stations with inclined lifts (snedbanehissar): ${cat.inclineCount}
 - Guided art walk plaques: ${cat.artWalkCount} stations
@@ -983,16 +1104,20 @@ function stationsHtml(base: string, lang: Lang, lastMod: string): string {
     ? `Utforska alla ${cat.uniqueStations.length} stationer i Stockholms tunnelbana och pendeltåg plus spökstationen Kymlinge: linjer, djup, konst och direktstart i spelet.`
     : `Explore all ${cat.uniqueStations.length} Stockholm metro and commuter train stations plus Kymlinge: lines, depths, art walk notes and direct play links.`;
   const stationSchemaType = (s: StationSummary): string | string[] => {
-    const rail = isRail(s.lineId) || s.sharedWith.some(isRail);
-    const metro = !isRail(s.lineId) || s.sharedWith.some((id) => !isRail(id));
-    return rail && metro ? ['SubwayStation', 'TrainStation'] : rail ? 'TrainStation' : 'SubwayStation';
+    const ids = [s.lineId, ...s.sharedWith];
+    const types: string[] = [];
+    if (ids.some((id) => !isRail(id) && !isTram(id))) types.push('SubwayStation');
+    if (ids.some(isRail)) types.push('TrainStation');
+    if (ids.some(isTram)) types.push('CivicStructure');
+    return types.length === 1 ? types[0] : types;
   };
   const itemListElements = [
     ...cat.uniqueStations.map((s, i) => ({
       '@type': 'ListItem', position: i + 1,
       item: {
         '@type': stationSchemaType(s), '@id': `${pageUrl}#${s.slug}`, name: s.name, url: `${pageUrl}#${s.slug}`,
-        description: sv ? `${s.lineNameSv} (linje ${s.routes.join(', ')}), ${envLabel(s, 'sv').toLowerCase()}. Uppgångar: ${s.exits}.` : `${s.lineNameEn} (route ${s.routes.join(', ')}), ${envLabel(s, 'en').toLowerCase()}. Exits: ${s.exits}.`,
+        ...(isTram(s.lineId) || s.sharedWith.some(isTram) ? { additionalType: 'https://www.wikidata.org/wiki/Q2175765' } : {}),
+        description: sv ? `${s.lineNameSv} (linje ${s.routes.join(', ')}), ${envLabel(s, 'sv').toLowerCase()}. ${isTram(s.lineId) ? 'Vid' : 'Uppgångar'}: ${s.exits}.` : `${s.lineNameEn} (route ${s.routes.join(', ')}), ${envLabel(s, 'en').toLowerCase()}. ${isTram(s.lineId) ? 'At' : 'Exits'}: ${s.exits}.`,
         address: { '@type': 'PostalAddress', addressLocality: 'Stockholm', addressCountry: 'SE' },
       },
     })),
@@ -1026,10 +1151,12 @@ function stationsHtml(base: string, lang: Lang, lastMod: string): string {
         s.passage ? `${sv ? 'Gång' : 'Passage'}: ${s.passage}` : null,
       ].filter(Boolean).join(' · ');
       const art = sv ? s.artSv : s.artEn;
+      const playHref = isTram(line.id) ? `../?station=${encodeURIComponent(s.name)}&linje=${s.routes[0]}` : `../?station=${encodeURIComponent(s.name)}`;
+      const exitsLabel = isTram(line.id) ? (sv ? 'Vid' : 'At') : (sv ? 'Uppgångar' : 'Exits');
       return `          <li class="st-row"${primary ? ` id="${s.slug}"` : ''}>
-            <div class="st-head"><h3>${primary ? escapeHtml(s.name) : `<a class="st-ref" href="#${s.slug}">${escapeHtml(s.name)}</a>`}</h3><a class="st-play" href="../?station=${encodeURIComponent(s.name)}">${sv ? 'Besök i spelet' : 'Visit in game'}</a></div>
+            <div class="st-head"><h3>${primary ? escapeHtml(s.name) : `<a class="st-ref" href="#${s.slug}">${escapeHtml(s.name)}</a>`}</h3><a class="st-play" href="${playHref}">${sv ? 'Besök i spelet' : 'Visit in game'}</a></div>
             <p class="st-meta">${escapeHtml(meta)}</p>
-            <p class="st-exits">${sv ? 'Uppgångar' : 'Exits'}: ${escapeHtml(s.exits)}</p>${art ? `\n            <p class="st-art"><strong>${escapeHtml(art[0])}:</strong> ${escapeHtml(art[1])}</p>` : ''}
+            <p class="st-exits">${exitsLabel}: ${escapeHtml(s.exits)}</p>${art ? `\n            <p class="st-art"><strong>${escapeHtml(art[0])}:</strong> ${escapeHtml(art[1])}</p>` : ''}
           </li>`;
     }).join('\n');
     const routeText = line.routes.map((r) => (sv ? `Linje ${r.number}: ${r.inbound} till ${r.outbound}` : `Route ${r.number}: ${r.inbound} to ${r.outbound}`)).join(' · ');

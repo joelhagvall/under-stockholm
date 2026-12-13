@@ -257,7 +257,7 @@ export class Festivities {
     this.clock += dt;
     this.today = holiday(time);
     const station = here.station !== null && here.station < this.stations.length ? this.stations[here.station] : null;
-    const inHall = station !== null && (here.area === 'hall' || here.area === 'escalator' || here.area === 'street') && !here.label;
+    const inHall = station !== null && station.halls.length > 0 && (here.area === 'hall' || here.area === 'escalator' || here.area === 'street') && !here.label;
     this.decorate(inHall ? station : null);
     this.fireworks(inHall ? station : null, here, out);
     this.procession(time, station, here, feet, out);
@@ -299,8 +299,12 @@ export class Festivities {
     const level = hall ? 1 : station && here.area === 'platform' && !here.label ? 0.25 : 0;
     if (!out || k <= 0 || !station || level <= 0) return;
     this.street ??= new Spatial(out, 5, 1, 120);
-    const e = station.exit;
-    this.street.setPosition({ x: e.x, y: e.sillY + 3, z: 0 });
+    if (station.halls.length) {
+      const e = station.exit;
+      this.street.setPosition({ x: e.x, y: e.sillY + 3, z: 0 });
+    } else {
+      this.street.setPosition({ x: station.cx, y: PLATFORM_Y + 8, z: 0 });
+    }
     this.street.setLevel(level, 0.3);
     if (this.clock < this.nextRocket) return;
     this.nextRocket = this.clock + (0.4 + Math.random() * 3) / k;

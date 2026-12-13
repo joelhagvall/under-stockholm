@@ -110,9 +110,20 @@ export class MeshBuilder {
 
   /** Where some of what is built goes elsewhere (see `Fold`). */
   fold: Fold | null = null;
+  private uvOriginX: number | null = null;
 
-  /** A dry builder ignores all geometry, for passes that only want colliders and positions. */
-  constructor(readonly dry = false) {}
+  /**
+   * @param dry ignore all geometry, for passes that only want colliders and positions
+   * @param uvPeriodX repeating texture period in meters along x: shifts box-projected UVs in double precision by an
+   * exact integer number of periods so far stations (+/- 57 km) keep sub-pixel float32 UV precision
+   */
+  constructor(readonly dry = false, readonly uvPeriodX = 0) {}
+
+  private localU(x: number): number {
+    if (this.uvPeriodX <= 0) return x;
+    if (this.uvOriginX === null) this.uvOriginX = Math.round(x / this.uvPeriodX) * this.uvPeriodX;
+    return x - this.uvOriginX;
+  }
 
   get vertexCount(): number {
     return this.pos.length / 3;
@@ -124,9 +135,9 @@ export class MeshBuilder {
     const color = colorOverride ?? (typeof paint === 'function' ? paint(v, n) : paint);
     this.col.push3(color[0], color[1], color[2]);
     if (uvOverride) this.uv.push2(uvOverride[0], uvOverride[1]);
-    else if (ay >= ax && ay >= az) this.uv.push2(v.x, v.z);
+    else if (ay >= ax && ay >= az) this.uv.push2(this.localU(v.x), v.z);
     else if (ax >= az) this.uv.push2(v.z, v.y);
-    else this.uv.push2(v.x, v.y);
+    else this.uv.push2(this.localU(v.x), v.y);
   }
 
   tri(a: Vector3, b: Vector3, c: Vector3, paint: Paint, opts?: TriOptions): void {
@@ -167,7 +178,7 @@ export class MeshBuilder {
     const normals = verts.map((_, i) => (opts?.normals?.[i] ?? face).clone());
     const uvs = opts?.uvs ?? verts.map((v) => {
       const ax = Math.abs(face.x), ay = Math.abs(face.y), az = Math.abs(face.z);
-      return (ay >= ax && ay >= az ? [v.x, v.z] : ax >= az ? [v.z, v.y] : [v.x, v.y]) as [number, number];
+      return (ay >= ax && ay >= az ? [this.localU(v.x), v.z] : ax >= az ? [v.z, v.y] : [this.localU(v.x), v.y]) as [number, number];
     });
     const moved = verts.map((v) => {
       const out = v.clone();

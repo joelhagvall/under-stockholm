@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import data from './data/osm-entrances.json';
-import { hallDir, isOutdoor, NETWORK } from '../src/game/line';
+import { hallDir, isOutdoor, isTramStation, NETWORK } from '../src/game/line';
 import { streetKey } from '../src/game/world/osmKey';
 import { OPEN } from '../src/game/world/outdoor';
 import { underHall } from '../src/game/world/station';
@@ -56,15 +56,18 @@ describe('halls on the side of the real entrances', () => {
     });
   }
   test('every station the game builds has its entrances listed', () => {
-    for (const s of NETWORK.stations) expect(ENTRANCES[`${NETWORK.lines[s.line].id}:${s.name}`]).toBeDefined();
+    for (const [i, s] of NETWORK.stations.entries()) {
+      if (isTramStation(NETWORK, i)) continue;
+      expect(ENTRANCES[`${NETWORK.lines[s.line].id}:${s.name}`]).toBeDefined();
+    }
   });
 });
 
 describe('the city round each hall', () => {
   // Underground each end a hall comes up at has its street file, in the open the station one (see `osmKey.ts`); the
-  // stations in the city by the water have their skyline made by hand.
+  // stations in the city by the water have their skyline made by hand, and tram stops have no ticket halls.
   for (const [i, s] of NETWORK.stations.entries()) {
-    if (s.city) continue;
+    if (s.city || isTramStation(NETWORK, i)) continue;
     const line = NETWORK.lines[s.line].id;
     test(`${line}:${s.name}`, () => {
       const keys = isOutdoor(NETWORK, i) ? [streetKey(line, s.name, null)] : [...new Set((s.halls ?? []).map((h) => streetKey(line, s.name, hallDir(h))))];

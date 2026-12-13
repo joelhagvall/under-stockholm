@@ -7,6 +7,7 @@ import { hallDir, isOutdoor, NETWORK } from '../src/game/line';
 import { Physics } from '../src/game/physics';
 import { cabinFloor, inclinePose, inclineSteps, tripTime, type InclineZone } from '../src/game/world/incline';
 import { Section } from '../src/game/world/section';
+import { hallWalkwayDoors } from '../src/game/world/station';
 import { World } from '../src/game/world/world';
 
 const RISE = 20;
@@ -77,4 +78,18 @@ describe('halls from the stations\' plans', () => {
 test('every station\'s halls fit where the network lays it out, as the world checks before it loads', () => {
   // A hall under the tracks beyond a station needs open track on there, not a junction's covered tunnel (Farsta strand).
   expect(World.hallsThatDoNotFit(NETWORK)).toEqual([]);
+});
+
+test('multiple walkways out of one hall take separate walls without overlapping', () => {
+  expect(hallWalkwayDoors([{ named: false }], false, undefined, 5)).toEqual([{ side: 1, a: 5 }]);
+  expect(hallWalkwayDoors([{ named: false }, { named: true }], false, undefined, 5)).toEqual([
+    { side: 1, a: 5 },
+    { side: -1, a: 5 },
+  ]);
+  expect(hallWalkwayDoors([{ named: true }, { named: true }], false, 1, 5)).toEqual([
+    { side: -1, a: 5 },
+    { side: 1, a: 5 },
+  ]);
+  // With a City passage, an unnamed partner leaves through the passage, not a hall wall door.
+  expect(hallWalkwayDoors([{ named: false }, { named: true }], true, undefined, 5)).toEqual([{ side: -1, a: 5 }]);
 });

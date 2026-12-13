@@ -1,8 +1,25 @@
 import { Vector3 } from 'three';
 import sv from './i18n/sv.json';
 import { text } from './i18n/text';
-import { CAVE_HALF_L, PLATFORM_Y, TRACK_Z, TRAIN_HALF_L, TRAIN_NOSE, trackSide } from './layout';
+import { CAVE_HALF_L, PLATFORM_Y, TRACK_Z, TRAM_GAUGE, TRAIN_NOSE, trackSide } from './layout';
 import type { Train } from './train';
+
+export interface DriverTrack {
+  /** Right-hand running (Tvärbanan): +x runs on +z, -x runs on -z. */
+  rightHand?: boolean;
+  /** Magnitude |z| of the track centerline at world x. */
+  absZ?: (x: number) => number;
+  /** Which side of the train (+1 or -1) opens toward the platform at station index `i` going `dir`. */
+  doorSide?: (station: number, dir: 1 | -1) => 1 | -1;
+  /** Local speed cap in m/s at world x (e.g. 30 km/h = 8.33 m/s on Tvärbanan street stretches). */
+  speedLimitAt?: (x: number) => number;
+  /** Emergency braking deceleration in m/s² (2.5 with tram magnetic track brakes, 1.5 metro). */
+  emergencyDecel?: number;
+  /** Driver eye height in world y (2.83 m on A35 tram, PLATFORM_Y + 1.42 metro). */
+  eyeY?: number;
+  /** Platform half-length for overrun guard (33 m tram, CAVE_HALF_L metro). */
+  platformHalfL?: number;
+}
 
 /**
  * Driver mode: a practice train on its own timeline. Regular service steps
@@ -79,19 +96,42 @@ export class Driver {
   private finishing = 0;
   readonly eye = new Vector3();
 
-  /** `train` should be a 'cab' variant, so the windscreen can be seen through. */
-  constructor(readonly train: Train, private readonly stationX: number[], private readonly names: string[], private readonly events: DriverEvents) {
+  /** `train` should be a 'cab' (or tram) variant, so the windscreen can be seen through. */
+  constructor(
+    readonly train: Train,
+    private readonly stationX: number[],
+    private readonly names: string[],
+    private readonly events: DriverEvents,
+    private readonly track: DriverTrack = {},
+  ) {
     this.train.setActive(false);
     // The train's own signs are in the world, so Swedish; what the player is told follows the menus.
     this.train.setDestination(sv.driver.title);
+  }
+
+  private get halfL(): number {
+    return this.train.stock.halfLength;
+  }
+
+  private trackZAt(x: number): number {
+    if (this.track.rightHand) {
+      const abs = this.track.absZ ? this.track.absZ(x) : TRAM_GAUGE.side.trackZ;
+      return this.dir * abs;
+    }
+    return trackSide(this.dir) * TRACK_Z;
+  }
+
+  private doorSideAt(station: number): 1 | -1 {
+    if (this.track.doorSide) return this.track.doorSide(station, this.dir);
+    return this.z > 0 ? -1 : 1;
   }
 
   /** Places the practice train at a station, pointing along the line toward the far terminal. */
   start(station: number): void {
     const last = this.stationX.length - 1;
     this.dir = station === last ? -1 : 1;
-    this.z = trackSide(this.dir) * TRACK_Z;
     this.x = this.stationX[station];
+    this.z = this.trackZAt(this.x);
     this.speed = 0;
     this.notch = 0;
     this.emergency = false;
@@ -100,14 +140,14 @@ export class Driver {
     this.distance = 0;
     this.stops = [];
     for (let i = station + this.dir; i >= 0 && i <= last; i += this.dir) {
-      this.stops.push({ station: i, name: this.names[i], mark: this.stationX[i] + this.dir * (TRAIN_HALF_L + TRAIN_NOSE), score: null });
+      this.stops.push({ station: i, name: this.names[i], mark: this.stationX[i] + this.dir * (this.halfL + TRAIN_NOSE), score: null });
     }
     this.current = 0;
     this.active = true;
     this.train.place(this.x, this.z);
     this.train.setActive(true);
     this.train.setHeading(this.dir);
-    this.train.setDoors(0, this.z > 0 ? -1 : 1);
+    this.train.setDoors(0, this.doorSideAt(station));
     this.train.setInfo(`${sv.driver.next}: ${this.stops[0].name}`);
     this.updateEye();
   }
@@ -119,7 +159,7 @@ export class Driver {
 
   /** Where the player's capsule rides: just behind the cab bulkhead. */
   get seatFeet(): Vector3 {
-    return new Vector3(this.x + this.dir * (TRAIN_HALF_L - 3), PLATFORM_Y + 0.02, this.z);
+    return new Vector3(this.x + this.dir * (this.halfL - 3), PLATFORM_Y + 0.02, this.z);
   }
 
   get heading(): 1 | -1 {
@@ -157,7 +197,7 @@ export class Driver {
       return;
     }
     const stop = this.stops[this.current];
-    const front = this.x + this.dir * (TRAIN_HALF_L + TRAIN_NOSE);
+    const front = this.x + this.dir * (this.halfL + TRAIN_NOSE);
     if (this.speed > 0.05 || !stop || Math.abs(front - stop.mark) > 15) {
       this.events.say(text.driver.doorsFirst, 3);
       return;
@@ -171,7 +211,7 @@ export class Driver {
 
   readout(): DriverReadout {
     const stop = this.stops[this.current];
-    const front = this.x + this.dir * (TRAIN_HALF_L + TRAIN_NOSE);
+    const front = this.x + this.dir * (this.halfL + TRAIN_NOSE);
     const scored = this.stops.filter((s) => s.score !== null);
     return {
       speed: this.speed * 3.6,
@@ -187,10 +227,11 @@ export class Driver {
   }
 
   private limit(): number {
+    const base = this.track.speedLimitAt ? this.track.speedLimitAt(this.x) : LINE_LIMIT;
     const stop = this.stops[this.current];
-    if (!stop) return LINE_LIMIT;
-    const front = this.x + this.dir * (TRAIN_HALF_L + TRAIN_NOSE);
-    return approachLimit((stop.mark - front) * this.dir);
+    if (!stop) return base;
+    const front = this.x + this.dir * (this.halfL + TRAIN_NOSE);
+    return Math.min(base, approachLimit((stop.mark - front) * this.dir));
   }
 
   update(dt: number): void {
@@ -222,7 +263,7 @@ export class Driver {
     if (this.atc && this.speed < limit - 1) this.atc = false;
 
     let a: number;
-    if (this.atc || this.emergency) a = -1.5;
+    if (this.atc || this.emergency) a = -(this.track.emergencyDecel ?? 1.5);
     else if (this.notch > 0 && this.doors === 0) a = 1.15 * (this.notch / MAX_NOTCH) * Math.max(0, 1 - this.speed / 24);
     else if (this.notch < 0) a = -1.2 * (-this.notch / -MIN_NOTCH);
     else a = 0;
@@ -232,28 +273,31 @@ export class Driver {
     this.acceleration = this.speed > 0 ? a : 0;
     const step = this.speed * dt;
     this.x += this.dir * step;
+    this.z = this.trackZAt(this.x);
     this.distance += step;
 
     // A missed station counts as a failed stop.
-    const front = this.x + this.dir * (TRAIN_HALF_L + TRAIN_NOSE);
+    const front = this.x + this.dir * (this.halfL + TRAIN_NOSE);
     if (stop && stop.score === null && (front - stop.mark) * this.dir > 45) {
       stop.score = 0;
       this.events.say(format(text.driver.long, { error: Math.round((front - stop.mark) * this.dir) }), 4);
     }
     // Beyond the last platform lies the turnback: stop the exercise there.
     const last = this.stops[this.stops.length - 1];
-    if (last && (front - (this.stationX[last.station] + this.dir * CAVE_HALF_L)) * this.dir > 15 && this.finishing <= 0) {
+    const endReach = this.track.platformHalfL ?? CAVE_HALF_L;
+    if (last && (front - (this.stationX[last.station] + this.dir * endReach)) * this.dir > 15 && this.finishing <= 0) {
       this.emergencyBrake();
       this.events.say(text.driver.overrun, 4);
       this.finishing = 3;
     }
 
     this.train.setPose(this.x, this.z);
-    this.train.setDoors(this.doors, this.z > 0 ? -1 : 1);
+    const doorStop = stop?.station ?? this.platformStation ?? 0;
+    this.train.setDoors(this.doors, this.doorSideAt(doorStop));
     this.updateEye();
   }
 
   private updateEye(): void {
-    this.eye.set(this.x + this.dir * (TRAIN_HALF_L - 0.95), PLATFORM_Y + 1.42, this.z);
+    this.eye.set(this.x + this.dir * (this.halfL - 0.95), this.track.eyeY ?? PLATFORM_Y + 1.42, this.z);
   }
 }

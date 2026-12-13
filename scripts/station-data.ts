@@ -43,6 +43,7 @@ export interface NetworkCatalog {
   /** Stations of the metro, and of the commuter trains (a station on both, as Farsta strand, counts in each). */
   metroCount: number;
   railCount: number;
+  tramCount: number;
   /** Lines as the player sees them (the commuter trains are one, however the model splits them), and their routes. */
   shownLines: number;
   routeCount: number;
@@ -59,6 +60,7 @@ const LINE_EN: Record<LineDef['id'], string> = {
   green: 'Green line',
   commuter: 'Commuter trains',
   gnesta: 'Commuter trains',
+  tram: 'Tvärbanan light rail',
 };
 
 /** URL-safe deterministic anchor slug for a Swedish station name. */
@@ -191,13 +193,15 @@ export function extractCatalog(): NetworkCatalog {
     .sort((a, b) => (b.rise ?? 0) - (a.rise ?? 0))
     .slice(0, 5);
 
-  const railLines = new Set(NETWORK.lines.filter((l) => l.overhead).map((l) => l.id));
-  const namesOn = (rail: boolean) => new Set(lines.filter((l) => railLines.has(l.id) === rail).flatMap((l) => l.stations.map((s) => s.name))).size;
-  const metroCount = namesOn(false);
-  const railCount = namesOn(true);
+  const railLines = new Set(NETWORK.lines.filter((l) => l.mode === 'rail').map((l) => l.id));
+  const tramLines = new Set(NETWORK.lines.filter((l) => l.mode === 'tram').map((l) => l.id));
+  const namesOf = (pred: (id: LineDef['id']) => boolean) => new Set(lines.filter((l) => pred(l.id)).flatMap((l) => l.stations.map((s) => s.name))).size;
+  const metroCount = namesOf((id) => !railLines.has(id) && !tramLines.has(id));
+  const railCount = namesOf((id) => railLines.has(id));
+  const tramCount = namesOf((id) => tramLines.has(id));
   const shownLines = new Set(NETWORK.lines.map((l) => l.name)).size;
   const routeCount = NETWORK.lines.reduce((n, l) => n + l.routes.length, 0);
-  return { lines, uniqueStations, metroCount, railCount, shownLines, routeCount, openCount, undergroundCount, inclineCount, artWalkCount, deepest };
+  return { lines, uniqueStations, metroCount, railCount, tramCount, shownLines, routeCount, openCount, undergroundCount, inclineCount, artWalkCount, deepest };
 }
 
 if (import.meta.main) {

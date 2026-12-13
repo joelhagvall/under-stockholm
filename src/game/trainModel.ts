@@ -2,10 +2,11 @@ import { LOADING_SLICE_MS, nextFrame } from './frames';
 import { BoxGeometry, CylinderGeometry, Group, Matrix4, CatmullRomCurve3, TubeGeometry, Vector3, type BufferGeometry } from 'three';
 import { MeshBuilder, type BoxFace, type Paint } from './gfx/builder';
 import { rgb, scale, type RGB } from './gfx/color';
-import { cabinPosterTexture, columnTexture, flexSignTexture, routeMapTexture, seatBackTexture, vinylTexture, weaveTexture } from './gfx/textures';
+import { a32SeatTexture, a35SeatTexture, cabinPosterTexture, columnTexture, flexSignTexture, routeMapTexture, seatBackTexture, tramRouteMapTexture, vinylTexture, weaveTexture } from './gfx/textures';
 import type { LineDef } from './line';
-import { CABIN_DESIGN as I, C20 as C20_STOCK, C30 as C30_STOCK, X60 as X60_STOCK, X1 as X1_STOCK, CONTACT_WIRE_Y, CAB_DEPTH, SEAT_LAYOUT, TRAIN_JOINT_HALF_W, TRAIN_END_TRIM, DOOR_HALF_W, DOOR_TOP, PLATFORM_Y, TRAIN_HALF_L, TRAIN_HALF_W, TRAIN_NOSE, TRAIN_ROOF, type Stock } from './layout';
+import { A32 as A32_STOCK, A35 as A35_STOCK, A35_SINGLE as A35S_STOCK, CABIN_DESIGN as I, C20 as C20_STOCK, C30 as C30_STOCK, X60 as X60_STOCK, X1 as X1_STOCK, CONTACT_WIRE_Y, CAB_DEPTH, SEAT_LAYOUT, TRAM_BELLOWS_HALF_W, TRAM_COUPLING_HALF_W, TRAM_GAUGE, TRAIN_JOINT_HALF_W, TRAIN_END_TRIM, DOOR_HALF_W, DOOR_TOP, PLATFORM_Y, TRAIN_HALF_L, TRAIN_HALF_W, TRAIN_NOSE, TRAIN_ROOF, type Stock } from './layout';
 import { Section } from './world/section';
+import { a32Nose, a35Nose } from './tramFront';
 import { X60_BAND, X60_DEST, X60_NOSE_START, x60CabFrom, x60CabSide, x60FrontX, x60Inside, x60Nose } from './x60Front';
 
 /**
@@ -31,27 +32,37 @@ export const NOSE = TRAIN_NOSE;
 /** Height where the side walls meet the arched roof. */
 const SHOULDER = 3.35;
 
-export type TrainVariant = 'c20' | 'c30' | 'x60' | 'x1' | 'silver' | 'cab' | 'retro' | 'retro30';
+export type TrainVariant = 'c20' | 'c30' | 'x60' | 'x1' | 'a35' | 'a35s' | 'a32' | 'silver' | 'cab' | 'retro' | 'retro30';
 
 /**
  * How a train's front is laid out: the round lamps under the C20's windscreen (and the old stock's), the C30's lamp
- * strips and ring of light, the X60's nearly upright front (`x60Front.ts`), or the X1's flat front with two
- * windscreens, its number painted large under them and two marker lamps over them.
+ * strips and ring of light, the X60's nearly upright front (`x60Front.ts`), the X1's flat front with two windscreens,
+ * or Tvärbanan's A35 (CAF Urbos AXL) and A32 (Bombardier Flexity Swift) tram fronts (`tramFront.ts`).
  */
-export type Front = 'round' | 'c30' | 'x60' | 'x1';
+export type Front = 'round' | 'c30' | 'x60' | 'x1' | 'a35' | 'a32';
 
 /** The stock a variant is built on: the C30's for the red line's trains, today's and in the time machine. */
 export function stockOf(variant: TrainVariant): Stock {
   if (variant === 'x60') return X60_STOCK;
   if (variant === 'x1') return X1_STOCK;
+  if (variant === 'a35') return A35_STOCK;
+  if (variant === 'a35s') return A35S_STOCK;
+  if (variant === 'a32') return A32_STOCK;
   return variant === 'c30' || variant === 'retro30' ? C30_STOCK : C20_STOCK;
 }
+
+/** Whether a variant is a Tvärbanan tram. */
+export const isTramVariant = (variant: TrainVariant): boolean => variant === 'a35' || variant === 'a35s' || variant === 'a32';
 
 /** Every how many of the blue line's trains is a C30: some of the line's trains have been since August 2026, the rest are C20s. */
 const BLUE_C30_EVERY = 3;
 
-/** The stock of a line's `slot`th train: the red line's are all C30s, some of the blue line's, the green line's none, the commuter trains' X60s. */
-export function lineStock(line: LineDef['id'], slot: number): 'c20' | 'c30' | 'x60' {
+/** The stock of a line's `slot`th train: red = C30, blue = 1/3 C30, green = C20, commuter = X60, tram = 2/3 A35 + 1/3 A32 (route 31 single A35). */
+export function lineStock(line: LineDef['id'], slot: number, routeNumber?: string): 'c20' | 'c30' | 'x60' | 'a35' | 'a35s' | 'a32' {
+  if (line === 'tram') {
+    if (routeNumber === '31') return 'a35s';
+    return slot % 3 === 1 ? 'a32' : 'a35';
+  }
   if (line === 'commuter' || line === 'gnesta') return 'x60';
   if (line === 'red') return 'c30';
   // Not 2, 5, ...: those are the trains that rest in the summer timetable (`summerRest`), and the C30s should still run.
@@ -114,6 +125,14 @@ const C20 = {
    * and the posters ("Plats för alla", passenger information). The time machine's 1975 has plain walls and columns.
    */
   modern: true,
+  /** White painted door surround on Tvärbanan's A35 and A32 trams, or null. */
+  doorField: null as RGB | null,
+  /** Horizontal white accent lines on the body side (meters above rail top): A35 has [0.68, 0.99]. */
+  sideLines: [] as readonly number[],
+  /** Turquoise sun-visor film behind the upper windscreen on A35, or null. */
+  visorFilm: null as RGB | null,
+  /** Thin red trim line under the headlamp band on A32, or null. */
+  trim: null as RGB | null,
 };
 
 type Palette = typeof C20;
@@ -192,26 +211,76 @@ const SILVER: Palette = {
   seat: rgb(0xa35a33), cushion: rgb(0x96522e), priority: rgb(0xa35a33), patterned: false, floor: rgb(0x4a4844),
 };
 
+/**
+ * Tvärbanan's A35 (CAF Urbos AXL): SL blue body and roof cove, two crisp white lines at 0.68 and 0.99 m above rail,
+ * white door fields up to the roof, black bellows, turquoise sun visor, cool white interior with yellow poles and
+ * navy-and-turquoise track-map upholstery.
+ */
+const A35_LOOK: Palette = {
+  ...C30_LOOK,
+  body: rgb(0x2a7ccc), rib: rgb(0x2a7ccc), nose: rgb(0x2a7ccc), blue: rgb(0x16181a), roof: rgb(0x2a7ccc),
+  band: rgb(0x1e262e), mask: rgb(0x111419), screen: rgb(0x3f4d57), skirt: rgb(0x1f4f86),
+  bogie: rgb(0x2a2c2e), wheel: rgb(0x55585c), bellows: rgb(0x1c1d20),
+  lining: rgb(0xe9eae8), ceiling: rgb(0xf2f2f0), mullion: rgb(0xd5d8d9),
+  shell: rgb(0xc4c8cb), plinth: rgb(0x3e4246), yellow: rgb(0xf2c200),
+  cab: rgb(0x17191b), cabDoor: rgb(0x22262a), gangway: rgb(0xc9cccd),
+  seat: rgb(0xffffff), cushion: rgb(0x1b1e3c), priority: rgb(0xffffff), patterned: true,
+  floor: rgb(0xb9bbb9), smooth: true, frame: null, cantrail: null,
+  pantographs: [1, 4], front: 'a35', fluted: false, stripes: false, roofPods: true, modern: true,
+  doorField: rgb(0xe4e7ea), sideLines: [0.68, 0.99], visorFilm: rgb(0x1fa79b), trim: null,
+};
+
+/** Single-unit A35 (route 31): identical look, one pantograph on its middle section (index 1). */
+const A35S_LOOK: Palette = { ...A35_LOOK, pantographs: [1] };
+
+/**
+ * Tvärbanan's A32 (Bombardier Flexity Swift, 2023-24 repaint): SL blue body, wide white door fields, light-grey
+ * pleated bellows, raked windscreen with protruding black display cap and side mirrors, red front accent `#be1b2e`,
+ * and warm vanilla-yellow interior with black shells and royal-blue doodle fabric.
+ */
+const A32_LOOK: Palette = {
+  ...A35_LOOK,
+  bellows: rgb(0xc3c4c1), mask: rgb(0x0d0f12),
+  cab: rgb(0xe8cf9a), cabDoor: rgb(0xdec38c),
+  lining: rgb(0xefe0b8), mullion: rgb(0xe4d2a4), ceiling: rgb(0xf0f0ec), gangway: rgb(0xb9bcbd),
+  shell: rgb(0x282b30), cushion: rgb(0x2340a6), floor: rgb(0xa8aaac), yellow: rgb(0xf4c20d),
+  front: 'a32', doorField: rgb(0xeceef0), sideLines: [], visorFilm: null, trim: rgb(0xbe1b2e),
+};
+
+/** Cab bulkhead x for a given stock. */
+export const stockCabX = (stock: Stock): number => stock.halfLength - 2.3;
+/** Interior wall half-width for a given stock. */
+export const stockInner = (stock: Stock): number => stock.halfWidth - 0.1;
+
 /** Intervals of the side wall that are not door openings. */
 export function wallSegments(stock: Stock = C20_STOCK): Array<[number, number]> {
+  const halfL = stock.halfLength;
   const segs: Array<[number, number]> = [];
-  let x = -L;
+  let x = -halfL;
   for (const d of [...stock.doors].sort((a, b) => a - b)) {
     segs.push([x, d - DOOR_HALF_W]);
     x = d + DOOR_HALF_W;
   }
-  segs.push([x, L]);
+  segs.push([x, halfL]);
   return segs;
 }
 
-/** Non-overlapping exterior panels, leaving an actual gap for every rubber joint. */
+/** Joint half-width at `x` for `stock`: narrower bellows and full-nose coupling gaps on Tvärbanan trams. */
+export function jointHalfW(stock: Stock, x: number): number {
+  if (stock.railY <= 0) return TRAIN_JOINT_HALF_W;
+  if (stock.couplings.some((c) => Math.abs(c - x) < 1e-6)) return TRAM_COUPLING_HALF_W;
+  return TRAM_BELLOWS_HALF_W;
+}
+
+/** Non-overlapping exterior panels, leaving an actual gap for every rubber joint or coupled tram nose. */
 export function bodyPanels(stock: Stock = C20_STOCK): Array<{ a: number; b: number; blue: boolean }> {
+  const halfL = stock.halfLength;
   const panels: Array<{ a: number; b: number; blue: boolean }> = [];
   for (const section of stock.sections) {
     const left = section.center - section.halfLength;
     const right = section.center + section.halfLength;
-    const lo = left + (left > -L ? TRAIN_JOINT_HALF_W : 0);
-    const hi = right - (right < L ? TRAIN_JOINT_HALF_W : 0);
+    const lo = left + (left > -halfL + 1e-6 ? jointHalfW(stock, left) : 0);
+    const hi = right - (right < halfL - 1e-6 ? jointHalfW(stock, right) : 0);
     for (const [start, end] of wallSegments(stock)) {
       const a = Math.max(start, lo), b = Math.min(end, hi);
       if (b <= a) continue;
@@ -247,9 +316,13 @@ export interface CabinSeat {
  */
 const X1_SOFAS = { [-1]: { seats: 2, aisle: 0.56 }, [1]: { seats: 3, aisle: 0.22 } } as const;
 
+const TRAM_AISLE = 0.44;
+const isTramStyle = (style: SeatStyle): boolean => style === 'a35' || style === 'a35s' || style === 'a32';
+
 /** Where the aisle runs across the car for a seating: negative edge, positive edge and its middle. */
 export function aisleBounds(style: SeatStyle): { neg: number; pos: number; center: number } {
   if (style === 'x1') return { neg: -X1_SOFAS[-1].aisle, pos: X1_SOFAS[1].aisle, center: (-X1_SOFAS[-1].aisle + X1_SOFAS[1].aisle) / 2 };
+  if (isTramStyle(style)) return { neg: -TRAM_AISLE, pos: TRAM_AISLE, center: 0 };
   return { neg: -I.seatAisle, pos: I.seatAisle, center: 0 };
 }
 
@@ -260,7 +333,8 @@ export function aisleCenter(style: SeatStyle): number {
 
 /** Moves a local cabin point `(x, z)` clear of coupled cabs and into the stock's walkable aisle. */
 export function clearAislePoint(stock: Stock, style: SeatStyle, x: number, z: number): { x: number; z: number } {
-  let nx = Math.max(-CAB_X + 0.5, Math.min(CAB_X - 0.5, x));
+  const cabX = stockCabX(stock);
+  let nx = Math.max(-cabX + 0.5, Math.min(cabX - 0.5, x));
   for (const c of stock.couplings) {
     if (Math.abs(nx - c) < CAB_DEPTH + 0.5) nx = c + (nx >= c ? 1 : -1) * (CAB_DEPTH + 0.5);
   }
@@ -297,17 +371,19 @@ interface Seating {
  * or the older stock's groups of four all along (the time machine's 1975
  * and Silverpilen); `c30` and `classic30` are the same on the C30's layout.
  */
-export type SeatStyle = 'c20' | 'classic' | 'c30' | 'classic30' | 'x60' | 'x1';
+export type SeatStyle = 'c20' | 'classic' | 'c30' | 'classic30' | 'x60' | 'x1' | 'a35' | 'a35s' | 'a32';
 
 /**
  * Every furnishing, for what must make room for the passengers of any of them. Spelled out as a record so a new
  * furnishing cannot be left out: the crowd once missed the X60's.
  */
-const EVERY_STYLE: Record<SeatStyle, SeatStyle> = { c20: 'c20', classic: 'classic', c30: 'c30', classic30: 'classic30', x60: 'x60', x1: 'x1' };
+const EVERY_STYLE: Record<SeatStyle, SeatStyle> = {
+  c20: 'c20', classic: 'classic', c30: 'c30', classic30: 'classic30', x60: 'x60', x1: 'x1', a35: 'a35', a35s: 'a35s', a32: 'a32',
+};
 export const SEAT_STYLES: readonly SeatStyle[] = Object.values(EVERY_STYLE);
 
 export function seatStyle(variant: TrainVariant): SeatStyle {
-  if (variant === 'x60' || variant === 'x1') return variant;
+  if (variant === 'x60' || variant === 'x1' || variant === 'a35' || variant === 'a35s' || variant === 'a32') return variant;
   if (variant === 'c30') return 'c30';
   if (variant === 'retro30') return 'classic30';
   return variant === 'retro' || variant === 'silver' ? 'classic' : 'c20';
@@ -317,6 +393,9 @@ export function seatStyle(variant: TrainVariant): SeatStyle {
 export function seatStock(style: SeatStyle): Stock {
   if (style === 'x60') return X60_STOCK;
   if (style === 'x1') return X1_STOCK;
+  if (style === 'a35') return A35_STOCK;
+  if (style === 'a35s') return A35S_STOCK;
+  if (style === 'a32') return A32_STOCK;
   return style === 'c30' || style === 'classic30' ? C30_STOCK : C20_STOCK;
 }
 
@@ -332,7 +411,8 @@ const seatings = new Map<SeatStyle, Seating>();
  * or the cabs where it is coupled to the next unit.
  */
 export function unitAisle(stock: Stock, x: number): { a: number; b: number } {
-  let a = -CAB_X, b = CAB_X;
+  const cabX = stockCabX(stock);
+  let a = -cabX, b = cabX;
   for (const c of stock.couplings) {
     if (c <= x) a = Math.max(a, c + CAB_DEPTH);
     else b = Math.min(b, c - CAB_DEPTH);
@@ -340,8 +420,6 @@ export function unitAisle(stock: Stock, x: number): { a: number; b: number } {
   return { a, b };
 }
 
-/** The inside of the side walls, from the center line. */
-const INNER = W - 0.1;
 /** Where the cab bulkheads stand, from the middle of the train. */
 export const CAB_X = L - 2.3;
 
@@ -365,8 +443,10 @@ function layoutSeats(style: SeatStyle): Seating {
   const seats: CabinSeat[] = [];
   const bays: SeatBay[] = [];
   const flex: FlexArea[] = [];
-  const za = I.seatAisle;
-  const zw = INNER - I.seatEdge;
+  const stock = seatStock(style);
+  const inner = stockInner(stock);
+  const za = isTramStyle(style) ? TRAM_AISLE : I.seatAisle;
+  const zw = inner - I.seatEdge;
 
   /** The seats and where the aisle ends on one side of it: two from `za`, or the X1's sofas. */
   const across = (side: 1 | -1) => (style === 'x1' ? X1_SOFAS[side] : { seats: 2, aisle: za });
@@ -415,9 +495,8 @@ function layoutSeats(style: SeatStyle): Seating {
     else sideSeats(b - pad, a + pad, side, true);
   };
 
-  const stock = seatStock(style);
   /** A section end at a cab: the train's own ends and both sides of every coupling. */
-  const cabEnd = (x: number) => Math.abs(x) >= L - 1e-6 || stock.couplings.some((c) => Math.abs(x - c) < 1e-6);
+  const cabEnd = (x: number) => Math.abs(x) >= stock.halfLength - 1e-6 || stock.couplings.some((c) => Math.abs(x - c) < 1e-6);
   let turn = 0;
   /** Which door a row of side seats starts from, taking turns too. */
   let from = 0;
@@ -478,21 +557,44 @@ function layoutSeats(style: SeatStyle): Seating {
           }
         }
       } else if (space.cab) {
-        // The cab is at the end without a door: a row along each wall from the door to the bulkhead.
+        // The cab is at the end without a door: trams get 2+2 transverse seats on both sides where they fit;
+        // metro gets a row along each wall from the door to the bulkhead.
         const cabAt: 1 | -1 = space.leftDoor ? 1 : -1;
         const back = cabAt > 0 ? gb : ga;
         const door = cabAt > 0 ? wa : wb;
-        for (const s of [-1, 1] as const) sideSeats(door, back, s, true);
+        if (style === 'a35' || style === 'a35s') {
+          for (const s of [-1, 1] as const) {
+            if (!groups(ga, gb, s)) {
+              if (gb - ga >= singleRow) single(cabAt > 0 ? gb : ga, -cabAt as 1 | -1, s);
+              else sideSeats(door, back, s, true);
+            }
+          }
+        } else {
+          for (const s of [-1, 1] as const) sideSeats(door, back, s, true);
+        }
+      } else if (!space.leftDoor && !space.rightDoor) {
+        // Short doorless middle module (A32): facing 2+2 bay on each wall, or centred side seats if narrow.
+        for (const s of [-1, 1] as const) {
+          if (!groups(ga, gb, s)) centredSeats(wa, wb, s, true);
+        }
       } else {
-        // A gangway at the end without a door.
+        // A gangway at the end without a door: A35 puts 2+2 transverse seats opposite a flex/longitudinal zone.
         const jointAt: 1 | -1 = space.leftDoor ? 1 : -1;
         const joint = jointAt > 0 ? wb : wa;
         const door = jointAt > 0 ? wa : wb;
         const length = Math.min(flexLength, wb - wa);
-        const flexEnd = joint - jointAt * length;
-        flex.push({ a: Math.min(joint, flexEnd), b: Math.max(joint, flexEnd), side });
-        if (Math.abs(flexEnd - door) >= sidePitch * 2) sideSeats(door, flexEnd, side, true);
-        sideSeats(door, joint, other, true);
+        if (length >= flexMin) {
+          const flexEnd = joint - jointAt * length;
+          flex.push({ a: Math.min(joint, flexEnd), b: Math.max(joint, flexEnd), side });
+          if (Math.abs(flexEnd - door) >= sidePitch * 2) sideSeats(door, flexEnd, side, true);
+        } else {
+          sideSeats(door, joint, side, true);
+        }
+        if ((style === 'a35' || style === 'a35s') && groups(ga, gb, other)) {
+          // 2+2 transverse bay fitted cleanly opposite the articulation flex zone.
+        } else {
+          sideSeats(door, joint, other, true);
+        }
       }
     }
   }
@@ -599,15 +701,14 @@ export function c30LightRing(end: 1 | -1): BufferGeometry {
 }
 
 /** A single-arm pantograph raised to the contact wire, on the roof over `x`. */
-function pantograph(b: MeshBuilder, x: number): void {
+function pantograph(b: MeshBuilder, x: number, roof = 3.82, contactY = CONTACT_WIRE_Y): void {
   const steel = rgb(0x6c7176);
   const dark = rgb(0x2a2d31);
-  const roof = 3.82;
   // The frame on its insulators.
   box(b, x - 1.1, x + 1.1, roof, roof + 0.08, -0.5, 0.5, dark);
   for (const ix of [x - 0.9, x + 0.9]) for (const iz of [-0.38, 0.38]) box(b, ix - 0.06, ix + 0.06, roof + 0.08, roof + 0.26, iz - 0.06, iz + 0.06, rgb(0xb0763a));
   // The lower arm leans back from its hinge, the upper forward to the head.
-  const knee = new Vector3(x + 0.9, roof + 0.85, 0);
+  const knee = new Vector3(x + 0.9, roof + (contactY - roof) * 0.45, 0);
   const strut = (from: Vector3, to: Vector3, r: number) => {
     const d = to.clone().sub(from);
     const geo = new CylinderGeometry(r, r, d.length(), 6);
@@ -617,21 +718,22 @@ function pantograph(b: MeshBuilder, x: number): void {
     geo.dispose();
   };
   for (const z of [-0.25, 0.25]) strut(new Vector3(x - 0.6, roof + 0.28, z), new Vector3(knee.x, knee.y, z * 0.3), 0.035);
-  strut(knee, new Vector3(x - 0.05, CONTACT_WIRE_Y - 0.12, 0), 0.03);
+  strut(knee, new Vector3(x - 0.05, contactY - 0.12, 0), 0.03);
   // The head: a bar across with horns at its ends, a little below the wire.
-  box(b, x - 0.12, x + 0.12, CONTACT_WIRE_Y - 0.14, CONTACT_WIRE_Y - 0.06, -0.8, 0.8, dark);
-  for (const z of [-0.88, 0.88]) box(b, x - 0.04, x + 0.04, CONTACT_WIRE_Y - 0.24, CONTACT_WIRE_Y - 0.1, z - 0.08, z + 0.08, dark);
+  box(b, x - 0.12, x + 0.12, contactY - 0.14, contactY - 0.06, -0.8, 0.8, dark);
+  for (const z of [-0.88, 0.88]) box(b, x - 0.04, x + 0.04, contactY - 0.24, contactY - 0.1, z - 0.08, z + 0.08, dark);
 }
 
 /** The passenger-cabin stretches along x, excluding the cabs at the ends and at every coupling. */
 function cabinSpans(stock: Stock): Array<[number, number]> {
+  const cabX = stockCabX(stock);
   const spans: Array<[number, number]> = [];
-  let a = -CAB_X;
+  let a = -cabX;
   for (const c of [...stock.couplings].sort((p, q) => p - q)) {
     if (c - CAB_DEPTH > a) spans.push([a, c - CAB_DEPTH]);
     a = Math.max(a, c + CAB_DEPTH);
   }
-  if (CAB_X > a) spans.push([a, CAB_X]);
+  if (cabX > a) spans.push([a, cabX]);
   return spans;
 }
 
@@ -640,98 +742,164 @@ function unitSpans(stock: Stock, reach: number): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
   let a = -reach;
   for (const c of [...stock.couplings].sort((p, q) => p - q)) {
-    if (c - TRAIN_JOINT_HALF_W > a) spans.push([a, c - TRAIN_JOINT_HALF_W]);
-    a = Math.max(a, c + TRAIN_JOINT_HALF_W);
+    const gap = jointHalfW(stock, c);
+    if (c - gap > a) spans.push([a, c - gap]);
+    a = Math.max(a, c + gap);
   }
   if (reach > a) spans.push([a, reach]);
   return spans;
 }
 
 function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stock): Generator<void, void> {
+  const halfL = stock.halfLength;
+  const halfW = stock.halfWidth;
+  const railY = stock.railY;
+  const isTram = C.front === 'a35' || C.front === 'a32';
   const x60 = C.front === 'x60';
   // How far the full-size body runs: to the ends, or on the X60 to where its nose starts to narrow.
-  const reach = x60 ? X60_NOSE_START : L;
-  // Underframe: split at couplings so the gap between coupled units stays open around the coupler.
+  const reach = x60 ? X60_NOSE_START : halfL;
+  const winLo = isTram ? railY + 1.12 : WIN_LO;
+  const winHi = isTram ? railY + 2.57 : WIN_HI;
+  const shoulder = isTram ? railY + 3.15 : SHOULDER;
+  const roofTop = isTram ? railY + 3.58 : 3.8;
+  const skirtLo = isTram ? railY + 0.20 : 0.45;
+  // Keep tram underframe strictly below `FLOOR` (`1.10`) so the blue outer skirt never pokes through the cabin floor!
+  const skirtHi = isTram ? FLOOR - 0.05 : 1.02;
+  const bodyLo = isTram ? FLOOR - 0.06 : 1.0;
+  // Underframe: split at couplings so the gap between coupled units stays open around the coupler / coupled noses.
   for (const [u0, u1] of unitSpans(stock, reach)) {
-    box(ext, u0, u1, 0.45, 1.02, -W + 0.05, W - 0.05, C.skirt);
-    // The C30's panels hang down over the bogies as well.
-    if (C.smooth) for (const side of [-1, 1]) box(ext, u0, u1, 0.16, 0.5, side * (W - 0.09), side * (W - 0.05), C.skirt);
+    box(ext, u0, u1, skirtLo, skirtHi, -halfW + 0.05, halfW - 0.05, C.skirt);
+    // The C30's panels hang down over the bogies as well; trams have a slim lower skirt shadow.
+    if (C.smooth && !isTram) for (const side of [-1, 1]) box(ext, u0, u1, 0.16, 0.5, side * (halfW - 0.09), side * (halfW - 0.05), C.skirt);
   }
 
+  const roofR = isTram ? 2.35 : 2.725;
+  const roofAngle = isTram ? 0.61 : 0.585;
+  const roofYAt = (z: number) => roofTop - roofR + Math.sqrt(Math.max(0, roofR * roofR - z * z));
   for (const { center: cx, halfLength } of stock.sections) {
-    // Arched roof, from shoulder to shoulder.
-    const r = 2.725;
-    const a = Math.max(-reach, cx - halfLength + TRAIN_JOINT_HALF_W), b = Math.min(reach, cx + halfLength - TRAIN_JOINT_HALF_W);
-    roofArc(ext, (a + b) / 2, 3.8 - r, r, 0.585, b - a, C.roof);
+    // Arched roof, from shoulder to shoulder, respecting articulation/coupling joint widths cleanly.
+    const left = cx - halfLength, right = cx + halfLength;
+    const a = Math.max(-reach, left + (left > -halfL + 1e-6 ? jointHalfW(stock, left) : 0));
+    const b = Math.min(reach, right - (right < halfL - 1e-6 ? jointHalfW(stock, right) : 0));
+    if (b > a) roofArc(ext, (a + b) / 2, roofTop - roofR, roofR, roofAngle, b - a, C.roof);
     // Roof-mounted air conditioning pods.
-    if (C.roofPods) for (const ax of [cx]) {
-      box(ext, ax - 1.5, ax + 1.5, 3.68, 3.86, -0.6, 0.6, rgb(0x9a9fa5), 99, ['ny']);
-      for (let g = -1.1; g <= 1.1; g += 0.37) box(ext, ax + g - 0.05, ax + g + 0.05, 3.86, 3.89, -0.5, 0.5, rgb(0x3a3d42), 99, ['ny']);
+    if (C.roofPods && b - a > 3.2) for (const ax of [cx]) {
+      const podHalf = Math.min(1.5, (b - a) * 0.28);
+      const podColor = isTram ? rgb(0x8b9298) : rgb(0x9a9fa5);
+      box(ext, ax - podHalf, ax + podHalf, roofTop - 0.12, roofTop + 0.06, -0.58, 0.58, podColor, 99, ['ny']);
+      for (let g = -podHalf + 0.35; g <= podHalf - 0.35; g += 0.37) {
+        box(ext, ax + g - 0.05, ax + g + 0.05, roofTop + 0.06, roofTop + 0.09, -0.48, 0.48, rgb(0x3a3d42), 99, ['ny']);
+      }
     }
-    // Bogies with wheels.
-    for (const bx of [cx - halfLength + 2.5, cx + halfLength - 2.5]) {
-      box(ext, bx - 1.4, bx + 1.4, 0.3, 0.62, -1.15, 1.15, C.bogie, 99, ['py']);
-      for (const wx of [bx - 1.0, bx + 1.0]) {
+    // Bogies with wheels (kept strictly below `FLOOR` on low-floor trams so nothing pokes above cabin floor!).
+    const bogieInset = Math.min(2.5, halfLength * 0.45);
+    const bogies = halfLength < 2.2 ? [cx] : [cx - halfLength + bogieInset, cx + halfLength - bogieInset];
+    for (const bx of bogies) {
+      const wheelR = isTram ? 0.15 : 0.4;
+      const wheelY = railY + wheelR;
+      const bogieHi = isTram ? FLOOR - 0.06 : railY + 0.42;
+      box(ext, bx - 1.1, bx + 1.1, railY + 0.12, bogieHi, -1.05, 1.05, C.bogie, 99, ['py']);
+      for (const wx of [bx - 0.85, bx + 0.85]) {
         for (const wz of [-0.72, 0.72]) {
-          const wheel = new CylinderGeometry(0.4, 0.4, 0.12, 6);
-          ext.geometry(wheel, new Matrix4().makeRotationX(Math.PI / 2).setPosition(wx, 0.4, wz), C.wheel);
+          const wheel = new CylinderGeometry(wheelR, wheelR, 0.12, 6);
+          ext.geometry(wheel, new Matrix4().makeRotationX(Math.PI / 2).setPosition(wx, wheelY, wz), C.wheel);
           wheel.dispose();
         }
       }
     }
   }
   yield;
-  // One continuous folded shell per gangway. The body panels stop at its edges.
+  // One continuous folded shell per gangway, clipped strictly to the curved roof arc so folds never poke above roof!
+  // On trams the bottom hem stays flat & straight down to `skirtLo` (square bottom corners so no inner wall peeks out!).
   for (const gx of stock.articulations) {
+    const bw = jointHalfW(stock, gx);
     const rings: Ring[] = [];
     const samples = 8;
     for (let i = 0; i <= samples; i++) {
       const t = i / samples;
-      const fold = (1 - Math.cos(t * Math.PI * 8)) * 0.022;
-      rings.push(roundedRing(gx - TRAIN_JOINT_HALF_W + t * TRAIN_JOINT_HALF_W * 2, W - 0.065 + fold, 1.0, 3.8 - 0.06 + fold, 0.22, 1));
+      const fold = (1 - Math.cos(t * Math.PI * 8)) * (isTram ? 0.015 : 0.022);
+      const hw = halfW - 0.065 + fold;
+      const ring = isTram
+        ? (() => {
+            const r = 0.22;
+            const y0 = skirtLo;
+            const y1 = roofTop - 0.06 + fold;
+            const p: Vector3[] = [];
+            const n: Vector3[] = [];
+            // Top-right rounded corner, top-left rounded corner, then crisp square bottom corners at exact `y0 = skirtLo`!
+            for (const [cz, cy, a0] of [[hw - r, y1 - r, 0], [-(hw - r), y1 - r, Math.PI / 2]] as const) {
+              for (let k = 0; k <= 1; k++) {
+                const a = a0 + k * (Math.PI / 2);
+                const ca = Math.cos(a), sa = Math.sin(a);
+                p.push(new Vector3(gx - bw + t * bw * 2, Math.min(cy + sa * r, roofYAt(cz + ca * r) - 0.015), cz + ca * r));
+                n.push(new Vector3(0, sa, ca));
+              }
+            }
+            const xRing = gx - bw + t * bw * 2;
+            p.push(new Vector3(xRing, y0, -hw), new Vector3(xRing, y0, hw));
+            n.push(new Vector3(0, -0.7, -0.7), new Vector3(0, -0.7, 0.7));
+            return { p, n };
+          })()
+        : (() => {
+            const r = roundedRing(gx - bw + t * bw * 2, hw, bodyLo, roofTop - 0.06 + fold, 0.22, 1);
+            for (const p of r.p) p.y = Math.max(bodyLo, Math.min(p.y, roofYAt(p.z) - 0.015));
+            return r;
+          })();
+      rings.push(ring);
     }
     sweep(ext, rings, C.bellows);
     yield;
   }
-  // Where two units are coupled, two flat cab ends face each other over the coupler, clipped to the roof arc so the
-  // corners never poke above the roof.
-  const roofYAt = (z: number) => 3.8 - 2.725 + Math.sqrt(Math.max(0, 2.725 * 2.725 - z * z));
+  // Where two units are coupled: trams show two full facing A35/A32 noses over a compact coupler bar;
+  // metro/commuter units keep their flat cab ends clipped to the roof arc.
+  const tramColors = isTram
+    ? { body: C.body, roof: C.roof, skirt: C.skirt, mask: C.mask, bogie: C.bogie, visor: C.visorFilm ?? undefined, trim: C.trim ?? undefined }
+    : null;
   for (const gx of stock.couplings) {
-    for (const end of [-1, 1] as const) {
-      const ring = roundedRing(gx + end * TRAIN_JOINT_HALF_W, W - 0.02, 0.45, 3.78, 0.28);
-      for (const p of ring.p) p.y = Math.min(p.y, roofYAt(p.z) - 0.01);
-      const center = new Vector3(gx + end * TRAIN_JOINT_HALF_W, 2, 0);
-      for (let i = 0; i < ring.p.length; i++) ext.tri(center, ring.p[(i + 1) % ring.p.length], ring.p[i], (p) => (p.y < 1.0 ? C.skirt : p.y > SHOULDER ? C.roof : C.nose));
+    if (isTram && tramColors) {
+      for (const end of [-1, 1] as const) {
+        const baseX = gx - end * TRAM_COUPLING_HALF_W;
+        if (C.front === 'a35') a35Nose(ext, glass, end, baseX, halfW, railY, tramColors);
+        else a32Nose(ext, glass, end, baseX, halfW, railY, tramColors);
+      }
+      box(ext, gx - 0.24, gx + 0.24, railY + 0.26, railY + 0.42, -0.14, 0.14, C.bogie);
+      continue;
     }
-    box(ext, gx - TRAIN_JOINT_HALF_W, gx + TRAIN_JOINT_HALF_W, 0.6, 0.85, -0.18, 0.18, C.bogie);
+    for (const end of [-1, 1] as const) {
+      const ring = roundedRing(gx + end * TRAIN_JOINT_HALF_W, halfW - 0.02, skirtLo, roofTop - 0.02, 0.26);
+      for (const p of ring.p) p.y = Math.min(p.y, roofYAt(p.z) - 0.01);
+      const center = new Vector3(gx + end * TRAIN_JOINT_HALF_W, (skirtLo + roofTop) * 0.5, 0);
+      for (let i = 0; i < ring.p.length; i++) ext.tri(center, ring.p[(i + 1) % ring.p.length], ring.p[i], (p) => (p.y < bodyLo ? C.skirt : p.y > shoulder ? C.roof : C.nose));
+    }
+    box(ext, gx - TRAIN_JOINT_HALF_W, gx + TRAIN_JOINT_HALF_W, railY + 0.30, railY + 0.54, -0.16, 0.16, C.bogie);
   }
 
-  // Side walls: ribbed stainless below, dark window band, blue above; or the C30's smooth sides, a window to each bay.
-  const pitch = C.smooth ? SMOOTH_PITCH : C.fluted ? X1_PITCH : 3.2;
-  const post = C.smooth ? 0.2 : C.fluted ? X1_POST : 0.08;
+  // Side walls: ribbed stainless below, dark window band, blue above; or smooth sides, a window to each bay.
+  const pitch = isTram ? 1.95 : C.smooth ? SMOOTH_PITCH : C.fluted ? X1_PITCH : 3.2;
+  const post = isTram ? 0.08 : C.smooth ? 0.2 : C.fluted ? X1_POST : 0.08;
   // On the X60 the cab side behind the nose is plain body, so window openings, glass and seals stop at `cabPlain`.
   const cabPlain = x60 ? x60Cab(stock, 1).plain : reach;
   for (const side of [-1, 1] as const) {
-    const zo = side * W;
-    const zi = side * (W - 0.05);
+    const zo = side * halfW;
+    const zi = side * (halfW - 0.05);
     const inner: BoxFace = side > 0 ? 'nz' : 'pz';
     const outerOnly: BoxFace[] = ['px', 'nx', 'py', 'ny', inner];
     const sideSkip: BoxFace[] = ['py', 'ny', inner];
     for (const panel of bodyPanels(stock)) {
       const a = Math.max(-reach, panel.a), b = Math.min(reach, panel.b), blue = panel.blue;
       if (b <= a) continue;
-      if (C.smooth) box(ext, a, b, 1.0, WIN_LO, zi, zo, C.body, 99, sideSkip);
+      if (C.smooth) box(ext, a, b, bodyLo, winLo, zi, zo, C.body, 99, sideSkip);
       else if (C.fluted) {
         // The X1's flutes: narrow raised strips standing a little proud of the painted body, under the windows.
-        box(ext, a, b, 1.0, WIN_LO, zi, zo, scale(C.body, 0.9), 99, sideSkip);
+        box(ext, a, b, bodyLo, winLo, zi, zo, scale(C.body, 0.9), 99, sideSkip);
         const z1 = zo + side * 0.012;
-        for (let m = a + X1_FLUTE / 2; m < b - 0.02; m += X1_FLUTE) box(ext, m, Math.min(b, m + 0.06), 1.1, WIN_LO - 0.08, Math.min(zo, z1), Math.max(zo, z1), C.rib, 99, outerOnly);
+        for (let m = a + X1_FLUTE / 2; m < b - 0.02; m += X1_FLUTE) box(ext, m, Math.min(b, m + 0.06), 1.1, winLo - 0.08, Math.min(zo, z1), Math.max(zo, z1), C.rib, 99, outerOnly);
       } else {
         // Corrugation: alternating strips, every other one slightly proud.
         const strips = 6;
-        const h = (WIN_LO - 1.0) / strips;
+        const h = (winLo - bodyLo) / strips;
         for (let i = 0; i < strips; i++) {
-          const y0 = 1.0 + i * h;
+          const y0 = bodyLo + i * h;
           const proud = i % 2 === 0;
           const z1 = proud ? zo + side * 0.012 : zo;
           ext.box(
@@ -743,56 +911,105 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
           );
         }
       }
-      box(ext, a, b, WIN_HI, 3.08, zi, zo, C.smooth ? C.body : C.band, 99, outerOnly);
-      box(ext, a, b, 3.08, SHOULDER, zi, zo, blue && !C.smooth ? C.blue : C.body, 99, outerOnly);
+      // A35 crisp horizontal white accent lines at 0.68 and 0.99 m above rail; A32 thin bottom white trim line.
+      if (C.sideLines.length) {
+        const z0 = Math.min(zo, zo + side * 0.014), z1 = Math.max(zo, zo + side * 0.014);
+        for (const hLine of C.sideLines) {
+          box(ext, a, b, railY + hLine, railY + hLine + 0.06, z0, z1, rgb(0xe8ebee), 99, outerOnly);
+        }
+      } else if (C.front === 'a32') {
+        const z0 = Math.min(zo, zo + side * 0.014), z1 = Math.max(zo, zo + side * 0.014);
+        box(ext, a, b, railY + 0.34, railY + 0.40, z0, z1, rgb(0xe8ebee), 99, outerOnly);
+      }
+      const bandTop = isTram ? winHi + 0.10 : 3.08;
+      box(ext, a, b, winHi, bandTop, zi, zo, C.smooth ? C.body : C.band, 99, outerOnly);
+      box(ext, a, b, bandTop, shoulder, zi, zo, blue && !C.smooth ? C.blue : C.body, 99, outerOnly);
       const wa = Math.max(a, -cabPlain), wb = Math.min(b, cabPlain);
-      if (a < wa) box(ext, a, wa, WIN_LO, WIN_HI, zi, zo, C.body, 99, sideSkip);
-      if (wb < b) box(ext, wb, b, WIN_LO, WIN_HI, zi, zo, C.body, 99, sideSkip);
+      if (a < wa) box(ext, a, wa, winLo, winHi, zi, zo, C.body, 99, sideSkip);
+      if (wb < b) box(ext, wb, b, winLo, winHi, zi, zo, C.body, 99, sideSkip);
       if (wb <= wa) continue;
       const pillar = C.smooth ? C.body : C.band;
       const posts = windowPosts(wa, wb, pitch);
       for (const m of posts) {
         const x0 = Math.max(wa, m - post), x1 = Math.min(wb, m + post);
-        if (x1 > x0) box(ext, x0, x1, WIN_LO, WIN_HI, zi, zo, pillar, 99, sideSkip);
+        if (x1 > x0) box(ext, x0, x1, winLo, winHi, zi, zo, pillar, 99, sideSkip);
       }
       // One double-sided pane per window span instead of a 6-faced box: avoids 6x transparent overdraw.
-      const gz = side * (W - 0.03);
-      glass.quad(new Vector3(wa, WIN_LO, gz), new Vector3(wb, WIN_LO, gz), new Vector3(wb, WIN_HI, gz), new Vector3(wa, WIN_HI, gz), C.body);
+      const gz = side * (halfW - 0.03);
+      glass.quad(new Vector3(wa, winLo, gz), new Vector3(wb, winLo, gz), new Vector3(wb, winHi, gz), new Vector3(wa, winHi, gz), C.body);
       // Black rubber seals around every pane, standing a little proud of the glass.
-      const seal0 = side * (W - 0.035);
-      const seal1 = side * (W + 0.004);
+      const seal0 = side * (halfW - 0.035);
+      const seal1 = side * (halfW + 0.004);
       const seal = (x0: number, x1: number, y0: number, y1: number) => box(ext, x0, x1, y0, y1, Math.min(seal0, seal1), Math.max(seal0, seal1), C.mask, 99, outerOnly);
-      seal(wa, wb, WIN_LO, WIN_LO + 0.04);
-      seal(wa, wb, WIN_HI - 0.04, WIN_HI);
+      seal(wa, wb, winLo, winLo + 0.04);
+      seal(wa, wb, winHi - 0.04, winHi);
       for (const m of posts) {
         const left = m - post, right = m + post;
-        if (left > wa) seal(Math.max(wa, left - 0.04), left, WIN_LO, WIN_HI);
-        if (right < wb) seal(right, Math.min(wb, right + 0.04), WIN_LO, WIN_HI);
+        if (left > wa) seal(Math.max(wa, left - 0.04), left, winLo, winHi);
+        if (right < wb) seal(right, Math.min(wb, right + 0.04), winLo, winHi);
       }
     }
     for (const d of stock.doors) {
-      // Blue over the doors, but the X60's band runs on over them along a silver cantrail.
-      box(ext, d - DOOR_HALF_W, d + DOOR_HALF_W, DOOR_TOP, SHOULDER, zi, zo, C.cantrail ? C.body : C.blue, 99, outerOnly);
-      // Dark door frame.
-      for (const e of [-1, 1]) box(ext, d + e * DOOR_HALF_W - 0.05, d + e * DOOR_HALF_W + 0.05, 1.0, DOOR_TOP, zo - side * 0.06, zo + side * 0.02, C.band, 99, ['py', 'ny', inner]);
+      if (C.doorField) {
+        // Tvärbanan white painted door surround rising over the cantrail up to the roof edge.
+        const fieldHalf = C.front === 'a32' ? 1.0 : 0.85;
+        const z0 = Math.min(zo, zo + side * 0.012), z1 = Math.max(zo, zo + side * 0.012);
+        box(ext, d - fieldHalf, d + fieldHalf, DOOR_TOP, shoulder + 0.06, zi, zo + side * 0.012, C.doorField, 99, outerOnly);
+        // Narrow white framing strips flanking the doorway on A35 (and wide white border on A32).
+        for (const e of [-1, 1]) {
+          const fx0 = d + e * DOOR_HALF_W, fx1 = d + e * fieldHalf;
+          box(ext, fx0, fx1, bodyLo, DOOR_TOP, z0, z1, C.doorField, 99, outerOnly);
+        }
+        // Dark door pocket frame right at the opening edges.
+        for (const e of [-1, 1]) box(ext, d + e * DOOR_HALF_W - 0.04, d + e * DOOR_HALF_W + 0.04, bodyLo, DOOR_TOP, zo - side * 0.05, zo + side * 0.02, C.mask, 99, ['py', 'ny', inner]);
+        // A35 red emergency release box (0.12 x 0.10 m) beside each door at upper white line height.
+        if (C.front === 'a35') {
+          const ex = d + side * (fieldHalf + 0.14);
+          box(ext, ex - 0.06, ex + 0.06, railY + 0.96, railY + 1.08, z0, zo + side * 0.02, rgb(0xc82424), 99, outerOnly);
+        }
+      } else {
+        // Blue over the doors, but the X60's band runs on over them along a silver cantrail.
+        box(ext, d - DOOR_HALF_W, d + DOOR_HALF_W, DOOR_TOP, shoulder, zi, zo, C.cantrail ? C.body : C.blue, 99, outerOnly);
+        // Dark door frame.
+        for (const e of [-1, 1]) box(ext, d + e * DOOR_HALF_W - 0.05, d + e * DOOR_HALF_W + 0.05, bodyLo, DOOR_TOP, zo - side * 0.06, zo + side * 0.02, C.band, 99, ['py', 'ny', inner]);
+      }
     }
     // The black windshield mask wraps a short way onto the cab sides, at the train's ends and either side of a coupling.
-    const mask = (x0: number, x1: number) => box(ext, x0, x1, WIN_LO, 3.08, Math.min(zo, zo + side * 0.014), Math.max(zo, zo + side * 0.014), C.mask, 99, outerOnly);
-    // On the C30 the cab's side stays white, with its own tall dark window and a smaller one in the cab door behind it.
+    const mask = (x0: number, x1: number) => box(ext, x0, x1, winLo, 3.08, Math.min(zo, zo + side * 0.014), Math.max(zo, zo + side * 0.014), C.mask, 99, outerOnly);
+    // On the C30 / trams the cab's side stays body-coloured with a tall cab side window and cab door behind it.
     const cabSide = (front: number, back: number) => {
       if (!C.smooth && !C.fluted) { mask(front, back); return; }
       const z0 = Math.min(zo, zo + side * 0.014);
       const z1 = Math.max(zo, zo + side * 0.014);
       const dir = Math.sign(back - front);
-      box(ext, front, back, WIN_LO - 0.02, 3.1, z0, z1, C.body, 99, outerOnly);
+      if (isTram) {
+        // Tram cab side: continuous blue panel + narrow cab side door with tall glazed window + crisp door seams
+        // (the triangular front corner window continues seamlessly onto the nose cheek!).
+        const doorStart = front + dir * 0.16;
+        const doorEnd = front + dir * 0.92;
+        const panelEnd = front + dir * 1.15;
+        box(ext, front, panelEnd, winLo - 0.02, winHi + 0.06, z0, z1, C.body, 99, outerOnly);
+        // Dark vertical cab-door seam grooves from bodyLo to shoulder.
+        const seamZ0 = Math.min(zo, zo + side * 0.016), seamZ1 = Math.max(zo, zo + side * 0.016);
+        box(ext, doorStart - 0.015, doorStart + 0.015, bodyLo, winHi + 0.08, seamZ0, seamZ1, C.mask, 99, outerOnly);
+        box(ext, doorEnd - 0.015, doorEnd + 0.015, bodyLo, winHi + 0.08, seamZ0, seamZ1, C.mask, 99, outerOnly);
+        // Tall glazed cab-door upper window with crisp dark rubber seal.
+        const winZ0 = Math.min(zo, zo + side * 0.018), winZ1 = Math.max(zo, zo + side * 0.018);
+        box(ext, front + dir * 0.24, front + dir * 0.84, winLo + 0.08, winHi - 0.04, winZ0, winZ1, C.mask, 99, outerOnly);
+        return;
+      }
+      box(ext, front, back, winLo - 0.02, 3.1, z0, z1, C.body, 99, outerOnly);
       const pane = (from: number, to: number, y0: number, y1: number) =>
         box(ext, front + dir * from, front + dir * to, y0, y1, Math.min(zo, zo + side * 0.02), Math.max(zo, zo + side * 0.02), C.mask, 99, outerOnly);
-      pane(0.25, 0.95, C.fluted ? WIN_LO : 1.72, 3.0);
-      pane(1.6, 2.15, 2.1, 2.95);
+      pane(0.22, 1.05, C.fluted ? WIN_LO : 1.72, 3.0);
+      pane(1.5, 2.08, 2.1, 2.95);
     };
     if (x60) for (const end of [-1, 1] as const) x60CabSide(ext, end, side, x60Cab(stock, end), x60Colors(C));
-    else for (const end of [-1, 1]) cabSide(end * L, end * (L - 2.6));
-    for (const gx of stock.couplings) for (const end of [-1, 1]) cabSide(gx + end * TRAIN_JOINT_HALF_W, gx + end * 2.6);
+    else for (const end of [-1, 1]) cabSide(end * halfL, end * (halfL - 2.4));
+    for (const gx of stock.couplings) {
+      const gap = jointHalfW(stock, gx);
+      for (const end of [-1, 1]) cabSide(gx + end * gap, gx + end * (gap + 2.0));
+    }
     // The X1's white lines: the broad one under the windows breaks at each doorway, the thin one runs on over the doors.
     if (C.stripes) {
       const z0 = Math.min(zo, zo + side * 0.018), z1 = Math.max(zo, zo + side * 0.018);
@@ -803,12 +1020,12 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
         else runs.push({ a, b });
       }
       for (const { a, b } of runs) {
-        box(ext, Math.max(-L, a), Math.min(L, b), X1_STRIPES.low[0], X1_STRIPES.low[1], z0, z1, X1_STRIPES.color, 99, outerOnly);
+        box(ext, Math.max(-halfL, a), Math.min(halfL, b), X1_STRIPES.low[0], X1_STRIPES.low[1], z0, z1, X1_STRIPES.color, 99, outerOnly);
       }
       for (const { center, halfLength } of stock.sections) {
         const left = center - halfLength, right = center + halfLength;
-        const a = left > -L ? left + TRAIN_JOINT_HALF_W : -L;
-        const b = right < L ? right - TRAIN_JOINT_HALF_W : L;
+        const a = left > -halfL ? left + TRAIN_JOINT_HALF_W : -halfL;
+        const b = right < halfL ? right - TRAIN_JOINT_HALF_W : halfL;
         box(ext, a, b, X1_STRIPES.high[0], X1_STRIPES.high[1], z0, z1, X1_STRIPES.color, 99, outerOnly);
       }
     }
@@ -824,9 +1041,18 @@ function* exterior(ext: MeshBuilder, glass: MeshBuilder, C: Palette, stock: Stoc
       }
     }
   }
-  for (const i of C.pantographs) pantograph(ext, stock.sections[i].center);
+  const pantoContact = isTram ? TRAM_GAUGE.contactY : CONTACT_WIRE_Y;
+  for (const i of C.pantographs) if (stock.sections[i]) pantograph(ext, stock.sections[i].center, roofTop + 0.02, pantoContact);
 
   yield;
+  if (isTram && tramColors) {
+    for (const end of [-1, 1] as const) {
+      if (C.front === 'a35') a35Nose(ext, glass, end, end * halfL, halfW, railY, tramColors);
+      else a32Nose(ext, glass, end, end * halfL, halfW, railY, tramColors);
+      yield;
+    }
+    return;
+  }
   if (x60) {
     for (const end of [-1, 1] as const) {
       x60Nose(ext, glass, end, x60Cab(stock, end).band, x60Colors(C));
@@ -1059,9 +1285,10 @@ function x60Colors(C: Palette) {
 
 function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle, stock: Stock): Generator<void, void> {
   const b = s.lit;
+  const isTram = C.front === 'a35' || C.front === 'a32';
   const floor = s.artLayer(vinylTexture());
   const columns = s.artLayer(columnTexture());
-  const maps = s.artLayer(routeMapTexture());
+  const maps = s.artLayer(isTram ? tramRouteMapTexture() : routeMapTexture());
   const posters = s.artLayer(cabinPosterTexture());
   const pole = (x: number, z: number, top: number, bottom = FLOOR) => {
     const geo = new CylinderGeometry(I.poleRadius, I.poleRadius, top - bottom, 6, 1, true);
@@ -1089,8 +1316,11 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     layer.tri(p0, p1, p2, rgb(0xffffff), { uvs: [[0, 0], [1, 0], [1, 1]] });
     layer.tri(p0, p2, p3, rgb(0xffffff), { uvs: [[0, 0], [1, 1], [0, 1]] });
   };
-  const inner = INNER;
-  const cabX = CAB_X;
+  const inner = stockInner(stock);
+  const cabX = stockCabX(stock);
+  const halfL = stock.halfLength;
+  const winLo = isTram ? stock.railY + 1.12 : WIN_LO;
+  const winHi = isTram ? Math.min(2.96, stock.railY + 2.57) : WIN_HI;
   const WALL_TOP = 3.05;
 
   const spans = cabinSpans(stock);
@@ -1115,12 +1345,12 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
         if (a < wa) box(b, a, wa, FLOOR, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace, 'ny']);
         if (wb < bb) box(b, wb, bb, FLOOR, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace, 'ny']);
         if (wb <= wa) continue;
-        box(b, wa, wb, FLOOR, WIN_LO, z0, z1, C.lining, 4, [outFace, 'ny']);
-        box(b, wa, wb, WIN_HI, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace]);
+        box(b, wa, wb, FLOOR, winLo, z0, z1, C.lining, 4, [outFace, 'ny']);
+        box(b, wa, wb, winHi, WALL_TOP - 0.09, z0, z1, C.lining, 4, [outFace]);
         // The X1's pale posts follow its windows, out to the body, so the painted outside does not show between them.
-        if (!C.fluted) for (let m = wa; m <= wb; m += 3.2) box(b, m - 0.1, m + 0.1, WIN_LO, WIN_HI, side * (inner - 0.08), z1, C.mullion, 99, [outFace]);
+        if (!C.fluted) for (let m = wa; m <= wb; m += isTram ? 1.85 : 3.2) box(b, m - 0.08, m + 0.08, winLo, winHi, side * (inner - 0.06), z1, C.mullion, 99, [outFace]);
         // A slim window sill, clear of the side seats' backs.
-        box(b, wa, wb, WIN_LO - 0.03, WIN_LO, side * (inner - 0.08), z1, C.mullion, 99, [outFace, 'ny']);
+        box(b, wa, wb, winLo - 0.03, winLo, side * (inner - 0.06), z1, C.mullion, 99, [outFace, 'ny']);
       }
     }
     for (const d of stock.doors) {
@@ -1158,15 +1388,15 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   // Separate luminous diffusers, ceiling seams and ventilation channels from the C20 reference.
   // The X60's roof falls away over its cabs, so its ceiling stops at their bulkheads; at every coupling the ceiling
   // also stops at the coupled cabs' bulkheads rather than poking into the gap between units.
-  const ceilingReach = C.front === 'x60' ? cabX : L;
+  const ceilingReach = C.front === 'x60' || isTram ? cabX : halfL;
   const isCoupling = (x: number) => stock.couplings.some((c) => Math.abs(c - x) < 1e-6);
   for (const { center: cx, halfLength } of stock.sections) {
-    const r = 2.83;
+    const r = isTram ? 2.45 : 2.83;
     const left = cx - halfLength, right = cx + halfLength;
     const leftCab = isCoupling(left), rightCab = isCoupling(right);
     const ca = Math.max(-ceilingReach, left + (leftCab ? CAB_DEPTH : 0.1));
     const cb = Math.min(ceilingReach, right - (rightCab ? CAB_DEPTH : 0.1));
-    roofArc(b, (ca + cb) / 2, 3.42 - r, r, 0.515, cb - ca, C.ceiling);
+    roofArc(b, (ca + cb) / 2, 3.42 - r, r, isTram ? 0.54 : 0.515, cb - ca, C.ceiling);
     const x0 = Math.max(left + (leftCab ? CAB_DEPTH : 0.3), -cabX);
     const x1 = Math.min(right - (rightCab ? CAB_DEPTH : 0.3), cabX);
     if (x0 < x1) {
@@ -1176,22 +1406,40 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
         const outFace: BoxFace = side > 0 ? 'pz' : 'nz';
         box(b, x0, x1, I.ventilationY, I.ventilationY + I.ventilationWidth, side * (inner - I.ceilingSeam), side * inner, rgb(0x7c898f), 99, [outFace, 'px', 'nx']);
       }
+      // On A35, two unbroken 4000 K luminous cove strips run along the full section ceiling edges.
+      if (C.front === 'a35') {
+        for (const side of [-1, 1]) {
+          const z = side * (inner - 0.34);
+          box(s.unlit, x0, x1, I.lightY - I.ceilingSeam, I.lightY + 0.01, z - 0.09, z + 0.09, rgb(0xf8faf8), 99, ['py']);
+        }
+      }
     }
-    for (let x = x0; x < x1; x += I.lightPitch) {
-      const end = Math.min(x + I.lightLength, x1);
-      box(b, x, x + I.ceilingSeam, I.ceilingPanelY - I.ceilingSeam, I.ceilingPanelY, -inner, inner, rgb(0x9ca7ad), 99, ['py', 'pz', 'nz']);
-      for (const side of [-1, 1]) {
-        const z = side * I.lightZ;
-        box(b, x, end, I.lightY, I.lightY + I.ceilingSeam * 3, z - I.lightWidth / 2 - I.ceilingSeam, z + I.lightWidth / 2 + I.ceilingSeam, rgb(0x89969e), 99, ['py']);
-        box(s.unlit, x + I.ceilingSeam, end - I.ceilingSeam, I.lightY - I.ceilingSeam, I.lightY, z - I.lightWidth / 2, z + I.lightWidth / 2, rgb(0xf3f7f5), 99, ['py']);
+    if (C.front !== 'a35') {
+      for (let x = x0; x < x1; x += I.lightPitch) {
+        const end = Math.min(x + I.lightLength, x1);
+        box(b, x, x + I.ceilingSeam, I.ceilingPanelY - I.ceilingSeam, I.ceilingPanelY, -inner, inner, rgb(0x9ca7ad), 99, ['py', 'pz', 'nz']);
+        for (const side of [-1, 1]) {
+          const z = side * Math.min(I.lightZ, inner - 0.34);
+          box(b, x, end, I.lightY, I.lightY + I.ceilingSeam * 3, z - I.lightWidth / 2 - I.ceilingSeam, z + I.lightWidth / 2 + I.ceilingSeam, rgb(0x89969e), 99, ['py']);
+          box(s.unlit, x + I.ceilingSeam, end - I.ceilingSeam, I.lightY - I.ceilingSeam, I.lightY, z - I.lightWidth / 2, z + I.lightWidth / 2, rgb(0xf3f7f5), 99, ['py']);
+        }
       }
     }
   }
   for (let x = -cabX + 1; x <= cabX - 1; x += I.lightPitch) {
-    for (const z of [-I.lightZ, I.lightZ]) s.light(x, I.lightY - 0.2, z, rgb(0xf2f6f6), 0.58, 3.6);
+    for (const z of [-I.lightZ, I.lightZ]) s.light(x, I.lightY - 0.2, z, rgb(0xf4f7f8), isTram ? 0.95 : 0.58, isTram ? 4.8 : 3.6);
+  }
+  // Extra warm end-cabin illumination on trams so the A32 cream-yellow bulkhead reads light `#e8cf9a` (never shadowed brown).
+  if (isTram) {
+    for (const end of [-1, 1] as const) {
+      s.light(end * (cabX - 0.65), 2.85, 0, rgb(0xfffaf0), 1.15, 5.2);
+    }
+    for (const gx of stock.couplings) {
+      for (const end of [-1, 1] as const) s.light(gx + end * (CAB_DEPTH + 0.65), 2.85, 0, rgb(0xfffaf0), 1.15, 5.2);
+    }
   }
 
-  // Gangways between the sections: pleated grey walls, a header and a round turntable plate in the floor.
+  // Gangways between the sections: pleated grey walls, rounded arched portal on trams, and circular floor joint.
   const pleat = scale(C.gangway, 0.78);
   for (const gx of stock.articulations) {
     for (const side of [-1, 1]) {
@@ -1200,9 +1448,16 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
       for (let x = gx - 0.3 + I.pleatPitch / 2; x < gx + 0.3; x += I.pleatPitch) {
         box(b, x - 0.012, x + 0.012, FLOOR, TRAIN_ROOF - 0.5, side * (inner - 0.32), side * (inner - 0.3), pleat, 99, [outFace, 'py', 'ny']);
       }
+      // Curved upper corner gussets on tram gangways so the opening reads as a rounded arch.
+      if (isTram) {
+        box(b, gx - 0.31, gx + 0.31, TRAIN_ROOF - 0.72, TRAIN_ROOF - 0.48, side * (inner - 0.44), side * (inner - 0.28), C.gangway, 99, [outFace]);
+      }
     }
     box(b, gx - 0.3, gx + 0.3, TRAIN_ROOF - 0.5, TRAIN_ROOF - 0.12, -inner, inner, C.gangway, 99, ['py', 'pz', 'nz']);
-    for (const [radius, y, color] of [[I.turntableRadius, 0.003, rgb(0x6c7277)], [I.turntableRadius - 0.05, 0.005, rgb(0xb7bcbf)]] as const) {
+    const floorPlates: ReadonlyArray<readonly [number, number, RGB]> = isTram
+      ? [[I.turntableRadius + 0.08, 0.003, rgb(0x222529)], [I.turntableRadius - 0.02, 0.005, rgb(0x888d92)]]
+      : [[I.turntableRadius, 0.003, rgb(0x6c7277)], [I.turntableRadius - 0.05, 0.005, rgb(0xb7bcbf)]];
+    for (const [radius, y, color] of floorPlates) {
       const plate = new CylinderGeometry(radius, radius, 0.004, 16);
       b.geometry(plate, new Matrix4().setPosition(gx, FLOOR + y, 0), color);
       plate.dispose();
@@ -1236,15 +1491,17 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
   for (const end of [-1, 1] as const) {
     bulkhead(end * cabX, -end as 1 | -1, true);
     if (C.front === 'x60') x60DriverCab(s, end, cabX, C);
+    else if (isTram) tramDriverCab(s, end, cabX, halfL, stock.halfWidth, C);
     else driverCab(s, end, cabX, C);
   }
   for (const gx of stock.couplings) for (const end of [-1, 1] as const) bulkhead(gx + end * CAB_DEPTH, end, false);
 
   yield;
   // Seats: the groups' sculpted pads on an open pedestal, and single side seats along the walls.
-  const cushions = s.artLayer(weaveTexture());
-  const backs = C.patterned ? s.artLayer(seatBackTexture(0.6)) : cushions;
-  const yellowBacks = C.patterned ? s.artLayer(seatBackTexture(0.84)) : cushions;
+  const tramSeatTex = C.front === 'a35' ? a35SeatTexture() : C.front === 'a32' ? a32SeatTexture() : null;
+  const cushions = s.artLayer(tramSeatTex ?? weaveTexture());
+  const backs = tramSeatTex ? cushions : C.patterned ? s.artLayer(seatBackTexture(0.6)) : cushions;
+  const yellowBacks = tramSeatTex ? cushions : C.patterned ? s.artLayer(seatBackTexture(0.84)) : cushions;
   const zw = inner - I.seatEdge;
   // Crisp low-poly seat pads: 12 triangles per pad instead of 250 from RoundedBoxGeometry (~80 000 tris saved per train).
   // One set per seat width: the X1's three-seat sofas are narrower than its pairs. The shell is one per row: the
@@ -1264,7 +1521,7 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     const side = Math.sign(z);
     const fabric = priority ? C.priority : C.seat;
     const back = priority ? yellowBacks : backs;
-    const seatColor = priority ? C.priority : C.cushion;
+    const seatColor = tramSeatTex ? rgb(0xffffff) : priority ? C.priority : C.cushion;
     const pan = FLOOR + I.cushionY - I.cushionHeight / 2;
     if (kind === 'facing') {
       const bx = x - fx * I.backOffset;
@@ -1274,15 +1531,21 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
       cushions.geometry(cushion, new Matrix4().setPosition(x, FLOOR + I.cushionY, z), seatColor);
       back.geometry(backrest, new Matrix4().makeRotationZ(fx * I.backLean).setPosition(bx, FLOOR + I.backY, z), fabric, true);
       if (aisle) {
-        // Under the row its base and behind it its shell, one pedestal under it, and a bowed yellow grip along the
-        // aisle edge of the backrest.
+        // Under the row its base and behind it its shell, a wide light pedestal under tram seats (covering wheel arches),
+        // headrests on A35 backs, and a bowed yellow grip along the aisle edge of the backrest.
         const edge = Math.abs(z) - width / 2;
         const span = zw - edge;
         const pz = side * (edge + zw) / 2;
         box(b, x - I.cushionDepth / 2, x + I.cushionDepth / 2, FLOOR + I.pedestalHeight, pan, pz - span / 2, pz + span / 2, C.shell, 99, ['py']);
         const shell = sized(`shell ${span}`, () => new BoxGeometry(I.shellThickness, I.backHeight + I.seatRadius, span));
         b.geometry(shell, new Matrix4().makeRotationZ(fx * I.backLean).setPosition(bx - fx * I.shellOffset, FLOOR + I.backY, pz), C.shell);
-        box(b, x - I.pedestalWidth / 2, x + I.pedestalWidth / 2, FLOOR, FLOOR + I.pedestalHeight, pz - I.pedestalWidth / 2, pz + I.pedestalWidth / 2, C.shell, 99, ['py', 'ny']);
+        if (isTram) {
+          // Light-grey seat pedestal box under tram transverse seats + subtle curved headrest bar on top.
+          box(b, x - I.cushionDepth * 0.46, x + I.cushionDepth * 0.46, FLOOR, FLOOR + I.pedestalHeight, side * (edge + 0.04), side * inner, C.shell, 99, ['py', 'ny']);
+          box(b, bx - 0.05, bx + 0.05, FLOOR + I.backY + I.backHeight * 0.46, FLOOR + I.backY + I.backHeight * 0.58, pz - span * 0.46, pz + span * 0.46, C.shell);
+        } else {
+          box(b, x - I.pedestalWidth / 2, x + I.pedestalWidth / 2, FLOOR, FLOOR + I.pedestalHeight, pz - I.pedestalWidth / 2, pz + I.pedestalWidth / 2, C.shell, 99, ['py', 'ny']);
+        }
         tube([
           new Vector3(bx, FLOOR + I.backY - I.seatHandleHeight, side * edge),
           new Vector3(bx - fx * I.seatRadius, FLOOR + I.backY, side * (edge - I.seatRadius)),
@@ -1334,8 +1597,22 @@ function* interior(s: Section, glass: MeshBuilder, C: Palette, style: SeatStyle,
     yield;
     // Paired overhead U rails and full-height poles at the aisle ends of the glass screens.
     for (const dx of [-0.76, 0.76]) {
-      for (const z of [aisle.neg, aisle.pos]) pole(d + dx, z, I.railY);
+      for (const z of [aisle.neg, aisle.pos]) {
+        pole(d + dx, z, I.railY);
+        // Red stop request button in blue collar on tram grab poles.
+        if (isTram) {
+          box(b, d + dx - 0.032, d + dx + 0.032, FLOOR + 1.15, FLOOR + 1.27, z - 0.032, z + 0.032, rgb(0x1b56b0), 99);
+          box(b, d + dx - 0.036, d + dx + 0.036, FLOOR + 1.18, FLOOR + 1.24, z - 0.022, z + 0.022, rgb(0xd62424), 99);
+        }
+      }
       tube([new Vector3(d + dx, I.railY + I.seatRadius, aisle.neg), new Vector3(d + dx, I.railY, aisle.center), new Vector3(d + dx, I.railY + I.seatRadius, aisle.pos)], I.poleRadius, C.yellow, 4, 4);
+    }
+    // Dark charcoal anti-slip door-zone floor mat & bright yellow edge strips inside trams.
+    if (isTram) {
+      box(b, d - DOOR_HALF_W - 0.1, d + DOOR_HALF_W + 0.1, FLOOR + 0.002, FLOOR + 0.006, -inner + 0.04, inner - 0.04, rgb(0x3a3e43), 99, ['ny']);
+      for (const side of [-1, 1]) {
+        box(b, d - DOOR_HALF_W, d + DOOR_HALF_W, FLOOR + 0.004, FLOOR + 0.01, side * (inner - 0.11), side * (inner - 0.02), rgb(0xf2c200), 99, ['ny']);
+      }
     }
     for (const side of [-1, 1]) {
       const wallFace: BoxFace = side > 0 ? 'pz' : 'nz';
@@ -1473,26 +1750,64 @@ function x60DriverCab(s: Section, end: number, cabX: number, C: Palette): void {
   s.light(X(L - 0.9), 3.0, 0, rgb(0xd9e2ff), 0.35, 3);
 }
 
+/** Tvärbanan tram driver cab (A35 curved light-grey console or A32 angled mid-grey console with yellow knobs). */
+function tramDriverCab(s: Section, end: number, cabX: number, halfL: number, halfW: number, C: Palette): void {
+  const b = s.lit;
+  const X = (a: number) => end * a;
+  const inner = halfW - 0.1;
+  const nose = halfL + NOSE;
+  const a35 = C.front === 'a35';
+  box(b, X(cabX + 0.08), X(halfL + 0.35), FLOOR - 0.02, FLOOR, -inner + 0.02, inner - 0.02, rgb(0x383c42));
+  for (const side of [-1, 1]) box(b, X(cabX + 0.08), X(halfL + 0.18), FLOOR, 3.22, side * (inner - 0.03), side * inner, a35 ? rgb(0x22262b) : rgb(0xb8b2a0));
+  box(b, X(cabX + 0.08), X(halfL + 0.25), 3.22, 3.30, -inner, inner, a35 ? rgb(0x282d33) : rgb(0xdad8d0));
+  // Console desk under the windscreen.
+  const deskColor = a35 ? rgb(0xa8adb2) : rgb(0x6e7378);
+  box(b, X(halfL - 0.42), X(nose - 0.14), FLOOR + 0.02, FLOOR + 0.80, -0.96, 0.96, deskColor);
+  const panel = new BoxGeometry(0.55, 0.05, 1.82);
+  b.geometry(panel, new Matrix4().makeRotationZ(end * -0.30).setPosition(X(halfL + 0.04), FLOOR + 0.88, 0), rgb(0x1b1f24));
+  panel.dispose();
+  if (a35) {
+    // Central digital speedometer screen, left-hand traction lever, right-hand red mushroom e-stop.
+    box(s.unlit, X(halfL + 0.02), X(halfL + 0.22), FLOOR + 0.90, FLOOR + 1.06, -0.18, 0.18, rgb(0x1e4a6a));
+    box(b, X(halfL - 0.20), X(halfL - 0.04), FLOOR + 0.82, FLOOR + 1.02, -0.58, -0.50, rgb(0x1f2226));
+    box(b, X(halfL - 0.14), X(halfL - 0.04), FLOOR + 0.82, FLOOR + 0.90, 0.46, 0.56, rgb(0xd62424));
+  } else {
+    // A32: analog speedometer bezel left, twin yellow master knobs, red mushroom on yellow plate.
+    box(s.unlit, X(halfL + 0.02), X(halfL + 0.18), FLOOR + 0.90, FLOOR + 1.04, -0.52, -0.26, rgb(0xdfe6ee));
+    for (const kz of [-0.14, 0.14]) box(b, X(halfL - 0.20), X(halfL - 0.10), FLOOR + 0.82, FLOOR + 0.94, kz - 0.04, kz + 0.04, rgb(0xf4c20d));
+    box(b, X(halfL - 0.18), X(halfL - 0.02), FLOOR + 0.81, FLOOR + 0.85, 0.42, 0.58, rgb(0xf4c20d));
+    box(b, X(halfL - 0.14), X(halfL - 0.06), FLOOR + 0.85, FLOOR + 0.92, 0.46, 0.54, rgb(0xd62424));
+  }
+  // Driver's ergonomic seat centered in the tram cab.
+  box(b, X(halfL - 1.25), X(halfL - 0.78), FLOOR, FLOOR + 0.48, -0.26, 0.26, rgb(0x282b30));
+  box(b, X(halfL - 1.28), X(halfL - 0.74), FLOOR + 0.48, FLOOR + 0.60, -0.28, 0.28, rgb(0x1b3060));
+  box(b, X(halfL - 1.32), X(halfL - 1.20), FLOOR + 0.60, FLOOR + 1.46, -0.26, 0.26, rgb(0x1b3060));
+  s.light(X(halfL - 0.6), 3.0, 0, rgb(0xd9e2ff), 0.35, 3);
+}
+
 /** Glass draught screens beside each door, with a yellow grab pole at the aisle edge. */
 function glassPanels(glass: MeshBuilder, b: MeshBuilder, C: Palette, stock: Stock): void {
-  const inner = W - 0.1;
+  const inner = stockInner(stock);
+  const edge = stock.halfWidth < 1.4 ? 0.68 : 0.78;
   for (const d of stock.doors) {
     for (const e of [-1, 1]) {
       const x0 = d + e * 0.74;
       const x1 = d + e * 0.78;
       for (const side of [-1, 1]) {
         const gx = (x0 + x1) * 0.5;
-        glass.quad(new Vector3(gx, FLOOR + 0.05, side * 0.78), new Vector3(gx, FLOOR + 0.05, side * inner), new Vector3(gx, 2.85, side * inner), new Vector3(gx, 2.85, side * 0.78), C.body);
-        box(b, x0 - I.screenInset, x1 + I.screenInset, FLOOR, FLOOR + I.pedestalHeight, side * 0.78, side * inner, C.mullion, 99, ['ny']);
+        glass.quad(new Vector3(gx, FLOOR + 0.05, side * edge), new Vector3(gx, FLOOR + 0.05, side * inner), new Vector3(gx, 2.85, side * inner), new Vector3(gx, 2.85, side * edge), C.body);
+        box(b, x0 - I.screenInset, x1 + I.screenInset, FLOOR, FLOOR + I.pedestalHeight, side * edge, side * inner, C.mullion, 99, ['ny']);
         const rail = new CylinderGeometry(I.poleRadius, I.poleRadius, I.railY - FLOOR, 6, 1, true);
-        b.geometry(rail, new Matrix4().setPosition(gx, (FLOOR + I.railY) / 2, side * 0.78), C.yellow);
+        b.geometry(rail, new Matrix4().setPosition(gx, (FLOOR + I.railY) / 2, side * edge), C.yellow);
         rail.dispose();
       }
     }
   }
 }
 
-const PALETTES: Record<Exclude<TrainVariant, 'cab'>, Palette> = { c20: C20, c30: C30_LOOK, x60: X60_LOOK, x1: X1_LOOK, silver: SILVER, retro: RETRO, retro30: RETRO };
+const PALETTES: Record<Exclude<TrainVariant, 'cab'>, Palette> = {
+  c20: C20, c30: C30_LOOK, x60: X60_LOOK, x1: X1_LOOK, a35: A35_LOOK, a35s: A35S_LOOK, a32: A32_LOOK, silver: SILVER, retro: RETRO, retro30: RETRO,
+};
 
 /** How a variant's front is laid out. */
 export function frontOf(variant: TrainVariant): Front {
@@ -1501,7 +1816,7 @@ export function frontOf(variant: TrainVariant): Front {
 
 /** The variants with dot-matrix displays inside: today's. The old stock had none. */
 export function hasDisplays(variant: TrainVariant): boolean {
-  return variant === 'c20' || variant === 'c30' || variant === 'x60' || variant === 'cab';
+  return variant === 'c20' || variant === 'c30' || variant === 'x60' || variant === 'a35' || variant === 'a35s' || variant === 'a32' || variant === 'cab';
 }
 
 export interface TrainModel {
@@ -1577,7 +1892,10 @@ function* trainModelSteps(variant: TrainVariant): Generator<void, TrainModel> {
     const ext = new MeshBuilder();
     const glass = new MeshBuilder();
     yield* exterior(ext, glass, palette, stock);
-    const inside = new Section(`train-interior-${variant}`, variant === 'silver' ? rgb(0x3a3226) : rgb(0x4a4a48));
+    const inside = new Section(
+      `train-interior-${variant}`,
+      isTramVariant(variant) ? rgb(0x9e9e9c) : variant === 'silver' ? rgb(0x3a3226) : rgb(0x4a4a48),
+    );
     glassPanels(glass, inside.lit, palette, stock);
     yield* interior(inside, glass, palette, seatStyle(variant), stock);
     model = { exterior: ext.build(), glass: glass.build(), interior: yield* inside.finishSteps(true) };

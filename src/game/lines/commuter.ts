@@ -35,6 +35,7 @@ const arlanda: Theme = pattern(0x4a4236, warmLamp, (p) => (p.y > 4.2 ? mix(rgb(0
 
 export const COMMUTER_LINE: LineDef = {
   id: 'commuter',
+  mode: 'rail',
   bullets: ['40', '41', '43'],
   name: 'Pendeltåg',
   color: '#f266a6',
@@ -118,6 +119,7 @@ export const COMMUTER_LINE: LineDef = {
  */
 export const GNESTA_LINE: LineDef = {
   id: 'gnesta',
+  mode: 'rail',
   bullets: ['48'],
   name: 'Pendeltåg',
   color: '#f266a6',

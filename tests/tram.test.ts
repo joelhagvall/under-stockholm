@@ -167,9 +167,9 @@ describe('the trams at the stop', () => {
     const geo = tramGeometry('a32');
     const pos = geo.getAttribute('position');
     const col = geo.getAttribute('color');
-    const [r, g, b] = rgb(0xc02a2a);
+    const [r, g, b] = rgb(0xbe1b2e);
     let redNoseVerts = 0;
-    const noseX = TRAM.length / 2 + 0.6;
+    const noseX = 29.7 / 2 + 0.62;
     for (let i = 0; i < pos.count; i++) {
       if (Math.abs(col.getX(i) - r) < 0.02 && Math.abs(col.getY(i) - g) < 0.02 && Math.abs(col.getZ(i) - b) < 0.02 && Math.abs(pos.getX(i)) > noseX + 0.005) redNoseVerts++;
     }

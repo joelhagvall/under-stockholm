@@ -265,7 +265,23 @@ export const RUSH_LAYOUT = {
 /** How high the commuter trains' contact wire hangs over the rails (see `OVERHEAD`); their pantographs reach up to it. */
 export const CONTACT_WIRE_Y = 5.1;
 
-/** A train is 138 m whatever its stock, so it stops at the same place on every platform. */
+/**
+ * Tvärbanan's gauge: rails lifted visually to y = 0.78 so `PLATFORM_Y` (1.10) stays unchanged across the engine while
+ * giving an exact 0.32 m low-floor tram step. Side platforms (23 stops) sit outside tracks at ±2.2 m; island platforms
+ * (5 stops) sit between tracks at ±5.0 m. Platforms are 66 m + 4 m ramps at each end.
+ */
+export const TRAM_GAUGE = {
+  railY: 0.78,
+  side: { trackZ: 2.2, edge: 3.6, depth: 3.8 },
+  island: { trackZ: 5.0, half: 3.6 },
+  halfL: 33,
+  ramp: 4,
+  spread: 45,
+  contactY: 5.98,
+  bore: { halfW: 4.9, wall: 3.2, top: 6.6 },
+} as const;
+
+/** A train is 138 m for metro/commuter stock, or shorter for trams (`Stock.halfLength`). */
 export const TRAIN_HALF_L = 69;
 export const TRAIN_HALF_W = 1.5;
 /** How far the rounded cab nose reaches past the body end. */
@@ -277,7 +293,13 @@ export const TRAIN_ROOF = 3.6;
  * gangway at each `articulation`; where two units are `coupled`, each has its cab, and there is no way through.
  */
 export interface Stock {
-  id: 'c20' | 'c30' | 'x60' | 'x1';
+  id: 'c20' | 'c30' | 'x60' | 'x1' | 'a35' | 'a35s' | 'a32';
+  /** Half the body length in meters (`TRAIN_HALF_L` for metro/commuter, ~31 m for coupled A35/A32 trams). */
+  halfLength: number;
+  /** Half the body width in meters (`TRAIN_HALF_W` for metro/commuter, 1.35 m for 2.7 m trams). */
+  halfWidth: number;
+  /** Rail top height in world y (0 for metro/commuter, `TRAM_GAUGE.railY` for trams). */
+  railY: number;
   /** The middle of each unit, along the train. */
   units: number[];
   sections: Array<{ center: number; halfLength: number; doors: number[] }>;
@@ -293,6 +315,9 @@ export interface Stock {
 const C20_UNITS = [-46, 0, 46];
 export const C20: Stock = {
   id: 'c20',
+  halfLength: TRAIN_HALF_L,
+  halfWidth: TRAIN_HALF_W,
+  railY: 0,
   units: C20_UNITS,
   sections: C20_UNITS.flatMap((unit) => [
     { center: unit - 15.5, halfLength: 7.5, doors: [unit - 18, unit - 11] },
@@ -312,6 +337,9 @@ C20.doors = C20.sections.flatMap((section) => section.doors);
 const C30_UNITS = [-34.5, 34.5];
 export const C30: Stock = {
   id: 'c30',
+  halfLength: TRAIN_HALF_L,
+  halfWidth: TRAIN_HALF_W,
+  railY: 0,
   units: C30_UNITS,
   sections: C30_UNITS.flatMap((unit) => [-25.875, -8.625, 8.625, 25.875].map((dx) => ({
     center: unit + dx, halfLength: 8.625, doors: [unit + dx - 5.2, unit + dx, unit + dx + 5.2],
@@ -329,6 +357,9 @@ C30.doors = C30.sections.flatMap((section) => section.doors);
 const X60_CAR = (2 * TRAIN_HALF_L) / 6;
 export const X60: Stock = {
   id: 'x60',
+  halfLength: TRAIN_HALF_L,
+  halfWidth: TRAIN_HALF_W,
+  railY: 0,
   units: [0],
   sections: [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map((k) => ({ center: k * X60_CAR, halfLength: X60_CAR / 2, doors: [k * X60_CAR - 5.4, k * X60_CAR + 5.4] })),
   doors: [],
@@ -344,6 +375,9 @@ X60.doors = X60.sections.flatMap((section) => section.doors);
  */
 export const X1: Stock = {
   id: 'x1',
+  halfLength: TRAIN_HALF_L,
+  halfWidth: TRAIN_HALF_W,
+  railY: 0,
   units: C20_UNITS,
   sections: C20_UNITS.flatMap((unit) => [-11.5, 11.5].map((dx) => ({
     center: unit + dx, halfLength: 11.5, doors: [unit + dx - 7.2, unit + dx, unit + dx + 7.2],
@@ -354,6 +388,67 @@ export const X1: Stock = {
 };
 X1.doors = X1.sections.flatMap((section) => section.doors);
 
+/**
+ * Tvärbanan's primary tram, the CAF Urbos AXL (A35): two coupled 31.2 m units (62.4 m total), each of three equal
+ * 10.4 m sections with one double door per side per section (3 per unit, 6 per coupled tram) and two bellows.
+ */
+const A35_UNITS = [-15.6, 15.6];
+export const A35: Stock = {
+  id: 'a35',
+  halfLength: 31.2,
+  halfWidth: 1.35,
+  railY: TRAM_GAUGE.railY,
+  units: A35_UNITS,
+  sections: A35_UNITS.flatMap((u) => [
+    { center: u - 10.4, halfLength: 5.2, doors: [u - 10.0] },
+    { center: u, halfLength: 5.2, doors: [u] },
+    { center: u + 10.4, halfLength: 5.2, doors: [u + 10.0] },
+  ]),
+  doors: [],
+  articulations: A35_UNITS.flatMap((u) => [u - 5.2, u + 5.2]),
+  couplings: [0],
+};
+A35.doors = A35.sections.flatMap((section) => section.doors);
+
+/** Single-unit CAF Urbos AXL (A35, 31.2 m), used on route 31 to Bromma flygplats. */
+export const A35_SINGLE: Stock = {
+  id: 'a35s',
+  halfLength: 15.6,
+  halfWidth: 1.35,
+  railY: TRAM_GAUGE.railY,
+  units: [0],
+  sections: [
+    { center: -10.4, halfLength: 5.2, doors: [-10.0] },
+    { center: 0, halfLength: 5.2, doors: [0] },
+    { center: 10.4, halfLength: 5.2, doors: [10.0] },
+  ],
+  doors: [-10.0, 0, 10.0],
+  articulations: [-5.2, 5.2],
+  couplings: [],
+};
+
+/**
+ * Tvärbanan's older Bombardier Flexity Swift (A32, 2023-24 repaint): two coupled 30.0 m units (60.0 m total), each
+ * with two long outer sections (13.3 m) and a short middle section (3.4 m), three double doors per side per unit.
+ */
+const A32_UNITS = [-15.0, 15.0];
+export const A32: Stock = {
+  id: 'a32',
+  halfLength: 30.0,
+  halfWidth: 1.35,
+  railY: TRAM_GAUGE.railY,
+  units: A32_UNITS,
+  sections: A32_UNITS.flatMap((u) => [
+    { center: u - 8.35, halfLength: 6.65, doors: [u - 7.6] },
+    { center: u, halfLength: 1.7, doors: [] },
+    { center: u + 8.35, halfLength: 6.65, doors: [u + 3.6, u + 7.4] },
+  ]),
+  doors: [],
+  articulations: A32_UNITS.flatMap((u) => [u - 1.7, u + 1.7]),
+  couplings: [0],
+};
+A32.doors = A32.sections.flatMap((section) => section.doors);
+
 /** The C20's layout, for code about the blue and green lines' trains or any train at all. */
 export const CAR_CENTERS = C20.units;
 export const CAR_HALF_L = 23;
@@ -361,6 +456,10 @@ export const TRAIN_SECTIONS = C20.sections;
 export const ARTICULATION_XS = C20.articulations;
 export const COUPLING_XS = C20.couplings;
 export const TRAIN_JOINT_HALF_W = 0.36;
+/** Half-width of Tvärbanan's narrower articulated bellows (0.50 m total). */
+export const TRAM_BELLOWS_HALF_W = 0.25;
+/** Half-gap at a coupled tram junction, big enough for two full facing noses (0.80 m each + 0.28 m coupler). */
+export const TRAM_COUPLING_HALF_W = TRAIN_NOSE + 0.14;
 export const TRAIN_END_TRIM = 0.65;
 /** How deep a cab is, from the body end to its bulkhead. */
 export const CAB_DEPTH = 2.3;

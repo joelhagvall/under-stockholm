@@ -3,7 +3,7 @@ import { hash01, stockholm } from './clock';
 import { drawFigure, figureMesh, hideFigure, paintFigure, type FigurePose } from './figures';
 import sv from './i18n/sv.json';
 import { text } from './i18n/text';
-import { CAVE_HALF_L, PLATFORM_HALF_W, PLATFORM_Y, TRAIN_HALF_W } from './layout';
+import { CAVE_HALF_L, PLATFORM_Y } from './layout';
 import { noiseBurst, Spatial, tone, type AudioOut } from './sfx';
 import type { Timetable, TrainState } from './timetable';
 import type { Train } from './train';
@@ -172,18 +172,19 @@ export class PlatformLife {
       const elapsed = mod(svc.clock - tt.arrival(k), tt.cycle);
       const held = tt.stopDuration(k);
       if (elapsed > held + 40) continue;
-      const side = Math.sign(svc.state.z) || 1;
+      const open = svc.train.openSide;
+      const side = -open;
       const doorXs = svc.train.stock.doors;
       const door = doorXs[Math.floor(hash01(svc.index * 31 + loop, 94) * doorXs.length)];
       const x = s.cx + door;
-      const edge = side * (PLATFORM_HALF_W - 0.75);
+      const edge = svc.state.z + open * (svc.train.stock.halfWidth + 0.6);
       const facing = side > 0 ? 0 : Math.PI;
       const aboard = elapsed > held - 4.4;
       // The one leaving: on the platform, then just inside the doors, riding away with the train.
       if (!aboard) this.draw(LEAVER, { x: x + 0.25, z: edge - side * 0.1, yaw: facing + Math.PI + 0.3, walking: false, arm: 'hold' });
       else {
         const tx = svc.train.position.x + door;
-        this.draw(LEAVER, { x: tx, z: svc.state.z - side * (TRAIN_HALF_W - 0.6), yaw: facing + Math.PI, walking: false, arm: 'wave' });
+        this.draw(LEAVER, { x: tx, z: svc.state.z + open * (svc.train.stock.halfWidth - 0.6), yaw: facing + Math.PI, walking: false, arm: 'wave' });
       }
       // The one staying: waves until the train is gone, then turns for the exit.
       const gone = elapsed > held + 22;
@@ -216,12 +217,15 @@ export class PlatformLife {
       const makesIt = hash01(svc.index * 13 + loop * 7 + k, 95) < 0.5;
       // Doors start to slide at held - 3.5 and are shut at held - 1.
       const reach = makesIt ? held - 3.1 : held - 1.2;
-      const side = Math.sign(svc.state.z) || 1;
+      const open = svc.train.openSide;
+      const side = -open;
       const e = s.exitDir;
       const doors = svc.train.stock.doors.filter((d) => d * e < 20);
       const door = doors[Math.floor(hash01(svc.index + loop * 3, 96) * doors.length)];
-      const start = { x: s.cx + e * (CAVE_HALF_L - 6), z: side * 1.3 };
-      const end = { x: s.cx + door, z: side * (PLATFORM_HALF_W - 0.7) };
+      const edgeZ = svc.state.z + open * (svc.train.stock.halfWidth + 0.65);
+      const platMid = s.platforms.reduce((best, z) => (Math.abs(z - edgeZ) < Math.abs(best - edgeZ) ? z : best));
+      const start = { x: s.cx + e * (s.tram ? 28 : CAVE_HALF_L - 6), z: platMid };
+      const end = { x: s.cx + door, z: edgeZ };
       const distance = Math.hypot(end.x - start.x, end.z - start.z);
       const t0 = reach - distance / RUN_SPEED;
       if (elapsed < t0 || elapsed > held + 30) continue;
@@ -231,7 +235,7 @@ export class PlatformLife {
       else if (makesIt) {
         // Squeezed in: stands just inside the doors, getting their breath back.
         if (elapsed > held + 12) continue;
-        this.draw(RUNNER, { x: svc.train.position.x + door, z: svc.state.z - side * (TRAIN_HALF_W - 0.55), yaw: side > 0 ? Math.PI : 0, walking: false, sway: 0.25 });
+        this.draw(RUNNER, { x: svc.train.position.x + door, z: svc.state.z + open * (svc.train.stock.halfWidth - 0.55), yaw: side > 0 ? Math.PI : 0, walking: false, sway: 0.25 });
       } else {
         // Too late: arms out, then a long wait for the next one.
         this.draw(RUNNER, { x: end.x, z: end.z - side * 0.3, yaw: side > 0 ? 0 : Math.PI, walking: false, arm: elapsed < held + 4 ? 'wave' : undefined, sway: -0.08 });
