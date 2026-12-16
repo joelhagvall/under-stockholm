@@ -70,8 +70,8 @@ const files = (function walk(dir: string): string[] {
 })(dist);
 const maps = files.filter((f) => f.endsWith('.map'));
 if (maps.length) stop(`a source map would be uploaded: ${maps.slice(0, 5).join(', ')}`);
-// Of the audio, only the free recordings of people (audio/sfx/) may ever go out.
-const clips = files.filter((f) => f.startsWith('audio/') && !f.startsWith('audio/sfx/'));
+// Of the audio, only the free recordings of people (audio/sfx/*.mp3 etc., never docs) may ever go out.
+const clips = files.filter((f) => f.startsWith('audio/') && (!f.startsWith('audio/sfx/') || !/\.(?:mp3|ogg|wav|m4a)$/i.test(f)));
 if (clips.length) stop(`unapproved audio would be uploaded: ${clips.slice(0, 5).join(', ')}...`);
 console.log(`${files.length} files to upload, none of them a recorded announcement.`);
 

@@ -12,7 +12,7 @@ const relay = process.env.RELAY_PORT && `http://localhost:${process.env.RELAY_PO
 /** The code's Git version, shared by every report from this build; local edits are marked as dirty. */
 const BUILD = execFileSync('git', ['describe', '--always', '--dirty', '--abbrev=12'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
 
-/** Always strips unapproved local Utrop clips from dist/audio/, leaving only free SFX in audio/sfx/. */
+/** Always strips unapproved local Utrop clips and non-audio docs from dist/audio/, leaving only free SFX in audio/sfx/. */
 function stripUnapprovedAudio(): Plugin {
   let out = '';
   return {
@@ -22,6 +22,10 @@ function stripUnapprovedAudio(): Plugin {
     closeBundle() {
       if (!existsSync(out)) return;
       for (const name of readdirSync(out)) if (name !== 'sfx') rmSync(join(out, name), { recursive: true, force: true });
+      const sfx = join(out, 'sfx');
+      if (existsSync(sfx)) {
+        for (const name of readdirSync(sfx)) if (!/\.(?:mp3|ogg|wav|m4a)$/i.test(name)) rmSync(join(sfx, name), { recursive: true, force: true });
+      }
     },
   };
 }
@@ -126,41 +130,25 @@ function site(): Plugin {
       // media types and Link headers. Only in the build: the dev server must never cache.
       const headers = securityHeaders({ site: base(), relay: configuredRelay });
       const describe = `Link: <${base()}llms.txt>; rel="describedby"; type="text/plain"`;
+      const markdownMirrors = Object.keys(files).filter((name) => name === 'index.md' || name.endsWith('/index.md'));
+      const htmlPages = markdownMirrors.map((name) => (name === 'index.md' ? '/' : `/${name.slice(0, -'index.md'.length)}`));
       const rules = [
         `/*\n${Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`).join('\n')}`,
         // Keep the workers.dev testing host out of search indexes while custom domains stay indexable.
         `https://*.workers.dev/*\n  X-Robots-Tag: noindex, nofollow`,
         `/assets/*\n  Cache-Control: public, max-age=31536000, immutable`,
-        `/\n  ${describe}`,
-        `/en/\n  ${describe}`,
-        `/stationer/\n  ${describe}`,
-        `/en/stations/\n  ${describe}`,
-        `/kymlinge/\n  ${describe}`,
-        `/en/kymlinge/\n  ${describe}`,
-        `/natet/\n  ${describe}`,
-        `/en/network/\n  ${describe}`,
-        `/forarlage/\n  ${describe}`,
-        `/en/driver-mode/\n  ${describe}`,
-        `/konst/\n  ${describe}`,
-        `/en/art-walk/\n  ${describe}`,
-        `/pendeltag/\n  ${describe}`,
-        `/en/commuter-trains/\n  ${describe}`,
+        `/audio/sfx/*\n  Cache-Control: public, max-age=604800`,
+        ...ICONS.map((icon) => `/${icon.file}\n  Cache-Control: public, max-age=604800`),
+        ...['/favicon.svg', '/manifest.webmanifest', '/en/manifest.webmanifest', '/og.jpg', '/og-sv.jpg', '/og-en.jpg'].map(
+          (path) => `${path}\n  Cache-Control: public, max-age=86400`,
+        ),
+        ...['/robots.txt', '/sitemap.xml', '/.well-known/security.txt'].map(
+          (path) => `${path}\n  Cache-Control: public, max-age=3600`,
+        ),
+        ...htmlPages.map((path) => `${path}\n  ${describe}`),
         `/llms.txt\n  Content-Type: text/plain; charset=utf-8\n  Cache-Control: public, max-age=3600`,
         `/llms-full.txt\n  Content-Type: text/plain; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/en/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/stationer/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/en/stations/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/kymlinge/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/en/kymlinge/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/natet/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/en/network/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/forarlage/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/en/driver-mode/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/konst/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/en/art-walk/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/pendeltag/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
-        `/en/commuter-trains/index.md\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`,
+        ...markdownMirrors.map((name) => `/${name}\n  Content-Type: text/markdown; charset=utf-8\n  Cache-Control: public, max-age=3600`),
       ];
       this.emitFile({ type: 'asset', fileName: '_headers', source: `${rules.join('\n\n')}\n` });
     },

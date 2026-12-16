@@ -68,6 +68,8 @@ try {
 
   console.log('browser security headers');
   const distHeaders = await Bun.file(join(root, 'dist', '_headers')).text();
+  const headerRuleCount = distHeaders.trim().split(/\n\n+/).length;
+  expect('_headers stays within Cloudflare\'s 100-rule limit', headerRuleCount <= 100, true);
   expect('_headers blocks indexing on *.workers.dev', distHeaders.includes('https://*.workers.dev/*\n  X-Robots-Tag: noindex, nofollow'), true);
   for (const path of ['/', '/en/', '/perf', '/errors', '/feeds/not-a-feed']) {
     const r = await fetch(`${base}${path}`, { headers: { accept: 'text/html', 'cf-connecting-ip': '192.0.2.251' } });
@@ -79,6 +81,27 @@ try {
     expect(`${path} sets robots indexing policy`, r.headers.get('x-robots-tag'), path === '/' || path === '/en/' ? null : 'noindex, nofollow');
     await r.arrayBuffer();
   }
+  console.log('static asset cache headers');
+  for (const [path, wanted] of [
+    ['/audio/sfx/klirr.mp3', 'public, max-age=604800'],
+    ['/icon-192.png', 'public, max-age=604800'],
+    ['/favicon.svg', 'public, max-age=86400'],
+    ['/manifest.webmanifest', 'public, max-age=86400'],
+    ['/og-sv.jpg', 'public, max-age=86400'],
+    ['/sitemap.xml', 'public, max-age=3600'],
+    ['/tvarbanan/index.md', 'public, max-age=3600'],
+  ] as const) {
+    const r = await fetch(`${base}${path}`, { headers: { 'cf-connecting-ip': '192.0.2.251' } });
+    expect(`${path} returns 200`, r.status, 200);
+    expect(`${path} sets Cache-Control`, r.headers.get('cache-control'), wanted);
+    await r.arrayBuffer();
+  }
+  const sfxReadme = await fetch(`${base}/audio/sfx/README.md`, { headers: { 'cf-connecting-ip': '192.0.2.251' } });
+  expect('/audio/sfx/README.md is stripped from dist', sfxReadme.status, 404);
+  await sfxReadme.arrayBuffer();
+  const tvarbanan = await fetch(`${base}/tvarbanan/`, { headers: { accept: 'text/html', 'cf-connecting-ip': '192.0.2.251' } });
+  expect('/tvarbanan/ advertises llms.txt via Link header', tvarbanan.headers.get('link')?.includes('llms.txt'), true);
+  await tvarbanan.arrayBuffer();
 
   console.log('an address past its share');
   for (let i = 1; i <= 3; i++) expect(`request ${i} is let through`, (await get('/notes', '203.0.113.1')).status, 200);
