@@ -4,9 +4,9 @@
 // address past its share is refused by the hub, which says so, and then by the Worker alone; sockets and their messages
 // count; an IPv6 /48 is one block; and the players' budget, the notes' and reports' and the feeds' cannot spend each other.
 // Every scenario uses addresses of its own, as the counts are kept per address for the whole run.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 const root = join(import.meta.dir, '..');
 const probe = Bun.serve({ port: 0, fetch: () => new Response() });
@@ -102,6 +102,25 @@ try {
   const tvarbanan = await fetch(`${base}/tvarbanan/`, { headers: { accept: 'text/html', 'cf-connecting-ip': '192.0.2.251' } });
   expect('/tvarbanan/ advertises llms.txt via Link header', tvarbanan.headers.get('link')?.includes('llms.txt'), true);
   await tvarbanan.arrayBuffer();
+  // Every non-HTML file in dist/ must match a Cache-Control rule in _headers, and no stray docs/maps may ship.
+  const cachePatterns = distHeaders
+    .split(/\n(?=\S)/)
+    .map((block) => block.trim().split('\n'))
+    .filter((lines) => lines.some((line) => /^\s+cache-control:/i.test(line)))
+    .map(([pattern]) => pattern.trim())
+    .filter((pattern) => !pattern.startsWith('http://') && !pattern.startsWith('https://'))
+    .map((pattern) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`));
+  const distDir = join(root, 'dist');
+  const distFiles = (function walk(dir: string): string[] {
+    return readdirSync(dir).flatMap((name) => {
+      const full = join(dir, name);
+      return statSync(full).isDirectory() ? walk(full) : [relative(distDir, full)];
+    });
+  })(distDir);
+  const strayDist = distFiles.filter((f) => /(?:^|\/)(?:\.DS_Store|README\.md)$|\.map$/i.test(f));
+  expect('dist/ contains no stray README, .DS_Store, or .map files', strayDist.join(', '), '');
+  const uncachedDist = distFiles.filter((f) => f !== '_headers' && f !== '_redirects' && !f.startsWith('.vite/') && !f.endsWith('.html') && !cachePatterns.some((re) => re.test(`/${f}`)));
+  expect('every non-HTML file in dist/ matches a Cache-Control rule in _headers', uncachedDist.join(', '), '');
 
   console.log('an address past its share');
   for (let i = 1; i <= 3; i++) expect(`request ${i} is let through`, (await get('/notes', '203.0.113.1')).status, 200);

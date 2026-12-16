@@ -12,14 +12,27 @@ const relay = process.env.RELAY_PORT && `http://localhost:${process.env.RELAY_PO
 /** The code's Git version, shared by every report from this build; local edits are marked as dirty. */
 const BUILD = execFileSync('git', ['describe', '--always', '--dirty', '--abbrev=12'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
 
-/** Always strips unapproved local Utrop clips and non-audio docs from dist/audio/, leaving only free SFX in audio/sfx/. */
+/** Always strips unapproved local Utrop clips, non-audio docs, and macOS .DS_Store files from dist/. */
 function stripUnapprovedAudio(): Plugin {
+  let outDir = '';
   let out = '';
   return {
     name: 'under-stockholm-strip-audio',
     apply: 'build',
-    configResolved(config) { out = resolve(config.root, config.build.outDir, 'audio'); },
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+      out = resolve(outDir, 'audio');
+    },
     closeBundle() {
+      const dropDsStore = (dir: string): void => {
+        if (!existsSync(dir)) return;
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const full = join(dir, entry.name);
+          if (entry.isDirectory()) dropDsStore(full);
+          else if (entry.name === '.DS_Store') rmSync(full, { force: true });
+        }
+      };
+      dropDsStore(outDir);
       if (!existsSync(out)) return;
       for (const name of readdirSync(out)) if (name !== 'sfx') rmSync(join(out, name), { recursive: true, force: true });
       const sfx = join(out, 'sfx');
