@@ -171,3 +171,88 @@ test('a row of failed downloads is told again once the timetable in has two serv
   expect(told.length).toBe(2);
   expect(told.every((t) => t.includes('trips until 2026-10-10'))).toBe(true);
 });
+
+test('static downloads wait a full 24 h instead of double-downloading on the same calendar day', async () => {
+  const table: Timetable = { version: '2026-10-01', fetched: Date.UTC(2026, 9, 1, 10), routes: TIMETABLE_ROUTES, trips: [{ id: 'A', line: '11', direction: 1, destination: 'Akalla', dates: ['20261002'], stops: [[9001, 1, 43200, 43200]] }] };
+  const store = { ...memoryStore(), read: async () => table };
+  const calls = failingStatic();
+  const failing = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => String(input).includes('TripUpdates') ? new Response(new Uint8Array()) : failing(input)) as typeof fetch;
+  // 22 h later: still fresh, no second download.
+  setSystemTime(new Date(Date.UTC(2026, 9, 2, 8)));
+  await open(store)();
+  await settle();
+  expect(calls.length).toBe(0);
+  // 24 h later: due.
+  setSystemTime(new Date(Date.UTC(2026, 9, 2, 10)));
+  await open(store)();
+  await settle();
+  expect(calls.length).toBe(1);
+});
+
+test('HTTP 429 backs off 24 h when a healthy timetable is cached (and 12 h when empty), persisting across restarts and staying under Bronze 50/month', async () => {
+  const alerts: string[] = [];
+  const calls: number[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes('TripUpdates')) return new Response(new Uint8Array());
+    calls.push(Date.now());
+    return new Response('{"errorMessage":"Key \'static\' has exceeded its quota."}', { status: 429 });
+  }) as typeof fetch;
+
+  // With >2 days of cached trips left: 24 h pause across restarts (<= 31 calls in a month).
+  const dates = Array.from({ length: 35 }, (_, i) => {
+    const d = new Date(Date.UTC(2026, 9, 1 + i));
+    return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
+  });
+  const table: Timetable = { version: '2026-10-01', fetched: Date.UTC(2026, 9, 1, 6), routes: TIMETABLE_ROUTES, trips: [{ id: 'A', line: '11', direction: 1, destination: 'Akalla', dates, stops: [[9001, 1, 43200, 43200]] }] };
+  const holdStore = { ...memoryStore(), read: async () => table };
+  for (let h = 0; h < 30 * 24; h += 2) {
+    setSystemTime(new Date(Date.UTC(2026, 9, 2, 6) + h * HOUR));
+    await open(holdStore, { alert: (_t, text) => alerts.push(text) })();
+    await settle();
+  }
+  expect(calls.length).toBeLessThanOrEqual(30);
+  expect(alerts.length).toBe(1);
+  expect(alerts[0]).toContain('429 (quota exceeded)');
+  expect(alerts[0]).toContain('after 24 h');
+  expect(alerts[0]).not.toContain('Key \'static\'');
+
+  // Without a cached timetable: 12 h pause across restarts.
+  calls.length = 0;
+  alerts.length = 0;
+  const emptyStore = memoryStore();
+  setSystemTime(new Date(Date.UTC(2026, 9, 1, 0)));
+  await open(emptyStore, { alert: (_t, text) => alerts.push(text) })();
+  await settle();
+  expect(calls.length).toBe(1);
+  setSystemTime(new Date(Date.UTC(2026, 9, 1, 11)));
+  await open(emptyStore)();
+  await settle();
+  expect(calls.length).toBe(1);
+  setSystemTime(new Date(Date.UTC(2026, 9, 1, 13)));
+  await open(emptyStore)();
+  await settle();
+  expect(calls.length).toBe(2);
+  expect(alerts[0]).toContain('after 12 h');
+});
+
+test('Retry-After longer than default backoff is respected across restarts', async () => {
+  const calls: number[] = [];
+  globalThis.fetch = (async () => {
+    calls.push(Date.now());
+    return new Response('slow down', { status: 503, headers: { 'retry-after': String(10 * 3600) } });
+  }) as typeof fetch;
+  const store = memoryStore();
+  setSystemTime(new Date(Date.UTC(2026, 9, 1, 0)));
+  await open(store)();
+  await settle();
+  expect(calls.length).toBe(1);
+  setSystemTime(new Date(Date.UTC(2026, 9, 1, 9)));
+  await open(store)();
+  await settle();
+  expect(calls.length).toBe(1);
+  setSystemTime(new Date(Date.UTC(2026, 9, 1, 11)));
+  await open(store)();
+  await settle();
+  expect(calls.length).toBe(2);
+});

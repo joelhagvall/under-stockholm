@@ -10,14 +10,17 @@
 // sleeps between requests): a month of failures costs about 130 of the 250. The first failure of a row is told through
 // `alert`, and so are the one that leaves the timetable WARN_DAYS or fewer and the download that ends the row.
 
-import { source } from './feedCore';
+import { source, SourceError } from './feedCore';
 import { coversRoutes, daysLeft, departures, GTFS_REALTIME, GTFS_STATIC, parseTripUpdates, readTimetable, runsToday, type Timetable } from './gtfs';
 
-/** Download a new timetable when this one is older (SL exports one a night)... */
-export const STATIC_EVERY = 20 * 60 * 60 * 1000;
+/** Download a new timetable at most once every 24 h (SL exports one a night), preventing same-day double downloads. */
+export const STATIC_EVERY = 24 * 60 * 60 * 1000;
 /** ...but try at most this often, doubling after each failure up to STATIC_PAUSE_MAX, and serve the old one meanwhile: it holds three weeks of service days. */
 const STATIC_RETRY = 30 * 60 * 1000;
 const STATIC_PAUSE_MAX = 6 * 60 * 60 * 1000;
+/** Minimum pause after HTTP 429 (rate limit / quota): 12 h when empty or nearly out, 24 h while a healthy timetable is in. */
+export const STATIC_QUOTA_PAUSE = 12 * 60 * 60 * 1000;
+export const STATIC_QUOTA_HOLD_PAUSE = 24 * 60 * 60 * 1000;
 /** A failed download says so again once the timetable in has trips for this many more service days or fewer. */
 const WARN_DAYS = 2;
 /** The static timetable is about 48 MB. */
@@ -25,8 +28,8 @@ const STATIC_TIMEOUT = 5 * 60_000;
 
 export interface GtfsKeys { realtime: string; static: string }
 
-/** When a download of the timetable last started, and how many in a row have failed (it counts as failed until it is in). */
-export interface StaticTry { at: number; failures: number }
+/** When a download of the timetable last started, how many in a row have failed, and the earliest epoch ms to retry. */
+export interface StaticTry { at: number; failures: number; until?: number }
 
 /** Where the metro's timetable, and its last download, are kept between restarts. */
 export interface TimetableStore {
@@ -86,8 +89,9 @@ export function gtfsDepartures(keys: GtfsKeys, store: TimetableStore, log: (mess
   /** The timetable if one is usable, starting a download in the background when it is due. */
   function current(): Timetable | null {
     const now = Date.now();
-    const stale = !timetable || !coversRoutes(timetable) || now - timetable.fetched > every;
-    if (stale && !loading && now - tried.at > staticPause(tried.failures)) {
+    const stale = !timetable || !coversRoutes(timetable) || now - timetable.fetched >= every;
+    const ready = now > Math.max(tried.at + staticPause(tried.failures), tried.until ?? 0);
+    if (stale && !loading && ready) {
       // Written before it starts, so a download that takes the object down with it still counts.
       const before = tried.at;
       tried = { at: now, failures: tried.failures + 1 };
@@ -102,14 +106,27 @@ export function gtfsDepartures(keys: GtfsKeys, store: TimetableStore, log: (mess
         await store.writeTry(tried);
         log(`GTFS timetable ${timetable.version}: ${timetable.trips.length} metro trips`);
         if (attempt.failures > 1) alert?.('Under Stockholm: SL timetable in again', `Export ${timetable.version} came in after ${attempt.failures - 1} failed downloads. It has trips until ${lastDay(timetable)}.`);
-      })().catch((err) => {
+      })().catch(async (err) => {
         const reason = err instanceof Error ? err.message : String(err);
+        const basePause = staticPause(attempt.failures);
+        const quotaPause = err instanceof SourceError && err.status === 429
+          ? (timetable && daysLeft(timetable, attempt.at / 1000) > WARN_DAYS ? STATIC_QUOTA_HOLD_PAUSE : STATIC_QUOTA_PAUSE)
+          : 0;
+        const retryPause = err instanceof SourceError ? err.retryMs : 0;
+        const pause = Math.max(basePause, quotaPause, retryPause);
+        if (pause > basePause) {
+          tried = { ...attempt, until: Date.now() + pause };
+          await store.writeTry(tried).catch(() => {});
+        }
         log(`GTFS timetable: ${reason}`);
         // The first of a row, and the one of the row that leaves the timetable in about to run out (told across restarts, as the last try is kept).
         const short = timetable !== null && daysLeft(timetable, attempt.at / 1000) <= WARN_DAYS && daysLeft(timetable, before / 1000) > WARN_DAYS;
         if (attempt.failures !== 1 && !short) return;
         const held = timetable ? `The one in (export ${timetable.version}) has trips until ${lastDay(timetable)}, and then every line keeps to the timetable.` : 'There is none in, so every line keeps to the timetable.';
-        alert?.('Under Stockholm: SL timetable download failed', `${reason}. ${held} Tried again within ${Math.round(staticPause(1) / 60_000)} min, doubling to ${STATIC_PAUSE_MAX / 3_600_000} h.`);
+        const retryText = pause > basePause
+          ? `Tried again after ${pause >= 3_600_000 ? `${Math.round(pause / 3_600_000)} h` : `${Math.round(pause / 60_000)} min`}.`
+          : `Tried again within ${Math.round(staticPause(1) / 60_000)} min, doubling to ${STATIC_PAUSE_MAX / 3_600_000} h.`;
+        alert?.('Under Stockholm: SL timetable download failed', `${reason}. ${held} ${retryText}`);
       }).finally(() => { loading = null; });
       waitUntil?.(loading);
     }

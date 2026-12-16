@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, setSystemTime, test } from 'bun:test';
-import { createFeeds, SL_ALERT_MS, SourceError } from '../server/feedCore';
+import { createFeeds, SL_ALERT_MS, source, SourceError } from '../server/feedCore';
 
 const realFetch = globalThis.fetch;
 afterEach(async () => { await settle(); globalThis.fetch = realFetch; });
@@ -282,4 +282,19 @@ test('upstream relay fetches explicitly send Accept-Encoding: gzip', async () =>
   expect(seenHeaders.length).toBe(1);
   expect(seenHeaders[0].acceptEncoding).toContain('gzip');
   expect(seenHeaders[0].userAgent).toContain('under-stockholm');
+});
+
+test('a 429 quota response reports quota exceeded without leaking the API key', async () => {
+  globalThis.fetch = (async () => new Response('{"errorMessage":"Key \'super-secret-key-999\' has exceeded its quota."}', { status: 429 })) as typeof fetch;
+  let caught: unknown = null;
+  try {
+    await source('https://opendata.samtrafiken.se/gtfs/sl/sl.zip?key=super-secret-key-999');
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught).toBeInstanceOf(SourceError);
+  const err = caught as SourceError;
+  expect(err.status).toBe(429);
+  expect(err.message).toBe('opendata.samtrafiken.se 429 (quota exceeded)');
+  expect(err.message).not.toContain('super-secret-key-999');
 });

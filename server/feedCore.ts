@@ -45,7 +45,13 @@ export async function source(url: string, timeout = TIMEOUT_MS): Promise<Respons
   const response = await fetch(url, { signal: AbortSignal.timeout(timeout), headers: { 'user-agent': 'under-stockholm-relay', 'accept-encoding': 'gzip' } });
   if (!response.ok) {
     const after = Number(response.headers.get('retry-after')) * 1000;
-    throw new SourceError(`${new URL(url).host} ${response.status}`, response.status, Number.isFinite(after) ? after : 0);
+    let detail = '';
+    if (response.status === 429) {
+      const snippet = (await response.text().catch(() => '')).slice(0, 512);
+      // Never echo upstream text directly: Trafiklab's 429 JSON repeats the API key in errorMessage.
+      if (/\bquota\b/i.test(snippet)) detail = ' (quota exceeded)';
+    }
+    throw new SourceError(`${new URL(url).host} ${response.status}${detail}`, response.status, Number.isFinite(after) ? after : 0);
   }
   return response;
 }
