@@ -79,11 +79,15 @@ test('sitemap.xml covers all fourteen localized pages with lastmod, hreflang and
     `${BASE}en/commuter-trains/`,
     `${BASE}tvarbanan/`,
     `${BASE}en/tvarbanan/`,
+    `${BASE}om/`,
+    `${BASE}en/about/`,
+    `${BASE}integritet/`,
+    `${BASE}en/privacy/`,
   ]) {
     expect(xml).toContain(`<loc>${loc}</loc>`);
   }
-  expect([...xml.matchAll(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/g)].length).toBe(16);
-  expect([...xml.matchAll(/<image:loc>https:\/\/understockholm\.com\/og(?:-sv|-en)?\.jpg<\/image:loc>/g)].length).toBeGreaterThanOrEqual(16);
+  expect([...xml.matchAll(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/g)].length).toBe(20);
+  expect([...xml.matchAll(/<image:loc>https:\/\/understockholm\.com\/og(?:-sv|-en)?\.jpg<\/image:loc>/g)].length).toBeGreaterThanOrEqual(20);
   expect(xml).not.toContain('\u2014');
 });
 

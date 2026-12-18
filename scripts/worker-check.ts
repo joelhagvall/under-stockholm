@@ -102,6 +102,27 @@ try {
   const tvarbanan = await fetch(`${base}/tvarbanan/`, { headers: { accept: 'text/html', 'cf-connecting-ip': '192.0.2.251' } });
   expect('/tvarbanan/ advertises llms.txt via Link header', tvarbanan.headers.get('link')?.includes('llms.txt'), true);
   await tvarbanan.arrayBuffer();
+  console.log('agent negotiation and markdown 404');
+  for (const path of ['/', '/en/', '/om/', '/en/about/', '/integritet/', '/en/privacy/']) {
+    const htmlR = await fetch(`${base}${path}`, { headers: { accept: 'text/html', 'cf-connecting-ip': '192.0.2.251' } });
+    expect(`${path} HTML sets Vary: Accept`, htmlR.headers.get('vary')?.includes('Accept'), true);
+    await htmlR.arrayBuffer();
+    const mdR = await fetch(`${base}${path}`, { headers: { accept: 'text/markdown', 'cf-connecting-ip': '192.0.2.251' } });
+    expect(`${path} Accept: text/markdown returns 200`, mdR.status, 200);
+    expect(`${path} Accept: text/markdown sets text/markdown`, mdR.headers.get('content-type')?.startsWith('text/markdown'), true);
+    expect(`${path} Accept: text/markdown sets Vary: Accept`, mdR.headers.get('vary')?.includes('Accept'), true);
+    const mdBody = await mdR.text();
+    expect(`${path} Markdown starts with H1`, mdBody.startsWith('# '), true);
+  }
+  const missingR = await fetch(`${base}/nonexistent-agentic-probe`, { headers: { 'cf-connecting-ip': '192.0.2.251' } });
+  expect('unknown path returns 404', missingR.status, 404);
+  expect('unknown path returns Markdown content-type', missingR.headers.get('content-type')?.startsWith('text/markdown'), true);
+  const missingBody = await missingR.text();
+  expect('unknown path 404 points at llms.txt', missingBody.includes('/llms.txt'), true);
+  const aboutRedir = await fetch(`${base}/about`, { redirect: 'manual', headers: { 'cf-connecting-ip': '192.0.2.251' } });
+  expect('/about redirects to /en/about/', aboutRedir.status, 301);
+  expect('/about Location is /en/about/', aboutRedir.headers.get('location'), '/en/about/');
+  await aboutRedir.arrayBuffer();
   // Every non-HTML file in dist/ must match a Cache-Control rule in _headers, and no stray docs/maps may ship.
   const cachePatterns = distHeaders
     .split(/\n(?=\S)/)

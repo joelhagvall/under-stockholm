@@ -30,6 +30,70 @@ const hub = (env: Env) => env.HUB.get(env.HUB.idFromName('hub'));
 const RELAY = /^\/(ghosts|perf|errors|notes(\/\d+)?)$/;
 const tooMany = () => new Response('Too many requests', { status: 429, headers: { 'retry-after': '60' } });
 
+const MARKDOWN_ROUTES: Readonly<Record<string, string>> = {
+  '/': '/index.md',
+  '/en': '/en/index.md',
+  '/en/': '/en/index.md',
+  '/om': '/om/index.md',
+  '/om/': '/om/index.md',
+  '/en/about': '/en/about/index.md',
+  '/en/about/': '/en/about/index.md',
+  '/integritet': '/integritet/index.md',
+  '/integritet/': '/integritet/index.md',
+  '/en/privacy': '/en/privacy/index.md',
+  '/en/privacy/': '/en/privacy/index.md',
+};
+
+const TRUST_REDIRECTS: Readonly<Record<string, string>> = {
+  '/about': '/en/about/',
+  '/about/': '/en/about/',
+  '/contact': '/en/about/#contact',
+  '/contact/': '/en/about/#contact',
+  '/kontakt': '/om/#kontakt',
+  '/kontakt/': '/om/#kontakt',
+  '/privacy': '/en/privacy/',
+  '/privacy/': '/en/privacy/',
+};
+
+function prefersMarkdown(accept: string | null): boolean {
+  if (!accept) return false;
+  let mdQ = -1;
+  let htmlQ = -1;
+  for (const part of accept.split(',')) {
+    const [rawType, ...params] = part.trim().split(';');
+    const type = rawType.trim().toLowerCase();
+    let q = 1;
+    for (const p of params) {
+      const m = p.trim().match(/^q=([0-9.]+)$/i);
+      if (m) q = Number(m[1]);
+    }
+    if (type === 'text/markdown') mdQ = Math.max(mdQ, q);
+    else if (type === 'text/html') htmlQ = Math.max(htmlQ, q);
+  }
+  return mdQ > 0 && mdQ >= htmlQ;
+}
+
+function notFoundMarkdown(pathname: string, origin: string): string {
+  const safePath = pathname.replace(/[^\x20-\x7e]/g, '').slice(0, 120);
+  return `# 404: Page not found (${safePath})
+
+The requested path \`${safePath}\` does not exist on Under Stockholm (${origin}/).
+
+## Where to look next
+
+- Start page (Swedish): ${origin}/ (Markdown: ${origin}/index.md)
+- Start page (English): ${origin}/en/ (Markdown: ${origin}/en/index.md)
+- Agent overview: ${origin}/llms.txt
+- Complete AI reference: ${origin}/llms-full.txt
+- All 174 stations + Kymlinge: ${origin}/stationer/ (English: ${origin}/en/stations/)
+- About and contact: ${origin}/om/ (English: ${origin}/en/about/)
+- Privacy: ${origin}/integritet/ (English: ${origin}/en/privacy/)
+- Sitemap: ${origin}/sitemap.xml
+
+Send \`Accept: text/markdown\` on the landing, about, or privacy routes to receive Markdown directly.
+`;
+}
+
 /** Whether the address may reach the hub or the feeds once more (LIMIT, per address a minute). */
 async function allowed(request: Request, env: Env): Promise<boolean> {
   if (!env.LIMIT) return true;
@@ -119,10 +183,41 @@ export default {
     const url = new URL(request.url);
     // ASSETS owns the build's CSP, including any configured external relay.
     if (!RELAY.test(url.pathname) && !url.pathname.startsWith('/feeds/')) {
+      const redirectTo = TRUST_REDIRECTS[url.pathname];
+      if (redirectTo) {
+        const res = new Response(null, { status: 301, headers: { Location: redirectTo, 'Cache-Control': 'public, max-age=3600' } });
+        return withSecurityHeaders(res, { noindex: url.hostname.endsWith('.workers.dev') });
+      }
+      const mdAsset = MARKDOWN_ROUTES[url.pathname];
+      if (mdAsset && (request.method === 'GET' || request.method === 'HEAD') && prefersMarkdown(request.headers.get('accept'))) {
+        const mdUrl = new URL(mdAsset, url.origin);
+        const mdRes = await env.ASSETS.fetch(new Request(mdUrl.toString(), { method: request.method }));
+        if (mdRes.ok) {
+          const headers = new Headers(mdRes.headers);
+          headers.set('Content-Type', 'text/markdown; charset=utf-8');
+          headers.set('Vary', 'Accept');
+          headers.set('Content-Location', mdAsset);
+          if (url.hostname.endsWith('.workers.dev')) headers.set('X-Robots-Tag', 'noindex, nofollow');
+          return new Response(mdRes.body, { status: mdRes.status, headers });
+        }
+      }
       const response = await env.ASSETS.fetch(request);
-      if (!url.hostname.endsWith('.workers.dev')) return response;
+      if (response.status === 404) {
+        const body = request.method === 'HEAD' ? null : notFoundMarkdown(url.pathname, url.origin);
+        const res = new Response(body, {
+          status: 404,
+          headers: {
+            'Content-Type': 'text/markdown; charset=utf-8',
+            Vary: 'Accept',
+            'Cache-Control': 'no-store',
+          },
+        });
+        return withSecurityHeaders(res, { noindex: true });
+      }
       const headers = new Headers(response.headers);
-      headers.set('X-Robots-Tag', 'noindex, nofollow');
+      if (mdAsset) headers.set('Vary', 'Accept');
+      if (url.hostname.endsWith('.workers.dev')) headers.set('X-Robots-Tag', 'noindex, nofollow');
+      if (!mdAsset && !url.hostname.endsWith('.workers.dev')) return response;
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     }
     return withSecurityHeaders(await handle(request, env, ctx), { noindex: true });

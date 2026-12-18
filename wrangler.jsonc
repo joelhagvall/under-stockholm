@@ -13,8 +13,8 @@
     // /en and /en/ both find en/index.html.
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none",
-    // Only these reach the Worker; every other path is a file. The same paths as the Bun relay in development.
-    "run_worker_first": ["/ghosts", "/feeds/*", "/notes", "/notes/*", "/perf", "/errors"]
+    // Only these reach the Worker; static assets (/assets/*, /audio/*, images) never run the Worker.
+    "run_worker_first": ["/", "/en", "/en/", "/om", "/om/", "/en/about", "/en/about/", "/integritet", "/integritet/", "/en/privacy", "/en/privacy/", "/ghosts", "/feeds/*", "/notes", "/notes/*", "/perf", "/errors"]
   },
   // The hub: other players, notes, performance and error reports, one object for everyone (worker/hub.ts). The live
   // feeds have one of their own, so their downloads never hold up other players (worker/feeds.ts).

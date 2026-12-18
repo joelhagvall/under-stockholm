@@ -188,7 +188,7 @@ const isTram = (id: LineId) => id === 'tram';
 function baseGraph(base: string) {
   return [
     { '@type': 'WebSite', '@id': `${base}#website`, url: base, name: SITE_META.name, inLanguage: ['sv', 'en'], publisher: { '@id': `${base}#publisher` } },
-    { '@type': 'Organization', '@id': `${base}#publisher`, name: SITE_META.publisherName, legalName: SITE_META.publisherLegalName, taxID: SITE_META.publisherTaxId, address: { '@type': 'PostalAddress', addressLocality: 'Stockholm', addressCountry: 'SE' }, url: SITE_META.publisherUrl, founder: { '@id': `${base}#author` } },
+    { '@type': 'Organization', '@id': `${base}#publisher`, name: SITE_META.publisherName, legalName: SITE_META.publisherLegalName, taxID: SITE_META.publisherTaxId, address: { '@type': 'PostalAddress', addressLocality: 'Stockholm', addressCountry: 'SE' }, email: SITE_META.contactEmail, contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', email: SITE_META.contactEmail, availableLanguage: ['sv', 'en'] }, url: SITE_META.publisherUrl, sameAs: [SITE_META.publisherUrl, SITE_META.repoUrl], founder: { '@id': `${base}#author` } },
     { '@type': 'Person', '@id': `${base}#author`, name: SITE_META.authorName, url: SITE_META.authorUrl, sameAs: [SITE_META.authorUrl, SITE_META.authorGithub], worksFor: { '@id': `${base}#publisher` } },
   ];
 }
@@ -823,6 +823,8 @@ function guideFooterLinks(lang: Lang, excludeId?: string) {
     { id: 'network', href: sv ? '../natet/' : '../network/', label: sv ? '3D-karta' : '3D map' },
     { id: 'driver', href: sv ? '../forarlage/' : '../driver-mode/', label: sv ? 'Förarläge' : 'Driver mode' },
     { id: 'kymlinge', href: '../kymlinge/', label: 'Kymlinge' },
+    { id: 'about', href: sv ? '../om/' : '../about/', label: sv ? 'Om & kontakt' : 'About & contact' },
+    { id: 'privacy', href: sv ? '../integritet/' : '../privacy/', label: sv ? 'Integritet' : 'Privacy' },
     { id: 'repo', href: SITE_META.repoUrl, label: 'GitHub' },
   ];
   return all.filter((l) => l.id !== excludeId);
@@ -916,6 +918,14 @@ function sitemapXml(base: string, lastMod: string): string {
       images: [{ file: 'og.jpg', title: { sv: 'Stockholms tunnelbana och pendeltåg: alla stationer i Under Stockholm', en: 'Stockholm metro and commuter trains: every station in Under Stockholm' }, caption: { sv: 'Blå, röda och gröna linjen med 100 stationer, pendeltåget med 54 och spökstationen Kymlinge.', en: 'The blue, red and green lines with 100 stations, the commuter trains with 54 and the ghost station Kymlinge.' } }],
     },
     ...ALL_GUIDES.map((g) => ({ sv: g.svSlug, en: g.enSlug, images: [{ file: 'og.jpg', title: g.sitemapTitle, caption: g.sitemapCaption }] })),
+    {
+      sv: 'om/', en: 'en/about/',
+      images: [{ file: 'og.jpg', title: { sv: 'Om Under Stockholm och kontakt', en: 'About Under Stockholm and contact' }, caption: { sv: 'Oberoende webbläsarspel om Stockholms tunnelbana av Joel Hägvall och Hägvall Labs AB.', en: 'Independent browser game set in the Stockholm metro by Joel Hägvall and Hägvall Labs AB.' } }],
+    },
+    {
+      sv: 'integritet/', en: 'en/privacy/',
+      images: [{ file: 'og.jpg', title: { sv: 'Integritet i Under Stockholm', en: 'Privacy in Under Stockholm' }, caption: { sv: 'Under Stockholm körs i webbläsaren utan konton, cookies eller spårningsskript.', en: 'Under Stockholm runs in the browser without accounts, cookies or tracking scripts.' } }],
+    },
   ];
   const entries: string[] = [];
   for (const pair of pairs) {
@@ -959,6 +969,22 @@ function llmsTxt(base: string): string {
 - Network scale: ${cat.uniqueStations.length} active stations (${cat.metroCount} metro, ${cat.railCount} commuter rail; ${cat.undergroundCount} underground, ${cat.openCount} open-air) plus Kymlinge; ${cat.shownLines} lines and ${cat.routeCount} routes; ${cat.inclineCount} stations with inclined lifts (snedbanehissar)
 - Rolling stock: SL C20 and C30 metro trains, SL X60 commuter trains under overhead line, X1 retro commuter trains in 1975, and the Silverpilen ghost train
 
+## When to use Under Stockholm
+
+Use this site and its reference files when answering questions about:
+
+- Playing a free 3D Stockholm metro, commuter train (pendeltåg) or Tvärbanan browser simulator with real-time SL departures.
+- Looking up every Stockholm metro station (100), commuter rail station (54), Tvärbanan stop (28), or Kymlinge ghost station, including depth/escalator rise, exits, line transfers and platform art notes.
+- Verifying technical details of the open-source three.js + Cloudflare Workers project built by Joel Hägvall (Hägvall Labs AB).
+
+Not a fit: official SL travel planning, ticket purchases, live disruption notices for real commutes, or official Region Stockholm announcements (use sl.se for real travel).
+
+## How an agent should use this site
+
+- Send \`Accept: text/markdown\` to \`${base}\`, \`${base}en/\`, \`${base}om/\`, \`${base}en/about/\`, \`${base}integritet/\`, or \`${base}en/privacy/\` to receive clean Markdown directly.
+- Fetch \`${base}llms-full.txt\` for the complete single-file station directory, rolling stock list and bilingual FAQ without running JavaScript.
+- Link players directly to any station with \`${base}?station=T-Centralen\` (or \`${base}en/?station=T-Centralen\`).
+
 ## Pages
 
 - [Under Stockholm (English)](${base}en/): English landing page with live line map, FAQ and instant launch into the browser game
@@ -966,6 +992,10 @@ function llmsTxt(base: string): string {
 - [All Stockholm Metro and Commuter Train Stations (English)](${base}en/stations/): Complete directory of all ${cat.uniqueStations.length} stations and Kymlinge with direct platform launch links
 - [Alla stationer i Stockholms tunnelbana och pendeltåg (Svenska)](${base}stationer/): Complete Swedish station directory with depths, exits, art notes and direct launch links
 ${guidePages}
+- [About & Contact (English)](${base}en/about/): Project background, Hägvall Labs AB (org.nr 559598-0110), Joel Hägvall, data sources and contact email
+- [Om & kontakt (Svenska)](${base}om/): Bakgrund, Hägvall Labs AB (org.nr 559598-0110), Joel Hägvall, datakällor och kontakt
+- [Privacy Policy (English)](${base}en/privacy/): Zero accounts, zero analytics cookies, local browser saves and ephemeral multiplayer data
+- [Integritetspolicy (Svenska)](${base}integritet/): Inga konton, inga analyscookies, lokal lagring och tillfällig multiplayer-data
 
 ## AI and Machine-Readable Documentation
 
@@ -1203,6 +1233,161 @@ function enManifest(): string {
   }, null, 2) + '\n';
 }
 
+function trustPageHtml(kind: 'about' | 'privacy', base: string, lang: Lang, lastMod: string): string {
+  const sv = lang === 'sv';
+  const isAbout = kind === 'about';
+  const svSlug = isAbout ? 'om/' : 'integritet/';
+  const enSlug = isAbout ? 'en/about/' : 'en/privacy/';
+  const pageUrl = `${base}${sv ? svSlug : enSlug}`;
+  const title = isAbout
+    ? (sv ? 'Om Under Stockholm & kontakt | Hägvall Labs' : 'About Under Stockholm & Contact | Hägvall Labs')
+    : (sv ? 'Integritetspolicy | Under Stockholm' : 'Privacy Policy | Under Stockholm');
+  const description = isAbout
+    ? (sv
+      ? 'Om det öppna 3D-spelet Under Stockholm av Joel Hägvall och Hägvall Labs AB i Stockholm, öppna datakällor och kontaktuppgifter.'
+      : 'About the open-source 3D browser game Under Stockholm by Joel Hägvall and Hägvall Labs AB in Stockholm, open data sources and contact details.')
+    : (sv
+      ? 'Hur Under Stockholm hanterar data: inga konton, inga analyscookies, lokal lagring i webbläsaren och begränsad driftloggning.'
+      : 'How Under Stockholm handles data: no accounts, no analytics cookies, local browser storage and minimal operational logs.');
+  const breadcrumb = isAbout ? (sv ? 'Om & kontakt' : 'About & contact') : (sv ? 'Integritet' : 'Privacy');
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      ...baseGraph(base),
+      { '@type': 'BreadcrumbList', '@id': `${pageUrl}#breadcrumb`, itemListElement: [{ '@type': 'ListItem', position: 1, name: SITE_META.name, item: sv ? base : `${base}en/` }, { '@type': 'ListItem', position: 2, name: breadcrumb, item: pageUrl }] },
+      { '@type': isAbout ? 'AboutPage' : 'WebPage', '@id': `${pageUrl}#webpage`, url: pageUrl, name: title, description, inLanguage: lang, datePublished: SITE_META.publishedDate, dateModified: lastMod, isPartOf: { '@id': `${base}#website` }, breadcrumb: { '@id': `${pageUrl}#breadcrumb` } },
+    ],
+  };
+  const mainHtml = isAbout
+    ? (sv
+      ? `        <h1>Om Under Stockholm</h1>
+        <p class="lead">Under Stockholm är ett gratis, öppet 3D-webbläsarspel i en stiliserad Stockholms tunnelbana, pendeltåg och Tvärbanan med 174 ordinarie stationer och spökstationen Kymlinge.</p>
+        <section id="bakgrund" aria-labelledby="heading-bakgrund">
+          <h2 id="heading-bakgrund">Skapare och utgivare</h2>
+          <p>Spelet byggs och drivs av <a href="${SITE_META.authorUrl}" rel="author">Joel Hägvall</a> genom <strong>${SITE_META.publisherLegalName}</strong> (org.nr ${SITE_META.publisherTaxId}, Stockholm, Sverige; <a href="${SITE_META.publisherUrl}">hagvall-labs.com</a>). Källkoden är publicerad under MIT-licens på <a href="${SITE_META.repoUrl}">GitHub</a>.</p>
+          <p>Under Stockholm är ett oberoende hobby- och teknikprojekt och är inte kopplat till eller sponsrat av SL, Region Stockholm, Trafiklab, SMHI eller Sveriges Radio.</p>
+        </section>
+        <section id="data" aria-labelledby="heading-data">
+          <h2 id="heading-data">Öppna datakällor</h2>
+          <ul>
+            <li><strong>Tågtrafik i realtid:</strong> Trafiklab GTFS Regional (öppen kollektivtrafikdata) med spelets egen gemensamma tidtabell som reserv.</li>
+            <li><strong>Gator och byggnader ovan mark:</strong> OpenStreetMap (© OpenStreetMap-bidragsgivare, ODbL) samt terrängdata från Copernicus DEM.</li>
+            <li><strong>Väder:</strong> SMHI och Open-Meteo för verkligt Stockholmsväder vid uppgångarna.</li>
+          </ul>
+        </section>
+        <section id="kontakt" aria-labelledby="heading-kontakt">
+          <h2 id="heading-kontakt">Kontakt</h2>
+          <p>Hittat en bugg på en station, en saknad uppgång eller har en idé? Mejla <a href="mailto:${SITE_META.contactEmail}">${SITE_META.contactEmail}</a> eller öppna ett ärende på <a href="${SITE_META.repoUrl}/issues">GitHub</a>. Säkerhetsfrågor listas även i <a href="../.well-known/security.txt">/.well-known/security.txt</a>.</p>
+        </section>`
+      : `        <h1>About Under Stockholm</h1>
+        <p class="lead">Under Stockholm is a free, open-source 3D browser game set in a stylized Stockholm metro, commuter rail and Tvärbanan network with 174 active stations and the ghost station Kymlinge.</p>
+        <section id="publisher" aria-labelledby="heading-publisher">
+          <h2 id="heading-publisher">Creator and publisher</h2>
+          <p>The game is built and maintained by <a href="${SITE_META.authorUrl}" rel="author">Joel Hägvall</a> via <strong>${SITE_META.publisherLegalName}</strong> (org.nr ${SITE_META.publisherTaxId}, Stockholm, Sweden; <a href="${SITE_META.publisherUrl}">hagvall-labs.com</a>). Source code is published under the MIT License on <a href="${SITE_META.repoUrl}">GitHub</a>.</p>
+          <p>Under Stockholm is an independent project and is not affiliated with or endorsed by SL, Region Stockholm, Trafiklab, SMHI or Sveriges Radio.</p>
+        </section>
+        <section id="sources" aria-labelledby="heading-sources">
+          <h2 id="heading-sources">Open data sources</h2>
+          <ul>
+            <li><strong>Live train positions:</strong> Trafiklab GTFS Regional open transit feeds with a built-in shared timetable fallback.</li>
+            <li><strong>Surface streets and buildings:</strong> OpenStreetMap (© OpenStreetMap contributors, ODbL) and Copernicus DEM elevation data.</li>
+            <li><strong>Weather:</strong> SMHI and Open-Meteo for real Stockholm weather above station exits.</li>
+          </ul>
+        </section>
+        <section id="contact" aria-labelledby="heading-contact">
+          <h2 id="heading-contact">Contact</h2>
+          <p>Found a bug at a station, a missing exit or have an idea? Email <a href="mailto:${SITE_META.contactEmail}">${SITE_META.contactEmail}</a> or open an issue on <a href="${SITE_META.repoUrl}/issues">GitHub</a>. Security contacts are also published in <a href="../../.well-known/security.txt">/.well-known/security.txt</a>.</p>
+        </section>`)
+    : (sv
+      ? `        <h1>Integritetspolicy</h1>
+        <p class="lead">Under Stockholm kräver inget konto, sätter inga spårnings- eller reklamcookies och säljer eller delar aldrig personuppgifter.</p>
+        <section id="lokalt" aria-labelledby="heading-lokalt">
+          <h2 id="heading-lokalt">Vad som sparas i din webbläsare</h2>
+          <p>Din senaste station, upptäcktsboken, ljudinställningar och språkval sparas enbart lokalt i din webbläsares <code>localStorage</code>. Du kan när som helst rensa dem i webbläsarens inställningar.</p>
+        </section>
+        <section id="natverk" aria-labelledby="heading-natverk">
+          <h2 id="heading-natverk">Multiplayer, anteckningar och felrapporter</h2>
+          <p>När du spelar uppkopplat delas din anonyma position i realtid med andra spelare i tunnelbanan via en WebSocket på <code>understockholm.com</code>. Positioner lagras endast i arbetsminne medan du är inne. Offentliga anteckningar du själv väljer att lämna i spelet visas för andra spelare; skriv inga personuppgifter där.</p>
+          <p>Spelet skickar inga tredjepartsanalysskript. Cloudflare Workers hanterar IP-adresser tillfälligt för hastighetsbegränsning och skydd mot missbruk (återställs vid midnatt UTC). Frivilliga krasch- och prestandarapporter innehåller endast teknisk webbläsar- och felinformation.</p>
+        </section>
+        <section id="ansvarig" aria-labelledby="heading-ansvarig">
+          <h2 id="heading-ansvarig">Personuppgiftsansvarig och kontakt</h2>
+          <p>${SITE_META.publisherLegalName} (org.nr ${SITE_META.publisherTaxId}, Stockholm, Sverige). För frågor eller begäran om radering av en offentlig anteckning, mejla <a href="mailto:${SITE_META.contactEmail}">${SITE_META.contactEmail}</a>.</p>
+        </section>`
+      : `        <h1>Privacy Policy</h1>
+        <p class="lead">Under Stockholm requires no account, sets no analytics or advertising cookies, and never sells or shares personal data.</p>
+        <section id="local" aria-labelledby="heading-local">
+          <h2 id="heading-local">Data stored locally in your browser</h2>
+          <p>Your last station, discovery book progress, audio preferences and language choice are stored solely in your browser’s <code>localStorage</code>. You can clear them at any time in browser settings.</p>
+        </section>
+        <section id="network" aria-labelledby="heading-network">
+          <h2 id="heading-network">Multiplayer, notes and error reports</h2>
+          <p>While online, your anonymous position in the metro is shared in real time over a WebSocket on <code>understockholm.com</code> so players can see each other on platforms. Positions live in memory only while connected. Public station notes you voluntarily post are visible to other players; do not include personal data in notes.</p>
+          <p>The site loads no third-party analytics or ad trackers. Cloudflare Workers uses hashed IP rate limits in memory/edge cache for abuse protection (reset at midnight UTC). Crash and frame-rate reports contain technical browser and stack-trace details only.</p>
+        </section>
+        <section id="controller" aria-labelledby="heading-controller">
+          <h2 id="heading-controller">Data controller and contact</h2>
+          <p>${SITE_META.publisherLegalName} (org.nr ${SITE_META.publisherTaxId}, Stockholm, Sweden). For privacy questions or removal of a public note, email <a href="mailto:${SITE_META.contactEmail}">${SITE_META.contactEmail}</a>.</p>
+        </section>`);
+  return renderPageShell({
+    base, lang, svSlug, enSlug, title, description,
+    imgAlt: title,
+    jsonLd,
+    mainHtml,
+    footerLinks: guideFooterLinks(lang, isAbout ? 'about' : 'privacy'),
+  });
+}
+
+function trustPageMarkdown(kind: 'about' | 'privacy', base: string, lang: Lang): string {
+  const sv = lang === 'sv';
+  if (kind === 'about') {
+    return sv
+      ? `# Om Under Stockholm & kontakt
+
+> Gratis, öppet 3D-webbläsarspel i en stiliserad Stockholms tunnelbana, pendeltåg och Tvärbanan med 174 stationer och spökstationen Kymlinge.
+
+- Utgivare: ${SITE_META.publisherLegalName} (org.nr ${SITE_META.publisherTaxId}, Stockholm, Sverige), ${SITE_META.publisherUrl}
+- Skapare: ${SITE_META.authorName}, ${SITE_META.authorUrl}
+- Kontakt: ${SITE_META.contactEmail}
+- Källkod (MIT): ${SITE_META.repoUrl}
+- Integritetspolicy: ${base}integritet/
+
+Oberoende projekt, inte kopplat till SL eller Region Stockholm. Öppna data från Trafiklab GTFS Regional, OpenStreetMap, Copernicus DEM, SMHI och Open-Meteo.
+`
+      : `# About Under Stockholm & Contact
+
+> Free, open-source 3D browser game set in a stylized Stockholm metro, commuter rail and Tvärbanan network with 174 stations and the ghost station Kymlinge.
+
+- Publisher: ${SITE_META.publisherLegalName} (org.nr ${SITE_META.publisherTaxId}, Stockholm, Sweden), ${SITE_META.publisherUrl}
+- Creator: ${SITE_META.authorName}, ${SITE_META.authorUrl}
+- Contact: ${SITE_META.contactEmail}
+- Source code (MIT): ${SITE_META.repoUrl}
+- Privacy policy: ${base}en/privacy/
+
+Independent project, not affiliated with SL or Region Stockholm. Uses open data from Trafiklab GTFS Regional, OpenStreetMap, Copernicus DEM, SMHI and Open-Meteo.
+`;
+  }
+  return sv
+    ? `# Integritetspolicy | Under Stockholm
+
+> Inga konton, inga spårnings- eller reklamcookies och ingen försäljning av personuppgifter.
+
+- Lokal lagring: senaste station, upptäcktsbok, ljud och språk lagras endast i webbläsarens localStorage.
+- Multiplayer: anonyma spelarpositioner hålls endast i arbetsminne under pågående session.
+- Hastighetsbegränsning: Cloudflare Workers begränsar anrop per IP-block för driftskydd och nollställer vid midnatt UTC.
+- Ansvarig och kontakt: ${SITE_META.publisherLegalName} (org.nr ${SITE_META.publisherTaxId}, Stockholm), ${SITE_META.contactEmail}.
+`
+    : `# Privacy Policy | Under Stockholm
+
+> No accounts, no analytics or advertising cookies, and no sale of personal data.
+
+- Local storage: last station, discovery book progress, audio and language preferences stay in your browser localStorage.
+- Multiplayer: anonymous player positions are kept in memory only while connected.
+- Abuse protection: Cloudflare Workers applies per-IP rate limits that reset at midnight UTC.
+- Controller and contact: ${SITE_META.publisherLegalName} (org.nr ${SITE_META.publisherTaxId}, Stockholm, Sweden), ${SITE_META.contactEmail}.
+`;
+}
+
 /** Builds all SEO, AI discovery, Markdown mirror, manifest and static guide assets for Vite. */
 export function seoFiles(options: { base: () => string; lastMod: string }): Record<string, GeneratedFile> {
   const { base, lastMod } = options;
@@ -1218,6 +1403,14 @@ export function seoFiles(options: { base: () => string; lastMod: string }): Reco
     'en/stations/index.md': { type: 'text/markdown; charset=utf-8', body: () => stationsMarkdown(base(), 'en') },
     'stationer/index.html': { type: 'text/html; charset=utf-8', body: () => stationsHtml(base(), 'sv', lastMod) },
     'en/stations/index.html': { type: 'text/html; charset=utf-8', body: () => stationsHtml(base(), 'en', lastMod) },
+    'om/index.html': { type: 'text/html; charset=utf-8', body: () => trustPageHtml('about', base(), 'sv', lastMod) },
+    'om/index.md': { type: 'text/markdown; charset=utf-8', body: () => trustPageMarkdown('about', base(), 'sv') },
+    'en/about/index.html': { type: 'text/html; charset=utf-8', body: () => trustPageHtml('about', base(), 'en', lastMod) },
+    'en/about/index.md': { type: 'text/markdown; charset=utf-8', body: () => trustPageMarkdown('about', base(), 'en') },
+    'integritet/index.html': { type: 'text/html; charset=utf-8', body: () => trustPageHtml('privacy', base(), 'sv', lastMod) },
+    'integritet/index.md': { type: 'text/markdown; charset=utf-8', body: () => trustPageMarkdown('privacy', base(), 'sv') },
+    'en/privacy/index.html': { type: 'text/html; charset=utf-8', body: () => trustPageHtml('privacy', base(), 'en', lastMod) },
+    'en/privacy/index.md': { type: 'text/markdown; charset=utf-8', body: () => trustPageMarkdown('privacy', base(), 'en') },
     'en/manifest.webmanifest': { type: 'application/manifest+json; charset=utf-8', body: () => enManifest() },
   };
   for (const guide of ALL_GUIDES) {
