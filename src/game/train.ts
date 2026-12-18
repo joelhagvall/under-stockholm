@@ -355,6 +355,10 @@ export class Train {
   private insideSign: CanvasSign | null = null;
   private infoSign: CanvasSign | null = null;
   private logoSign: CanvasSign | null = null;
+  /** Live sign canvases currently owned by this train (4 while near, 0 once released). */
+  get signCanvasCount(): number {
+    return (this.destSign ? 1 : 0) + (this.insideSign ? 1 : 0) + (this.infoSign ? 1 : 0) + (this.logoSign ? 1 : 0);
+  }
   private destMesh: Mesh | null = null;
   private logoMesh: Mesh | null = null;
   private infoMesh: Mesh | null = null;
@@ -472,14 +476,11 @@ export class Train {
     this.setDoors(0, -1);
   }
 
-  private ensureSigns(): void {
-    if (this.destSign) return;
-    this.destSign = createCanvasSign(DEST_CANVAS.width, DEST_CANVAS.height);
-    this.insideSign = createCanvasSign(DEST_CANVAS.width, DEST_CANVAS.height);
-    this.infoSign = createCanvasSign(512, 96);
-    // The car number, on a transparent plate for the nose and the sides. No operator's logo: the game is not SL's.
-    this.logoSign = createCanvasSign(256, 96);
-    this.logoSign.material.transparent = true;
+  private rebuildSignMeshes(): void {
+    if (!this.destSign || !this.insideSign || !this.infoSign || !this.logoSign) return;
+    for (const m of [this.destMesh, this.logoMesh, this.infoMesh]) m?.geometry.dispose();
+    this.signs.clear();
+    if (this.displays) { this.group.remove(this.displays); this.displays = null; }
     const geoms = buildTrainSignGeometry(this.stock, this.front);
     this.destMesh = new Mesh(geoms.dest, this.destSign.material);
     this.logoMesh = new Mesh(geoms.logo, this.logoSign.material);
@@ -496,6 +497,17 @@ export class Train {
     if (this.infoText) this.paintInfo();
   }
 
+  private ensureSigns(): void {
+    if (this.destSign) return;
+    this.destSign = createCanvasSign(DEST_CANVAS.width, DEST_CANVAS.height);
+    this.insideSign = createCanvasSign(DEST_CANVAS.width, DEST_CANVAS.height);
+    this.infoSign = createCanvasSign(512, 96);
+    // The car number, on a transparent plate for the nose and the sides. No operator's logo: the game is not SL's.
+    this.logoSign = createCanvasSign(256, 96);
+    this.logoSign.material.transparent = true;
+    this.rebuildSignMeshes();
+  }
+
   private releaseSigns(): void {
     if (!this.destSign) return;
     for (const m of [this.destMesh, this.logoMesh, this.infoMesh]) m?.geometry.dispose();
@@ -503,6 +515,8 @@ export class Train {
       if (!s) continue;
       s.texture.dispose();
       s.material.dispose();
+      s.canvas.width = 0;
+      s.canvas.height = 0;
     }
     this.signs.clear();
     if (this.displays) { this.group.remove(this.displays); this.displays = null; }
@@ -625,11 +639,11 @@ export class Train {
     this.seatColliders = [];
     this.collidersBuilt = false;
     const signed = this.destSign !== null;
-    this.releaseSigns();
     this.layout = layout;
     this.front = front;
     this.leaves.count = layout.doors.length * 4;
-    if (signed) this.ensureSigns();
+    // Reuse the four sign canvases/textures across stock changes (X60 <-> X1) so era switches allocate zero canvases.
+    if (signed) this.rebuildSignMeshes();
     if (this.solid) {
       this.ensureColliders();
       this.placeColliders();

@@ -128,7 +128,8 @@ async function sample(page: Page, cdp: CDPSession): Promise<Sample> {
   const dom = (await cdp.send('Memory.getDOMCounters')) as { nodes: number; jsEventListeners: number };
   const [canvases, colliders] = (await page.evaluate(`(() => {
     const trainCols = __us.services.reduce((n, s) => n + s.train.colliders.length, 0);
-    return [window.__canvases.filter((r) => r.deref()).length, __us.physics.colliderCount - trainCols];
+    const trainCanvases = __us.services.reduce((n, s) => n + s.train.signCanvasCount, 0);
+    return [window.__canvases.filter((r) => r.deref()).length - trainCanvases, __us.physics.colliderCount - trainCols];
   })()`)) as [number, number];
   return { heapMB: heap.usedSize / 1e6, blinkMB: (heap.embedderHeapUsedSize ?? 0) / 1e6, canvases, nodes: dom.nodes, listeners: dom.jsEventListeners, colliders };
 }
