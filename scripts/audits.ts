@@ -29,16 +29,29 @@ async function measure(url: string, out: string): Promise<Record<string, number>
 }
 
 /**
- * A page's scores. Lighthouse now and then loses the trace of a page load (NO_NAVSTART on CI's runners), so a run that
- * fails is tried once more, and only two in a row give null. A performance score under the floor is measured once more
- * too, as a scene that misses on its frame times is (scripts/check.ts), and fails only when it misses both times. The
- * other scores do not hang on the machine's speed: they get no second chance.
+ * How often Lighthouse may start over when it dies without a score. It loses the trace of about one page load in nine on
+ * CI's runners (NO_NAVSTART), so two in a row, the old limit, came up with nothing wrong. A page that never gets a score fails.
+ */
+const ATTEMPTS = 4;
+
+/**
+ * A page's scores, null when no attempt gave any. A performance score under the floor is measured once more, as a scene
+ * that misses on its frame times is (scripts/check.ts), and fails only when it misses both times. The other scores do
+ * not hang on the machine's speed: they get no second chance.
  */
 export async function scored(run: () => Promise<Record<string, number> | null>): Promise<Record<string, number> | null> {
-  const first = await run() ?? (console.log('  Lighthouse did not run, once more'), await run());
+  const attempt = async () => {
+    for (let i = 1; i <= ATTEMPTS; i++) {
+      const scores = await run();
+      if (scores) return scores;
+      console.log(`  Lighthouse did not run, attempt ${i} of ${ATTEMPTS}`);
+    }
+    return null;
+  };
+  const first = await attempt();
   if (!first || first.performance >= LIMITS.performance) return first;
   console.log(`  performance ${first.performance}, floor ${LIMITS.performance}: measured once more`);
-  const again = await run();
+  const again = await attempt();
   return { ...first, performance: Math.max(first.performance, again?.performance ?? 0) };
 }
 

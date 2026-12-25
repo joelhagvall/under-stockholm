@@ -22,11 +22,14 @@ test('a performance score under the floor is measured once more, and fails only 
   expect(await runs(par)).toEqual({ performance: 100, accessibility: 100, n: 1 });
   expect(await runs(slow, par)).toEqual({ performance: 100, accessibility: 100, n: 2 });
   expect(await runs(slow, { ...par, performance: 98 }, par)).toEqual({ performance: 99, accessibility: 100, n: 2 });
-  // A second run that dies clears nothing.
-  expect(await runs(slow, null)).toEqual({ performance: 99, accessibility: 100, n: 2 });
+  // A second measurement that never gets a score clears nothing.
+  expect(await runs(slow)).toEqual({ performance: 99, accessibility: 100, n: 5 });
+  expect(await runs(slow, null, par)).toEqual({ performance: 100, accessibility: 100, n: 3 });
   // Only performance hangs on the machine: a miss in accessibility stands, whatever the second run says.
   expect(await runs({ ...par, accessibility: 95 }, par)).toEqual({ performance: 100, accessibility: 95, n: 1 });
   expect(await runs({ ...slow, accessibility: 95 }, par)).toEqual({ performance: 100, accessibility: 95, n: 2 });
   expect(await runs(null, par)).toEqual({ performance: 100, accessibility: 100, n: 2 });
-  expect((await runs(null, null)).performance).toBeUndefined();
+  expect(await runs(null, null, null, par)).toEqual({ performance: 100, accessibility: 100, n: 4 });
+  // Lighthouse that never runs is no pass, and does not go on for ever.
+  expect(await runs(null, null, null, null, par)).toEqual({ performance: undefined, accessibility: undefined, n: 4 });
 });
