@@ -2,7 +2,7 @@
 // Chrome runs headless on the GPU, or SwiftShader in CI, and the game is driven through `__us` (`?debug`). Each scenario is run
 // a couple of times to warm up (first builds fill caches that are meant to stay), then measured over more rounds:
 // - GPU objects: every geometry and texture uploaded after the warm-up must be freed again or still be in use (in
-//   the scene, or on a train out of service). One left over is a leak, however small.
+//   the scene, on a train out of service, or the one shared copy of its name). One left over is a leak, however small.
 // - Canvases alive after garbage collection, the JS heap, Blink's own heap (canvas text caches live there), DOM nodes
 //   and event listeners may only grow within a small margin.
 // It fails (exit code 1) if any scenario leaks. When it does, the `three-webgl-game` skill has the workflow for
@@ -109,7 +109,11 @@ const ORPHANS = `(() => {
   for (const s of __us.services) walk(s.train.group);
   for (const holder of [__us.driver, __us.silver]) if (holder) for (const v of Object.values(holder)) walk(v?.group ?? v);
   const where = (o) => o.name || o.type;
-  const g = [...__mem.geometries].filter((x) => !geometries.has(x));
+  // A shared geometry stays when the last train that shows it is far off, and may be built first in a measured round.
+  // One of each name is that cache; a second one means the cache does not hold.
+  const kept = new Set();
+  const cached = (x) => x.userData.shared && x.name && !kept.has(x.name) && !!kept.add(x.name);
+  const g = [...__mem.geometries].filter((x) => !geometries.has(x) && !cached(x));
   const t = [...__mem.textures].filter((x) => !textures.has(x));
   return { geometries: g.length, textures: t.length, sample: [...g, ...t].slice(0, 5).map(where) };
 })()`;

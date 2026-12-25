@@ -278,4 +278,6 @@ if (import.meta.main) {
     await run(name, profile, report);
   }
   if (JSON_OUT) await Bun.write(JSON_OUT, JSON.stringify(report, null, 2));
+  // Bun can wait for good on a socket to the Chrome that is already closed, and the gate would wait with it.
+  process.exit(0);
 }

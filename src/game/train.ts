@@ -317,6 +317,9 @@ function displayGeometry(stock: Stock): BufferGeometry {
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
   geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  // Kept for good while the trains that show it come and go: the leak check allows one of each name.
+  geometry.name = `displays of the ${stock.id}`;
+  geometry.userData.shared = true;
   displays.set(stock.id, geometry);
   return geometry;
 }
