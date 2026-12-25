@@ -1,4 +1,6 @@
-# Lighthouse and pa11y on both landing pages (`bun run check --web`) when the landing page or what serves it changed.
+# Lighthouse and pa11y on every landing page (`bun run check --web`) when the landing page or what serves it changed.
+# Only the audits: Quick (quick.yml) runs the other gates on the same push. Two pages to a runner, one after the other,
+# so the audits do not compete for its CPU.
 name: Web
 on:
   push:
@@ -21,6 +23,9 @@ on:
       - .github/actions/setup/**
       - scripts/chrome.ts
       - scripts/check.ts
+      - scripts/audits.ts
+      - scripts/servers.ts
+      - scripts/shard.ts
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,9 +34,17 @@ concurrency:
   cancel-in-progress: true
 jobs:
   web:
+    name: web ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/setup
-      - run: bun run check --web
+      - run: bunx vite build
+        env:
+          SITE_URL: http://localhost:4173/
+      - run: bun scripts/audits.ts --shard ${{ matrix.shard }}/${{ strategy.job-total }}

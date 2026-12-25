@@ -22,10 +22,11 @@
 import { closeSync, existsSync, openSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 import { join } from 'node:path';
-import { CHROME } from './chrome';
+import { audit, PAGES } from './audits';
 import type { FpsReport, Result } from './fps';
 import type { LoadReport } from './load';
 import type { MemReport } from './mem';
+import { freePort, serve } from './servers';
 import { baselineHash, buildShape } from './tested';
 import { treeOf } from './tree';
 
@@ -60,7 +61,6 @@ export const LIMITS = {
   } as Record<string, { fps: number; p99: number; slow: number; hitches: number; worst: number; workP95: number; workWorst: number; pixelRatio: number }>,
   /** Seconds from the click until physics, the starting view and its first GPU render are ready. */
   load: { desktop: 1.8, phone: 10.5 } as Record<string, number>,
-  web: { performance: 100, accessibility: 100, seo: 100, 'best-practices': 90, pa11yErrors: 0 },
 };
 
 /** How much a number may drift from the baseline before it counts as a regression: the noise between runs, and a little. */
@@ -163,27 +163,6 @@ async function run(label: string, cmd: string[], env: Record<string, string> = {
   console.log(`\n== ${label}`);
   const proc = Bun.spawn(cmd, { cwd: root, env: { ...process.env, ...env }, stdout: 'inherit', stderr: 'inherit' });
   return (await proc.exited) === 0;
-}
-
-/** A port nothing listens on. */
-function freePort(): number {
-  const probe = Bun.serve({ port: 0, fetch: () => new Response() });
-  const port = probe.port!;
-  probe.stop(true);
-  return port;
-}
-
-/** Starts a server and waits until it answers. Returns how to stop it. */
-async function serve(label: string, cmd: string[], url: string, env: Record<string, string> = {}): Promise<() => void> {
-  const proc = Bun.spawn(cmd, { cwd: root, env: { ...process.env, ...env }, stdout: 'ignore', stderr: 'inherit' });
-  for (let i = 0; i < 120; i++) {
-    try {
-      if ((await fetch(url)).ok) return () => proc.kill();
-    } catch { /* Not up yet. */ }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  proc.kill();
-  throw new Error(`${label} did not come up at ${url}`);
 }
 
 const commit = (await new Response(Bun.spawn(['git', 'rev-parse', '--short', 'HEAD'], { cwd: root, stdout: 'pipe' }).stdout).text()).trim();
@@ -299,41 +278,9 @@ if ((PERF || WEB) && !failures.length) {
       }
     }
     if (WEB) {
-      last.web = {};
-      // Both use the installed Chrome rather than one they download: on Ubuntu's runners only the installed one is let
-      // through AppArmor to its sandbox, and the one Puppeteer fetches dies with "No usable sandbox".
-      const browserEnv = { ...process.env, CHROME_PATH: CHROME, PUPPETEER_EXECUTABLE_PATH: CHROME };
-      for (const page of ['', 'en/', 'stationer/', 'en/stations/', 'kymlinge/', 'en/kymlinge/', 'natet/', 'en/network/', 'forarlage/', 'en/driver-mode/', 'konst/', 'en/art-walk/', 'pendeltag/', 'en/commuter-trains/', 'tvarbanan/', 'en/tvarbanan/']) {
-        const url = prodUrl + page;
-        const slug = page ? page.replace(/\/$/, '').replaceAll('/', '-') : 'sv';
-        const out = join(SCRATCH, `lighthouse-${slug}.json`);
-        console.log(`\n== Lighthouse ${url}`);
-        // Lighthouse now and then loses the trace of a page load (NO_NAVSTART on CI's runners): a run that fails is tried
-        // once more, as a scene that misses is, and only two in a row fail the gate.
-        const lighthouse = async () => (await Bun.spawn(['bunx', 'lighthouse', url, '--only-categories=performance,accessibility,best-practices,seo', '--output=json', `--output-path=${out}`, '--chrome-flags=--headless=new', '--quiet'], { cwd: root, env: browserEnv, stdout: 'ignore', stderr: 'inherit' }).exited) === 0 && existsSync(out);
-        if (!(await lighthouse()) && (console.log('  Lighthouse did not run, once more'), !(await lighthouse()))) { fail(`Lighthouse did not run for ${url}`); continue; }
-        const result = await Bun.file(out).json() as { categories: Record<string, { score: number }> };
-        const scores: Record<string, number> = {};
-        for (const [name, limit] of Object.entries(LIMITS.web)) {
-          if (name === 'pa11yErrors') continue;
-          const score = Math.round((result.categories[name]?.score ?? 0) * 100);
-          scores[name] = score;
-          if (score < limit) fail(`${url}: Lighthouse ${name} ${score}, floor ${limit}`);
-        }
-        console.log(`  ${Object.entries(scores).map(([k, v]) => `${k} ${v}`).join(', ')}`);
-        console.log(`\n== pa11y ${url}`);
-        const pa = Bun.spawn(['bunx', 'pa11y', url, '--reporter', 'json'], { cwd: root, env: browserEnv, stdout: 'pipe', stderr: 'inherit' });
-        const report = (await new Response(pa.stdout).text()).trim();
-        // pa11y exits 2 when it found issues and 1 when it could not test at all (no browser): no report is not a pass.
-        if ((await pa.exited) === 1 || !report) { fail(`pa11y did not run for ${url}`); continue; }
-        const issues = JSON.parse(report) as Array<{ type: string; message: string; selector: string }>;
-        const errors = issues.filter((i) => i.type === 'error');
-        scores.pa11yErrors = errors.length;
-        for (const e of errors) console.log(`  ${e.selector}: ${e.message}`);
-        if (errors.length > LIMITS.web.pa11yErrors) fail(`${url}: pa11y found ${errors.length} errors`);
-        else console.log('  no errors');
-        last.web[page || 'sv'] = scores;
-      }
+      const audits = await audit(prodUrl, PAGES, SCRATCH);
+      last.web = audits.scores;
+      failures.push(...audits.failures);
     }
   } finally {
     stopProd();
