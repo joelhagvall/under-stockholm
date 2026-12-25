@@ -19,25 +19,23 @@ export interface WallClock {
   hours: number;
 }
 
-let offsetFormat: Intl.DateTimeFormat | null = null;
-const offsets = new Map<number, number>();
+/** Epoch seconds of 01:00 UTC on the last Sunday of a month of 31 days, when the EU moves its clocks. */
+function lastSunday(year: number, month: number): number {
+  const last = new Date(Date.UTC(year, month - 1, 31, 1));
+  return last.getTime() / 1000 - last.getUTCDay() * 86400;
+}
 
-/** Stockholm's UTC offset in seconds at an instant, cached per hour. */
+let summer = { year: NaN, from: 0, to: 0 };
+
+/**
+ * Stockholm's UTC offset in seconds at an instant, by the EU's rule since 1996. Worked out here as the landing page needs
+ * it at once: the first `Intl.DateTimeFormat` with a time zone took most of the time its line map held up the page.
+ * tests/clock.test.ts keeps it to the time zone database.
+ */
 function offsetAt(epoch: number): number {
-  const hour = Math.floor(epoch / 3600);
-  const cached = offsets.get(hour);
-  if (cached !== undefined) return cached;
-  offsetFormat ??= new Intl.DateTimeFormat('en-US', {
-    timeZone: STOCKHOLM.timeZone, hourCycle: 'h23',
-    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
-  });
-  const parts: Record<string, number> = {};
-  for (const p of offsetFormat.formatToParts(new Date(hour * 3600 * 1000))) if (p.type !== 'literal') parts[p.type] = Number(p.value);
-  const local = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour % 24, parts.minute, parts.second) / 1000;
-  const offset = local - hour * 3600;
-  if (offsets.size > 64) offsets.clear();
-  offsets.set(hour, offset);
-  return offset;
+  const year = new Date(epoch * 1000).getUTCFullYear();
+  if (summer.year !== year) summer = { year, from: lastSunday(year, 3), to: lastSunday(year, 10) };
+  return epoch >= summer.from && epoch < summer.to ? 7200 : 3600;
 }
 
 export function stockholm(epoch: number): WallClock {
