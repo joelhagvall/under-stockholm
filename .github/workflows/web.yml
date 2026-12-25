@@ -48,3 +48,12 @@ jobs:
         env:
           SITE_URL: http://localhost:4173/
       - run: bun scripts/audits.ts --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Save the reports of pages under the floor
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lighthouse-${{ matrix.shard }}
+          path: perf/.run/lighthouse-*-missed.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

@@ -2,7 +2,7 @@
 // over several runners instead (.github/workflows/web.yml): `bun scripts/audits.ts --shard 1/8`, on a build already in
 // dist/. One page at a time on each machine either way, since the performance floor is 100. Run on its own it records
 // nothing in perf/last-run.json: it has not run the quick gates, so it may not stand in for them before a push or a deploy.
-import { existsSync } from 'node:fs';
+import { copyFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { CHROME } from './chrome';
 import { freePort, serve } from './servers';
@@ -22,10 +22,25 @@ const lighthouse = async (url: string, out: string) => (await Bun.spawn(['bunx',
 /** One Lighthouse run of `url`: its scores, or null when it did not run. */
 async function measure(url: string, out: string): Promise<Record<string, number> | null> {
   if (!(await lighthouse(url, out))) return null;
-  const result = await Bun.file(out).json() as { categories: Record<string, { score: number }> };
+  const result = await Bun.file(out).json() as Report;
   const scores = Object.fromEntries(Object.keys(LIMITS).filter((name) => name !== 'pa11yErrors').map((name) => [name, Math.round((result.categories[name]?.score ?? 0) * 100)]));
   console.log(`  ${Object.entries(scores).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  if (Object.entries(scores).some(([name, score]) => score < LIMITS[name as keyof typeof LIMITS])) {
+    // The next run of the page writes over its report, so the one that missed is kept beside it (CI uploads those).
+    copyFileSync(out, out.replace(/\.json$/, '-missed.json'));
+    console.log(`  ${metrics(result)}`);
+  }
   return scores;
+}
+
+interface Report { categories: Record<string, { score: number; auditRefs: Array<{ id: string; weight: number; group?: string }> }>; audits: Record<string, { score: number | null; numericValue?: number }> }
+/** What the performance score is made of: each measure that weighs in, and how far from full marks it is. */
+export function metrics(report: Report): string {
+  const refs = report.categories.performance?.auditRefs ?? [];
+  return refs.filter((r) => r.weight > 0 && report.audits[r.id]).map((r) => {
+    const { score, numericValue } = report.audits[r.id];
+    return `${r.id} ${Math.round((numericValue ?? 0) * 1000) / 1000} (${Math.round((score ?? 0) * 100)} of 100, weight ${r.weight})`;
+  }).join(', ');
 }
 
 /**
