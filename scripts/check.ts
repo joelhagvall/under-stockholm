@@ -19,7 +19,7 @@
 // floor but costs more than the noise between runs. `--accept` keeps the floor. A scene that misses on its frame times
 // is timed once more and fails only on a check it misses both times, and a machine already busy before the timing is noted.
 
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync, openSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 import { join } from 'node:path';
 import { CHROME } from './chrome';
@@ -112,6 +112,28 @@ export function combineRetry(first: Map<string, string>, second: Map<string, str
   return both.length ? both : [...second.values()];
 }
 
+interface Stage { label: string; cmd: string[]; env?: Record<string, string> }
+/** Runs stages that do not touch each other, `limit` at a time, each one's output whole as it ends. The labels that failed. */
+async function together(stages: Stage[], limit = stages.length): Promise<Set<string>> {
+  const failed = new Set<string>();
+  const queue = [...stages.entries()];
+  const lane = async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [i, { label, cmd, env }] = next;
+      const log = join(SCRATCH, `stage-${i}.log`);
+      // One descriptor for both streams keeps their lines in order.
+      const fd = openSync(log, 'w');
+      const start = performance.now();
+      const code = await Bun.spawn(cmd, { cwd: root, env: { ...process.env, ...env }, stdout: fd, stderr: fd }).exited;
+      closeSync(fd);
+      if (code !== 0) failed.add(label);
+      console.log(`\n== ${label} (${((performance.now() - start) / 1000).toFixed(1)} s)\n${(await Bun.file(log).text()).trimEnd()}`);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, stages.length) }, lane));
+  return failed;
+}
+
 /**
  * Whether something else keeps this computer busy before the frame rates are timed, which the phone's six times slower
  * CPU feels most: the load over the last minute against its cores, or another program using a whole core or more
@@ -173,14 +195,28 @@ const last: LastRun = { at: new Date().toISOString(), commit, tree: null, shape:
 await Bun.write(join(SCRATCH, '.keep'), '');
 
 // 1. The quick gates: types, tests and the build with its size budgets.
-if (!(await run('typecheck', ['bunx', 'tsc', '--noEmit']))) fail('typecheck');
-if (!(await run('tests', ['bun', 'test']))) fail('tests');
-// Built for the local production server, which the audits read, as a build without SITE_URL would be, but said
-// outright: the warning about a missing address is for a build meant to go somewhere.
-if (!(await run('build and size budgets', ['bunx', 'vite', 'build'], { SITE_URL: process.env.SITE_URL ?? 'http://localhost:4173/' })) || !(await run('size budgets', ['bun', 'scripts/check-budgets.ts']))) fail('build or size budgets');
-// The Worker and the hub in wrangler dev, on the build's assets: the limits of docs/DRIFT.md section 3, end to end.
-else if (!(await run('the Worker\'s limits', ['bun', 'scripts/worker-check.ts']))) fail('the Worker\'s limits');
-if (!failures.length && !(await run('startup recovery', ['bun', 'scripts/startup-check.ts']))) fail('startup recovery');
+// One heavy job at a time on a developer's machine, all three at once on a CI runner of their own.
+const first = await together([
+  { label: 'typecheck', cmd: ['bunx', 'tsc', '--noEmit'] },
+  { label: 'tests', cmd: ['bun', 'test'] },
+  // Built for the local production server, which the audits read, as a build without SITE_URL would be, but said
+  // outright: the warning about a missing address is for a build meant to go somewhere.
+  { label: 'build', cmd: ['bunx', 'vite', 'build'], env: { SITE_URL: process.env.SITE_URL ?? 'http://localhost:4173/' } },
+], process.env.CI ? 3 : 1);
+if (first.has('typecheck')) fail('typecheck');
+if (first.has('tests')) fail('tests');
+if (first.has('build')) fail('build or size budgets');
+else {
+  // These only read the build. The Worker and the hub in wrangler dev keep the limits of docs/DRIFT.md section 3, end to end.
+  const onBuild = await together([
+    { label: 'size budgets', cmd: ['bun', 'scripts/check-budgets.ts'] },
+    { label: 'the Worker\'s limits', cmd: ['bun', 'scripts/worker-check.ts'] },
+    ...(failures.length ? [] : [{ label: 'startup recovery', cmd: ['bun', 'scripts/startup-check.ts'] }]),
+  ]);
+  if (onBuild.has('size budgets')) fail('build or size budgets');
+  if (onBuild.has('the Worker\'s limits')) fail('the Worker\'s limits');
+  if (onBuild.has('startup recovery')) fail('startup recovery');
+}
 
 // 2. Performance: leaks, frame rates and loading, against the dev server (unminified names) and the production build.
 if ((PERF || SMOKE) && !failures.length) {
